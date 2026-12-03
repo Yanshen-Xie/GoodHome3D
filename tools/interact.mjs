@@ -1,8 +1,8 @@
 // 交互测试：用真实的鼠标点击 / 键盘操作检查 选择物体、信息卡片、设备控制、楼层切换、漫游上楼、数据大屏。
-import { chromium } from 'playwright';
+import { launchBrowser } from './browser.mjs';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:5188/';
-const browser = await chromium.launch({ args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan'] });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
@@ -93,3 +93,4 @@ ok('无页面错误', errors.length === 0);
 if (errors.length) console.log(errors);
 console.log(`结果：${pass} 项通过，${fail} 项失败`);
 await browser.close();
+if (fail) process.exitCode = 1;

@@ -176,6 +176,18 @@ class Person {
     this.standTimer = setTimeout(() => { if (this.mode === 'fallen') { this.mode = 'routine'; this.waitTimer = 3; } }, 1500);
   }
 
+  /** 一键复位用：立即回到指定位置，取消跌倒、路线和待执行的回调，恢复为给定的状态 */
+  resetTo(x: number, z: number, floor: number, { visible = true, mode = 'routine' }: { visible?: boolean; mode?: string } = {}) {
+    clearTimeout(this.standTimer);
+    this.fallT = 0; this.fallTarget = 0;
+    this.body.rotation.x = 0; this.body.position.y = 0;
+    this.path = []; this.onArrive = null; this.running = false; this.waitTimer = 0;
+    this.mode = mode;
+    this.activity = '待命';
+    this.object.visible = visible;
+    this.setPosition(x, z, floor, undefined);
+  }
+
   /** 停止动画和待执行的起身计时，从场景移除 */
   dispose() {
     clearTimeout(this.standTimer);

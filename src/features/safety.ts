@@ -6,6 +6,7 @@
 //  4. 入侵检测：离家布防时，陌生人翻越围栏 → 红外对射、摄像头识别 → 投光灯、声光报警、推送
 //  5. 安全巡检与状态视图（绿 / 黄 / 红）
 import * as THREE from 'three';
+import { disposeObjectResources } from '../modules/runtime.js';
 import { EXITS, roomById, FLOORS } from '../scene/layout.js';
 import { Emitter } from '../systems/particles.js';
 import { FloorPath } from '../systems/pathViz.js';
@@ -23,6 +24,7 @@ export class SafetyFeature {
   declare detectBox: any;
   declare detectLabel: any;
   declare evacDone: any;
+  declare evacTotal: number | undefined;
   declare evacStart: any;
   declare evacTime: any;
   declare fall: any;
@@ -162,6 +164,7 @@ export class SafetyFeature {
     this.t = 0;
     this.steps = new Set();
     this.evacDone = 0;
+    this.evacTotal = undefined;
     this.evacTime = null;
     this.evacStart = undefined;
     this.logBox.clear();
@@ -173,8 +176,11 @@ export class SafetyFeature {
     app.viewFloor('all');
     app.setCut(4.9);
     app.flyTo([12, 16, 17], [1.5, 1.5, 0.5]);
-    for (const p of app.people.list) if (p.mode !== 'fallen') p.mode = 'stop';
+    for (const p of this.athome()) if (p.mode !== 'fallen') p.mode = 'stop';
   }
+
+  /** 当前在家的居民（「离家」模式下外出的人不参与疏散和统计） */
+  athome() { return this.app.people.list.filter((p) => p.object.visible); }
 
   fireTimeline() {
     const app = this.app, registry = app.devices.registry, t = this.t, once = (k, fn) => { if (t >= k && !this.steps.has(k)) { this.steps.add(k); fn(); } };
@@ -233,7 +239,10 @@ export class SafetyFeature {
     app.scene.add(this.dangerRing);
     this.evacStart = this.t;
     const colors = [0x2ecc71, 0x27c3e6, 0xb07cff];
-    app.people.list.forEach((p, i) => {
+    const present = this.athome();
+    this.evacTotal = present.length;
+    if (!present.length) this.log('家中无人，无需疏散；报警已推送给业主和物业', 'ok');
+    present.forEach((p, i) => {
       if (p.mode === 'fallen') p.standUp();
       let best = this.nearestExit(p, true);
       if (!best) {
@@ -255,7 +264,7 @@ export class SafetyFeature {
         p.activity = '已疏散至室外';
         this.evacDone++;
         this.log(`${p.name} 已到达安全区域（${best.ex.name}外），用时 ${(this.t - this.evacStart).toFixed(1)} s`, 'ok');
-        if (this.evacDone === app.people.list.length) {
+        if (this.evacDone === this.evacTotal) {
           this.evacTime = this.t - this.evacStart;
           this.log(`全员疏散完毕，总用时 ${this.evacTime.toFixed(1)} s`, 'ok');
           toast(`全员疏散完毕，用时 ${this.evacTime.toFixed(1)} 秒`, '', 4000);
@@ -278,7 +287,7 @@ export class SafetyFeature {
     this.routes = [];
     for (const l of this.labels) l.parent?.remove(l);
     this.labels = [];
-    if (this.dangerRing) { app.scene.remove(this.dangerRing); this.dangerRing = null; }
+    if (this.dangerRing) { app.scene.remove(this.dangerRing); disposeObjectResources(this.dangerRing); this.dangerRing = null; }
     dev.registry.getSmokeSensor('smoke-kitchen')?.setValue(0);
     this.setFireAlarms(false);
     dev.registry.setStatus('gas-valve', 'normal');
@@ -292,7 +301,7 @@ export class SafetyFeature {
     for (const l of dev.registry.byType('light')) dev.registry.setPower(l.id, false);
     if (!silent && was) {
       const homes = [[-6.45, 2.4, 0], [6.0, -3.4, 1], [-5.5, -2.4, 0]];
-      app.people.list.forEach((p, i) => { p.mode = 'routine'; p.activity = '返回室内'; p.goTo(homes[i][0], homes[i][1], { floor: homes[i][2], onArrive: () => { p.waitTimer = 2; } }); });
+      app.people.list.forEach((p, i) => { if (!p.object.visible) return; p.mode = 'routine'; p.activity = '返回室内'; p.goTo(homes[i][0], homes[i][1], { floor: homes[i][2], onArrive: () => { p.waitTimer = 2; } }); });
       app.setCut(null);
       this.log('火情处置完毕，系统复位', 'ok');
     }
@@ -502,7 +511,7 @@ export class SafetyFeature {
     ));
     this.fireStats = stats([
       { k: '报警响应', v: () => (this.fireActive && this.t >= 1.5 ? '1.5' : '—'), unit: 's' },
-      { k: '疏散人数', v: () => `${this.evacDone ?? 0}/${app.people.list.length}` },
+      { k: '疏散人数', v: () => `${this.evacDone ?? 0}/${this.evacTotal ?? this.athome().length}` },
       { k: '疏散用时', v: () => (this.evacTime ? this.evacTime.toFixed(1) : this.fireActive && this.evacStart !== undefined ? (this.t - this.evacStart).toFixed(1) : '—'), unit: 's' },
       { k: '厨房温度', v: () => app.envModel.rooms.kitchen.temp.toFixed(0), unit: '℃' },
     ]);
@@ -545,6 +554,23 @@ export class SafetyFeature {
       if (info) info.controls = [{ type: 'button', label: '按下呼叫按钮', onClick: () => this.triggerSOS(id) }, { type: 'button', label: '取消呼叫', onClick: () => this.cancelSOS() }];
       this.app.selection.refresh();
     }
+  }
+
+  /** 一键复位：立即结束火灾、呼叫、跌倒、入侵演示，清空记录（设备、门窗、人物由主程序统一恢复） */
+  reset() {
+    this.resetFire(true);
+    this.cancelSOS(true);
+    if (this.fall) {
+      this.fallLabel?.parent?.remove(this.fallLabel);
+      this.roomGlow.visible = false;
+      this.fall = null;
+    }
+    this.fallActive = false;
+    this.resetIntrusion();
+    this.setFireAlarms(false);
+    this.logBox.clear();
+    this.t = 0;
+    this.pins.visible = false; this.pinToggle.refresh();
   }
 
   enter() {}

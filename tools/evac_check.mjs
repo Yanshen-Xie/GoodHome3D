@@ -1,7 +1,7 @@
 // 疏散全覆盖检查：厨房起火（火源周围 1.8m 为危险区）时，从两层所有可站立位置出发，检查能否绕开危险区到达安全出口。
-import { chromium } from 'playwright';
+import { launchBrowser } from './browser.mjs';
 const url = process.argv[2] ?? 'http://127.0.0.1:5188/';
-const browser = await chromium.launch({ args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launchBrowser();
 const page = await browser.newPage();
 await page.goto(url);
 await page.waitForFunction(() => window.app && !document.getElementById('loading'), null, { timeout: 90000 });
@@ -27,3 +27,4 @@ const r = await page.evaluate(() => {
 console.log(`检查 ${r.total} 个位置：能安全疏散 ${r.ok} 个，位于火源危险区内 ${r.inDanger} 个（走兜底路线），无法疏散 ${r.fail.length} 个`);
 if (r.fail.length) console.log(r.fail.join('\n'));
 await browser.close();
+if (r.fail.length) process.exitCode = 1;

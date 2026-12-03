@@ -1,9 +1,9 @@
 // 悬空检查：对每件家具和设备，从可见包围盒底面向下发射射线；落在地面或其他物体上、贴墙安装或吊装在天花板上都算有支撑，
 // 三者都不满足的列出来。用法：node tools/float_check.mjs [url]
-import { chromium } from 'playwright';
+import { launchBrowser } from './browser.mjs';
 
 const url = (process.argv[2] ?? 'http://127.0.0.1:5188/') + '?nomerge';
-const browser = await chromium.launch({ args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await launchBrowser();
 const page = await browser.newPage();
 await page.goto(url);
 await page.waitForFunction(() => window.app?.renderer && !document.getElementById('loading'), null, { timeout: 120000 });
@@ -60,3 +60,4 @@ const r = await page.evaluate(() => {
 });
 console.log(`检查 ${r.checked} 件家具和设备，疑似悬空 ${r.floating.length} 件` + (r.floating.length ? '：\n' + r.floating.join('\n') : ''));
 await browser.close();
+if (r.floating.length) process.exitCode = 1;

@@ -1,6 +1,6 @@
 // 穿插检查：计算每件家具的包围盒（只算可见网格，隐藏的喷射效果、展开状态等不计入），找出两两重叠、或嵌进墙体的家具（放在其他家具上面的小物件除外）。
-import { chromium } from 'playwright';
-const browser = await chromium.launch({ args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist'] });
+import { launchBrowser } from './browser.mjs';
+const browser = await launchBrowser();
 const page = await browser.newPage();
 await page.goto((process.argv[2] ?? 'http://127.0.0.1:5188/') + '?nomerge');
 await page.waitForFunction(() => window.app && !document.getElementById('loading'), null, { timeout: 90000 });
@@ -33,6 +33,13 @@ const r = await page.evaluate(() => {
   }
   return [items.length, out];
 });
-console.log(`检查 ${r[0]} 件家具，发现 ${r[1].length} 处重叠：`);
+// 已确认可接受的重叠：设备本来就贴着家具安装。新增条目前先在画面里确认确实不是穿插。
+const ACCEPTED = [
+  '设备「客厅智能电视」与家具「电视背景墙隔断」', // 电视挂在隔断墙面上
+  '设备「燃气管道 + 电动切断阀」与家具「吊柜」', // 燃气管沿墙走在吊柜后面
+];
+const fresh = r[1].filter((line) => !ACCEPTED.some((a) => line.startsWith(a)));
+console.log(`检查 ${r[0]} 件家具，发现 ${r[1].length} 处重叠（已确认可接受 ${r[1].length - fresh.length} 处，新问题 ${fresh.length} 处）：`);
 console.log(r[1].join('\n'));
 await browser.close();
+if (fresh.length) process.exitCode = 1;

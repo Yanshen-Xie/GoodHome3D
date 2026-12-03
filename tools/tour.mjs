@@ -1,6 +1,6 @@
 // 自动演示并截图：依次执行各功能，检查画面与报错，并记录帧率。
 // 用法: node tools/tour.mjs <url> <输出目录> [步骤名过滤]
-import { chromium } from 'playwright';
+import { launchBrowser } from './browser.mjs';
 import fs from 'node:fs';
 
 const [url = 'http://127.0.0.1:5188/', out = 'dev/tour', only = ''] = process.argv.slice(2);
@@ -24,7 +24,7 @@ const steps = [
   ['14_comfort_sun', `app.features.safety.resetIntrusion(); app.activateTab('comfort'); app.setTime(15.5); ${fly([-3.9, 2.3, 4.7], [-7.0, 0.8, 1.9], 'all')}`, 2500],
   ['15_air', `app.features.comfort.scheme('B'); ${fly([0, 22, 13], [0, 0, 0], 0)}`, 3500],
   ['16_temp2', `const ac = app.devices.registry.getClimate('ac-master'); ac.setSetpoint(24); ac.setOn(true); app.features.layers.setHeatmap('temp', 1)`, 3500],
-  ['17_sunchart', `app.features.layers.setHeatmap('none'); app.features.comfort.scheme('A'); app.features.comfort.runSunAnalysis(); document.getElementById('left').scrollTop = 300`, 2500],
+  ['17_sunchart', `app.features.layers.setHeatmap('none'); app.features.comfort.scheme('A'); app.features.comfort.runSunAnalysis(); document.getElementById('left').scrollTop = 300`, 4500],
   ['18_access', `app.features.comfort.runAccessibility(); document.getElementById('left').scrollTop = 99999`, 5000],
   ['19_green', `app.features.comfort.clearAccess(); app.activateTab('green'); app.setTime(12)`, 3500],
   ['20_rain', `app.features.green.setIrrigation(false); document.querySelectorAll('button').forEach(b => { if (b.textContent.includes('下雨集水演示')) b.click(); })`, 5000],
@@ -44,7 +44,7 @@ const steps = [
   ['34_rainday', `app.setWeather('rainy'); app.setTime(14); ${fly([-18, 4, 16], [-4, 3, 0], 'all')}`, 3000],
 ];
 
-const browser = await chromium.launch({ args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan'] });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => { errors.push(e.message); console.log('[pageerror]', e.message); });
@@ -52,13 +52,18 @@ page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning')
 await page.goto(url);
 await page.waitForFunction(() => window.app && !document.getElementById('loading'), null, { timeout: 90000 });
 await page.waitForTimeout(2000);
+await page.evaluate(() => app.resetPerf()); // 从第一步开始统计整段演示的帧率
 for (const [name, code, wait] of steps) {
   if (only && !new RegExp(only).test(name)) continue; // 过滤条件是正则表达式，如 "night|twin"
   try { await page.evaluate(code); } catch (e) { console.log('[step error]', name, e.message); errors.push(name + ': ' + e.message); }
   await page.waitForTimeout(wait);
-  const info = await page.evaluate(() => `fps ${app.fps.toFixed(0)} cam ${app.camera.position.toArray().map((v) => v.toFixed(1)).join(',')}`);
+  const info = await page.evaluate(() => `fps ${app.fps.toFixed(0)} 卡顿帧累计 ${app.perf.longFrames}（最慢 ${app.perf.worstMs.toFixed(0)} ms） cam ${app.camera.position.toArray().map((v) => v.toFixed(1)).join(',')}`);
   await page.screenshot({ path: `${out}/${name}.png` });
   console.log(name, info);
 }
+const perf = await page.evaluate(() => app.perf);
+const avg = perf.frames / perf.seconds;
+console.log(`整段演示：${perf.frames} 帧 / ${perf.seconds.toFixed(1)} 秒，平均 ${avg.toFixed(1)} FPS，卡顿帧（>100ms）${perf.longFrames} 个，最慢一帧 ${perf.worstMs.toFixed(0)} ms`);
 console.log('errors:', errors.length);
 await browser.close();
+if (errors.length || avg < 25) process.exitCode = 1;

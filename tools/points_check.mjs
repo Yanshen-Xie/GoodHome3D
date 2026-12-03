@@ -1,6 +1,6 @@
 // 地点检查：居民作息表里的每个活动地点、救助目标点、电梯门前，都必须能站立（不在家具里）并且能走到。
-import { chromium } from 'playwright';
-const browser = await chromium.launch({ args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist'] });
+import { launchBrowser } from './browser.mjs';
+const browser = await launchBrowser();
 const page = await browser.newPage();
 await page.goto(process.argv[2] ?? 'http://127.0.0.1:5188/');
 await page.waitForFunction(() => window.app && !document.getElementById('loading'), null, { timeout: 90000 });
@@ -20,3 +20,4 @@ const r = await page.evaluate(() => {
 });
 console.log(`检查 ${r[0]} 个地点：` + (r[1].length ? '\n' + r[1].join('\n') : '全部可站立、可到达'));
 await browser.close();
+if (r[1].length) process.exitCode = 1;

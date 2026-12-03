@@ -1,7 +1,7 @@
 // 软件渲染测试：关闭 GPU，用 SwiftShader（CPU 模拟显卡）打开系统，模拟没有独立显卡 / 关闭硬件加速的电脑。
-import { chromium } from 'playwright';
-const url = process.argv[2];
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--disable-gpu', '--enable-unsafe-swiftshader'] });
+import { launchBrowser } from './browser.mjs';
+const url = process.argv[2] ?? 'http://127.0.0.1:5188/';
+const browser = await launchBrowser(['--use-angle=swiftshader', '--disable-gpu', '--enable-unsafe-swiftshader']);
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

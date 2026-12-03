@@ -4,3 +4,4 @@ dev/
 !src/dev/
 !src/dev/**
 release/
+.DS_Store

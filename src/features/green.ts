@@ -399,6 +399,11 @@ export class GreenFeature implements EnergyReadout {
 
   leave() { this.setFlowsVisible(false); }
 
+  /** 一键复位：停止喷灌（天气、时间、蓄水池水位由主程序统一恢复） */
+  reset() {
+    if (this.rain.irrigating) this.setIrrigation(false);
+  }
+
   update(dt) {
     for (const f of Object.values(this.flows) as FlowLine[]) f.update(dt);
     for (const f of Object.values(this.rainFlows) as FlowLine[]) f.update(dt);

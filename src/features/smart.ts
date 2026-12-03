@@ -4,6 +4,7 @@
 //  3. 联动演示：燃气泄漏 → 报警 → 关阀 → 开窗 → 排风；室外雾霾 → 关窗 → 开新风
 //  4. 数字孪生运维：建筑半透明、设备按状态着色、模拟故障并自动定位
 import * as THREE from 'three';
+import { disposeObjectResources } from '../modules/runtime.js';
 import { INDOOR_ROOMS as ROOMS, roomById, FLOORS } from '../scene/layout.js';
 import { STATUS_COLOR, STATUS_TEXT } from '../scene/devices.js';
 import { Emitter } from '../systems/particles.js';
@@ -382,6 +383,7 @@ export class SmartFeature {
     if (!this.leak) return;
     this.leak = null;
     this.puddle?.parent?.remove(this.puddle);
+    if (this.puddle) disposeObjectResources(this.puddle);
     registry.setStatus('leak-bath2', 'normal');
     registry.setStatus('water-valve', 'normal');
     registry.getValve('water-valve')?.setOpen(true);
@@ -570,6 +572,19 @@ export class SmartFeature {
       this.devList.innerHTML = html;
       for (const item of this.devList.children) item.onclick = () => app.selection.selectDevice(item.dataset.id);
     }
+  }
+
+  /** 一键复位：结束燃气、漏水、雾霾、故障和数字孪生演示，回到自动感应模式，清空记录 */
+  reset() {
+    this.stopGasLeak(true);
+    if (this.leak) this.stopLeak();
+    if (this.app.envModel.haze || this.hazeWatch) this.stopHaze();
+    if (this.faultId) this.repair();
+    if (this.twin) this.setTwin(false);
+    this.setTV(false);
+    this.mode = 'auto';
+    this.modeBtns?.refresh();
+    this.logBox.clear();
   }
 
   enter() {}

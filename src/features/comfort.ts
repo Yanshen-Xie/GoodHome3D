@@ -4,6 +4,7 @@
 //  3. 室内环境：温湿度、PM2.5、CO₂ 分布热力图与方案对比曲线
 //  4. 适老无障碍：轮椅沿路线移动，检测通道宽度与回转空间
 import * as THREE from 'three';
+import { disposeObjectResources } from '../modules/runtime.js';
 import { INDOOR_ROOMS, roomAt, roomById, FLOORS } from '../scene/layout.js';
 import type { Room } from '../scene/layout.js';
 import { box, cylinder, mat } from '../scene/common.js';
@@ -148,6 +149,7 @@ export class ComfortFeature {
   declare shadingOn: any;
   declare showAir: any;
   declare sunChart: any;
+  declare sunBusy: boolean;
   declare wheel: any;
   declare wheelRoute: any;
   declare wheelS: any;
@@ -263,15 +265,21 @@ export class ComfortFeature {
 
   // ---------- 日照分析 ----------
   // 每个房间取 3×3 个地面采样点，每半小时朝太阳方向发射射线，没有被墙体、屋顶、遮阳板挡住就算"被阳光直射"
-  sunlightHours(day, withShading) {
+  // 射线有 7000 多条，一口气算完会让画面冻住约 2 秒；这里按时间片计算，每算约 12 毫秒让出一帧给渲染
+  async sunlightHours(day, withShading) {
     const app = this.app;
     const blockers = [...app.house.sunBlockers];
     if (withShading) blockers.push(this.shading);
     const ray = new THREE.Raycaster();
     const result = {};
+    let sliceStart = performance.now();
     for (const r of this.sunRooms()) {
       let lit = 0;
       for (let i = 1; i <= 3; i++) for (let j = 1; j <= 3; j++) {
+        if (performance.now() - sliceStart > 12) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          sliceStart = performance.now();
+        }
         const o = new THREE.Vector3(r.x0 + (r.x1 - r.x0) * i / 4, FLOORS[r.floor].y + 0.8, r.z0 + (r.z1 - r.z0) * j / 4);
         for (let hh = 5; hh <= 19.5; hh += 0.5) {
           const s = sunDirection(hh, day);
@@ -288,9 +296,19 @@ export class ComfortFeature {
 
   sunRooms() { return INDOOR_ROOMS.filter((r) => !/hall|stair|bath|utility/.test(r.id)); }
 
-  runSunAnalysis() {
-    const day = this.app.clock.day;
-    const a = this.sunlightHours(day, false), b = this.sunlightHours(day, true);
+  async runSunAnalysis() {
+    if (this.sunBusy) return;
+    this.sunBusy = true;
+    toast('正在分析各房间日照（射线检测）…');
+    let a, b;
+    try {
+      const day = this.app.clock.day;
+      a = await this.sunlightHours(day, false);
+      b = await this.sunlightHours(day, true);
+    } finally {
+      this.sunBusy = false;
+    }
+    if (!this.sunChart.isConnected) return; // 计算期间应用已被销毁
     const rooms = this.sunRooms();
     const c = this.sunChart.getChart();
     c.setOption({
@@ -401,8 +419,8 @@ export class ComfortFeature {
 
   clearAccess() {
     this.accessPath?.dispose(); this.accessPath = null;
-    if (this.wheel) { this.app.scene.remove(this.wheel); this.wheel = null; }
-    for (const m of this.markers) m.parent?.remove(m);
+    if (this.wheel) { this.app.scene.remove(this.wheel); disposeObjectResources(this.wheel); this.wheel = null; }
+    for (const m of this.markers) { m.parent?.remove(m); disposeObjectResources(m); }
     this.markers = [];
   }
 
@@ -499,6 +517,15 @@ export class ComfortFeature {
   }
 
   leave() {}
+
+  /** 一键复位：清除无障碍检查结果，收起外遮阳（设备、门窗、时间由主程序统一恢复） */
+  reset() {
+    this.clearAccess();
+    if (this.accessResult) this.accessResult.innerHTML = '点击“开始无障碍检查”。';
+    if (this.shadingOn) this.setShading(false);
+    this.showAir = true;
+    this.rebuildAirflow();
+  }
 
   update(dt, active) {
     // 气流粒子只在“健康舒适”和“智慧便捷”页显示

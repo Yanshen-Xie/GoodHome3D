@@ -1,8 +1,8 @@
 // 乱点测试：依次点击每个功能页里的每一个按钮和开关（再打乱顺序点第二轮），检查页面是否报错、帧率是否正常。
-import { chromium } from 'playwright';
+import { launchBrowser } from './browser.mjs';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:5188/';
-const browser = await chromium.launch({ args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan'] });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => { errors.push(e.message); console.log('[pageerror]', e.message); });
@@ -51,3 +51,4 @@ console.log('最终状态', JSON.stringify(state));
 console.log(`共点击 ${clicks} 次，最低帧率 ${minFps.toFixed(0)}，错误 ${errors.length} 个`);
 await page.screenshot({ path: 'dev/monkey_end.png' });
 await browser.close();
+if (errors.length || minFps < 25) process.exitCode = 1;

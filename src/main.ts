@@ -7,6 +7,8 @@ import { NavWorld } from './systems/nav.js';
 import { Environment, WEATHER } from './scene/environment.js';
 import { buildHouse } from './scene/house.js';
 import { buildFurniture } from './scene/furniture.js';
+import { placeImportedAsset, placeImportedAssets } from './scene/importedAssets.js';
+import type { ImportedAssetPlacement } from './scene/importedAssets.js';
 import { buildDevices } from './scene/devices.js';
 import { SceneModuleCatalog } from './modules/runtime.js';
 import { registerBuiltInSceneModules } from './modules/registerBuiltins.js';
@@ -24,6 +26,8 @@ import { SceneModuleHost } from './modules/host.js';
 import { mergeStatic } from './systems/optimize.js';
 import { el, toast, disposeAllCharts } from './ui/ui.js';
 import { Disposer } from './systems/disposer.js';
+import { captureInitialState, restoreInitialState } from './systems/demoReset.js';
+import type { InitialState } from './systems/demoReset.js';
 import { Dashboard } from './ui/dashboard.js';
 import type { AppEvent } from './ui/dashboard.js';
 import { OverviewFeature } from './features/overview.js';
@@ -53,6 +57,8 @@ interface Feature {
   buildPanel(root: HTMLElement): void;
   enter?(): void;
   leave?(): void;
+  /** 一键复位时调用：立即结束本页所有进行中的演示 */
+  reset?(): void;
   update?(dt: number, active: boolean): void;
   slowUpdate?(dt: number, active: boolean): void;
   onSelect?(object: THREE.Object3D | null): void;
@@ -102,6 +108,9 @@ export async function startApp() {
   // 不对应模块的占地（如淋浴区留空）直接登记
   for (const f of solidFurniture.values()) footprints.register(f.moduleId, f.floor, f.bounds);
   scene.add(furniture.root);
+  // Blender 导出的 GLB（清单见 scene/importedAssets.ts）：挂在家具层下，可点选、随剖切隐藏、登记占地
+  progress(42, '加载导入模型…'); await nextFrame();
+  const imported = await placeImportedAssets(moduleHost, furniture.root);
   progress(48, '安装智能设备、消防设施与光伏系统…'); await nextFrame();
   const moduleCatalog = new SceneModuleCatalog();
   registerBuiltInSceneModules(moduleCatalog);
@@ -181,6 +190,9 @@ export async function startApp() {
     activeTab: undefined as string | undefined,
     scheduler: null as FrameScheduler | null,
     fps: 60,
+    /** 累计帧率统计（真实时间）：整段平均帧率 = frames / seconds；longFrames 为超过 100 ms 的卡顿帧数 */
+    perf: { frames: 0, seconds: 0, longFrames: 0, worstMs: 0 },
+    resetPerf() { Object.assign(app.perf, { frames: 0, seconds: 0, longFrames: 0, worstMs: 0 }); },
     /** 在三维场景中放一个 HTML 标签 */
     makeLabel(html: string, cls: string, x: number, y: number, z: number, parent: THREE.Object3D = scene) {
       const div = el('div', { class: 'lbl ' + (cls || '') });
@@ -214,7 +226,24 @@ export async function startApp() {
     },
     get heatmap() { return layers; },
     activateTab: (id: string) => activateTab(id),
+    /** 运行中再放一件导入模型（调试和测试用；正式场景请登记在 IMPORTED_ASSETS） */
+    placeImportedAsset: (placement: ImportedAssetPlacement) => placeImportedAsset(placement, moduleHost, furniture.root),
     toggleDashboard: () => app.dashboard.toggle(),
+    /** 恢复初始状态：结束所有演示，设备、门窗、时间天气、人物和视角回到启动时的样子 */
+    resetDemo() {
+      for (const t of tabs) t.feature.reset?.();
+      restoreInitialState(app, initialState);
+      layers.setHeatmap('none');
+      rig.setMode('orbit');
+      app.setCut(null);
+      app.viewFloor('all');
+      selection.select(null);
+      if (dashboard.visible) dashboard.toggle();
+      rig.flyTo(VIEWPOINTS[0].pos, VIEWPOINTS[0].target);
+      activateTab('overview');
+      app.log('ok', '已恢复初始状态');
+      toast('已恢复初始状态');
+    },
     highQuality: true,
     setQuality(high: boolean) {
       app.highQuality = high;
@@ -227,6 +256,7 @@ export async function startApp() {
   selection = new Selection(app);
   // 编译期检查：主程序实现了功能页需要的全部窄接口
   const services: FeatureServices = app;
+  let initialState: InitialState;
 
   progress(72, '初始化功能模块…'); await nextFrame();
   // 分层查看最先创建：舒适、智慧功能页通过 heatmap 接口使用它的热力图
@@ -249,6 +279,8 @@ export async function startApp() {
   activateTab = ui.activate;
   clock.setTime(clock.hour);
   app.log('ok', '系统启动，全屋设备在线');
+  initialState = captureInitialState(app);
+  for (const f of imported.failed) app.log('err', `导入模型 ${f.id} 加载失败：${f.error}`);
 
   progress(90, '编译着色器…'); await nextFrame();
   renderer.compile(scene, camera);
@@ -284,14 +316,26 @@ export async function startApp() {
     try { frame(); } catch (e) { console.error(e); } // 某个功能出错时不影响整个画面继续运行
   }
   function frame() {
-    const dt = Math.min(timer.getDelta(), 0.05);
+    const raw = timer.getDelta();
+    const dt = Math.min(raw, 0.05); // 动画步长最多 0.05 秒，卡顿后物体不会一下跳太远
     scheduler.tick(dt);
-    // 被剖切掉的楼层上的标签也隐藏
+    // 被剖切掉的楼层上的标签也隐藏；功能页已移出场景的标签顺手从列表里删掉，列表不会越积越长
     const cut = sectionPlane.constant;
-    for (const l of app.labels) l.element.style.opacity = l.position.y > cut + 0.3 ? '0' : '';
+    let kept = 0;
+    for (const l of app.labels) {
+      if (!l.parent) continue;
+      l.element.style.opacity = l.position.y > cut + 0.3 ? '0' : '';
+      app.labels[kept++] = l;
+    }
+    app.labels.length = kept;
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
-    frames++; fpsTime += dt;
+    // 帧率按真实时间统计；用限制后的 dt 会在低于 20 FPS 时把帧率算高，也会抹掉卡顿
+    const perf = app.perf;
+    perf.frames++; perf.seconds += raw;
+    if (raw > 0.1) perf.longFrames++;
+    perf.worstMs = Math.max(perf.worstMs, raw * 1000);
+    frames++; fpsTime += raw;
     if (fpsTime >= 1) {
       app.fps = frames / fpsTime;
       fpsHistory.push(app.fps); if (fpsHistory.length > 60) fpsHistory.shift();
@@ -442,6 +486,7 @@ function buildUI(app, tabs): { activate: (id: string) => void; topbarItems: HTML
   const topbarItems: HTMLElement[] = [
     floorBox,
     ...(previewLink ? [previewLink] : []),
+    el('button', { class: 'btn reset-btn', title: '结束所有演示，回到启动时的状态', onclick: () => app.resetDemo() }, '↺ 恢复初始状态'),
     el('button', { class: 'btn dash-btn', onclick: () => app.dashboard.toggle() }, '📊 数据大屏'),
   ];
   right.prepend(...topbarItems);

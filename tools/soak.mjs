@@ -1,9 +1,9 @@
 // 长时间运行测试：时间快速播放，人物自由走动，定期检查报错、卡住、穿墙、悬空、内存增长。
-import { chromium } from 'playwright';
+import { launchBrowser } from './browser.mjs';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:5188/';
 const minutes = +(process.argv[3] ?? 4);
-const browser = await chromium.launch({ args: ['--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan'] });
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => { errors.push(e.message); console.log('[pageerror]', e.message); });
@@ -45,3 +45,4 @@ while (Date.now() - t0 < minutes * 60000) {
 console.log(`检查 ${checks} 次，平均帧率 ${(fpsSum / checks).toFixed(0)}，最低 ${fpsMin.toFixed(0)}，报错 ${errors.length} 个，异常 ${problems.length} 个`);
 for (const p of problems) console.log('  ' + p);
 await browser.close();
+if (errors.length || problems.length || fpsMin < 25) process.exitCode = 1;
