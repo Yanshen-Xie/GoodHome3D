@@ -24,7 +24,7 @@ const steps = [
   ['14_comfort_sun', `app.features.safety.resetIntrusion(); app.activateTab('comfort'); app.setTime(15.5); ${fly([-3.9, 2.3, 4.7], [-7.0, 0.8, 1.9], 'all')}`, 2500],
   ['15_air', `app.features.comfort.scheme('B'); ${fly([0, 22, 13], [0, 0, 0], 0)}`, 3500],
   ['16_temp2', `const ac = app.devices.registry.getClimate('ac-master'); ac.setSetpoint(24); ac.setOn(true); app.features.layers.setHeatmap('temp', 1)`, 3500],
-  ['17_sunchart', `app.features.layers.setHeatmap('none'); app.features.comfort.scheme('A'); app.features.comfort.runSunAnalysis(); document.getElementById('left').scrollTop = 300`, 4500],
+  ['17_sunchart', `app.features.layers.setHeatmap('none'); app.features.comfort.scheme('A'); app.features.comfort.runSunAnalysis(); document.getElementById('left').scrollTop = 300`, 6000],
   ['18_access', `app.features.comfort.runAccessibility(); document.getElementById('left').scrollTop = 99999`, 5000],
   ['19_green', `app.features.comfort.clearAccess(); app.activateTab('green'); app.setTime(12)`, 3500],
   ['20_rain', `app.features.green.setIrrigation(false); document.querySelectorAll('button').forEach(b => { if (b.textContent.includes('下雨集水演示')) b.click(); })`, 5000],

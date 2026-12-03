@@ -150,6 +150,7 @@ export class ComfortFeature {
   declare showAir: any;
   declare sunChart: any;
   declare sunBusy: boolean;
+  declare sunButton: HTMLElement;
   declare wheel: any;
   declare wheelRoute: any;
   declare wheelS: any;
@@ -265,8 +266,9 @@ export class ComfortFeature {
 
   // ---------- 日照分析 ----------
   // 每个房间取 3×3 个地面采样点，每半小时朝太阳方向发射射线，没有被墙体、屋顶、遮阳板挡住就算"被阳光直射"
-  // 射线有 7000 多条，一口气算完会让画面冻住约 2 秒；这里按时间片计算，每算约 12 毫秒让出一帧给渲染
-  async sunlightHours(day, withShading) {
+  // 射线有 7000 多条，一口气算完会让画面冻住约 2 秒；这里按时间片计算，每算约 25 毫秒让出一帧给渲染，
+  // onPoint 在每个采样点算完后调用，用来显示进度
+  async sunlightHours(day, withShading, onPoint = () => {}) {
     const app = this.app;
     const blockers = [...app.house.sunBlockers];
     if (withShading) blockers.push(this.shading);
@@ -276,7 +278,8 @@ export class ComfortFeature {
     for (const r of this.sunRooms()) {
       let lit = 0;
       for (let i = 1; i <= 3; i++) for (let j = 1; j <= 3; j++) {
-        if (performance.now() - sliceStart > 12) {
+        onPoint();
+        if (performance.now() - sliceStart > 25) {
           await new Promise((resolve) => requestAnimationFrame(resolve));
           sliceStart = performance.now();
         }
@@ -299,14 +302,18 @@ export class ComfortFeature {
   async runSunAnalysis() {
     if (this.sunBusy) return;
     this.sunBusy = true;
-    toast('正在分析各房间日照（射线检测）…');
+    const label = this.sunButton.textContent;
+    const total = this.sunRooms().length * 9 * 2;
+    let done = 0;
+    const onPoint = () => { done++; this.sunButton.textContent = `分析中 ${Math.round((done / total) * 100)}%`; };
     let a, b;
     try {
       const day = this.app.clock.day;
-      a = await this.sunlightHours(day, false);
-      b = await this.sunlightHours(day, true);
+      a = await this.sunlightHours(day, false, onPoint);
+      b = await this.sunlightHours(day, true, onPoint);
     } finally {
       this.sunBusy = false;
+      this.sunButton.textContent = label;
     }
     if (!this.sunChart.isConnected) return; // 计算期间应用已被销毁
     const rooms = this.sunRooms();
@@ -437,7 +444,8 @@ export class ComfortFeature {
     this.curveChart = chart(160);
     s1.append(this.curveChart);
     this.sunChart = chart(200);
-    s1.append(button('分析各房间日照时长（射线检测）', () => this.runSunAnalysis(), 'primary'));
+    this.sunButton = button('分析各房间日照时长（射线检测）', () => this.runSunAnalysis(), 'primary');
+    s1.append(this.sunButton);
     s1.append(this.sunChart);
     s1.append(el('div', { class: 'btns' }, button('客厅采光视角', () => { app.flyTo([-3.9, 2.3, 4.7], [-7.0, 0.8, 1.9]); app.viewFloor('all'); }), button('起居室采光视角', () => { app.flyTo([2.4, 5.0, 4.4], [-2.6, 3.9, 2.4]); app.viewFloor('all'); })));
     root.append(s1);
