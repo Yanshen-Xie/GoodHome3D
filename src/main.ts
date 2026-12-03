@@ -444,7 +444,8 @@ function buildUI(app, tabs): { activate: (id: string) => void; topbarItems: HTML
     const b = el('button', { onclick: () => activate(t.id) }, t.name);
     b.dataset.id = t.id;
     tabBox.append(b);
-    const panel = el('div', { style: 'display:none' });
+    // 每个功能页面板带自己的类名（如 panel-safety），各页样式写在这个前缀下，互不影响
+    const panel = el('div', { class: 'panel panel-' + t.id, style: 'display:none' });
     t.feature.buildPanel(panel);
     left.append(panel);
     panels[t.id] = panel;
