@@ -7,16 +7,16 @@ await page.goto(url);
 await page.waitForFunction(() => window.app && !document.getElementById('loading'), null, { timeout: 90000 });
 const r = await page.evaluate(() => {
   const nav = app.nav, S = app.features.safety;
-  nav.setDanger(7.6, 1.6, 1.8, 0);
+  nav.setDanger(7.08, -4.15, 1.8, 0);
   const res = { total: 0, ok: 0, inDanger: 0, fail: [] };
   for (const floor of [0, 1]) {
     const g = nav.grid(floor);
     g.buildClearance(1);
-    for (let x = -7.7; x <= 7.7; x += 0.6) for (let z = -4.7; z <= 4.7; z += 0.6) {
+    for (let x = -7.2; x <= 7.2; x += 0.6) for (let z = -5.2; z <= 5.2; z += 0.6) {
       const i = g.ix(x), j = g.iz(z);
       if (!g.walkable(i, j, false)) continue;           // 家具、墙里的点跳过
       res.total++;
-      if (floor === 0 && Math.hypot(x - 7.6, z - 1.6) < 1.8) { res.inDanger++; continue; }
+      if (floor === 0 && Math.hypot(x - 7.08, z - -4.15) < 1.8) { res.inDanger++; continue; }
       const best = S.nearestExit({ x, z, floor }, true);
       if (best) res.ok++; else res.fail.push(`${floor + 1}层 (${x.toFixed(1)}, ${z.toFixed(1)})`);
     }

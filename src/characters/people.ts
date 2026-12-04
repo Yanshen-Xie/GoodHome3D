@@ -11,22 +11,22 @@ import soldierUrl from '../assets/models/Soldier.glb?url';
 
 // 各人的日常活动地点：楼层、位置、活动内容、停留时间（秒）
 const MOM = [
-  { f: 0, x: 6.4, z: 3.9, act: '在厨房做饭', stay: 12 }, { f: 0, x: 5.2, z: 3.55, act: '在厨房准备食材', stay: 6 },
-  { f: 0, x: 1.1, z: 1.8, act: '在餐厅吃饭', stay: 8 }, { f: 0, x: -6.45, z: 2.4, act: '在客厅看电视', stay: 10 },
-  { f: 0, x: 5.2, z: -3.6, act: '在设备间洗衣服', stay: 6 }, { f: 1, x: -5.4, z: -2.4, act: '在主卧休息', stay: 8 },
-  { f: 1, x: -0.4, z: 2.1, act: '在起居室看书', stay: 8 }, { f: 1, x: -6.0, z: 3.4, act: '在书房办公', stay: 10 },
-  { f: 0, x: -5.5, z: -2.5, act: '在老人房陪伴老人', stay: 6 },
+  { f: 0, x: 6.2, z: -2.45, act: '在厨房做饭', stay: 12 }, { f: 0, x: 6.0, z: -4.1, act: '在厨房准备食材', stay: 6 },
+  { f: 0, x: 2.75, z: -1.9, act: '在餐厅吃饭', stay: 8 }, { f: 0, x: -6.0, z: 3.1, act: '在客厅看电视', stay: 10 },
+  { f: 0, x: -5.8, z: 0.25, act: '在设备间洗衣服', stay: 6 }, { f: 1, x: -5.3, z: -2.6, act: '在主卧休息', stay: 8 },
+  { f: 1, x: 0.4, z: 2.3, act: '在起居室看书', stay: 8 }, { f: 1, x: -5.6, z: 3.6, act: '在书房办公', stay: 10 },
+  { f: 0, x: 4.5, z: 3.5, act: '在老人房陪伴老人', stay: 6 },
 ];
 const GIRL = [
-  { f: 1, x: 6.0, z: -3.4, act: '在儿童房学习', stay: 12 }, { f: 1, x: 5.0, z: -2.6, act: '在儿童房玩耍', stay: 6 },
-  { f: 1, x: -0.6, z: 2.2, act: '在起居室看电视', stay: 8 }, { f: 1, x: -0.4, z: 5.8, act: '在阳台晒太阳', stay: 6 },
-  { f: 1, x: -1.55, z: -2.45, act: '在二层卫生间洗漱', stay: 5 }, { f: 0, x: 1.5, z: 1.8, act: '在餐厅吃饭', stay: 8 },
-  { f: 0, x: -4.6, z: 3.7, act: '在客厅玩耍', stay: 6 },
+  { f: 1, x: 5.8, z: -3.6, act: '在儿童房学习', stay: 12 }, { f: 1, x: 5.0, z: -2.8, act: '在儿童房玩耍', stay: 6 },
+  { f: 1, x: 0.4, z: 3.2, act: '在起居室看电视', stay: 8 }, { f: 1, x: 0.0, z: 6.2, act: '在阳台晒太阳', stay: 6 },
+  { f: 1, x: 2.3, z: -2.5, act: '在二层卫生间洗漱', stay: 5 }, { f: 0, x: 2.3, z: -1.9, act: '在餐厅吃饭', stay: 8 },
+  { f: 0, x: -1.6, z: 3.4, act: '在客厅玩耍', stay: 6 },
 ];
 const GRANDMA = [
-  { f: 0, x: -5.5, z: -2.5, act: '在老人房休息', stay: 14 }, { f: 0, x: -6.45, z: 3.2, act: '在客厅看电视', stay: 12 },
-  { f: 0, x: 0.7, z: 1.8, act: '在餐厅吃饭', stay: 8 }, { f: 0, x: -1.9, z: -2.0, act: '在卫生间', stay: 5 },
-  { f: 0, x: -5.4, z: -0.2, act: '在走廊散步', stay: 4 },
+  { f: 0, x: 4.4, z: 3.5, act: '在老人房休息', stay: 14 }, { f: 0, x: -6.0, z: 3.6, act: '在客厅看电视', stay: 12 },
+  { f: 0, x: 3.2, z: -1.9, act: '在餐厅吃饭', stay: 8 }, { f: 0, x: 4.6, z: 0.4, act: '在卫生间', stay: 5 },
+  { f: 0, x: 1.4, z: 1.6, act: '在门厅散步', stay: 4 },
 ];
 
 /** 换色参数：色相范围 fromHue 内的像素换成 toHue，亮度乘 light */
@@ -306,9 +306,9 @@ export class People {
     this.girl = new Person('女儿', mic.scene, clips, this.nav, { scale: 0.84, tint: { fromHue: [35, 75], toHue: 205 }, schedule: GIRL, role: '主要在二层儿童房、起居室活动' });
     this.grandma = new Person('奶奶', mic.scene, clips, this.nav, { scale: 0.95, speed: 0.7, tint: { fromHue: [35, 75], toHue: 285, light: 0.7 }, schedule: GRANDMA, role: '行动较慢，只在一层活动（适老设计的主要服务对象）' });
     this.intruder = new Person('陌生人', mic.scene, clips, this.nav, { scale: 1.02, tint: { fromHue: [35, 75], toHue: 220, light: 0.35 }, schedule: [], role: '入侵检测演示用的陌生人' });
-    this.mom.setPosition(-6.45, 2.4, 0);
-    this.girl.setPosition(6.0, -3.4, 1);
-    this.grandma.setPosition(-5.5, -2.4, 0);
+    this.mom.setPosition(-6.0, 3.1, 0);
+    this.girl.setPosition(5.8, -3.6, 1);
+    this.grandma.setPosition(4.4, 3.5, 0);
     this.intruder.setPosition(16, -12, 0);
     this.intruder.mode = 'stop';
     this.intruder.object.visible = false;

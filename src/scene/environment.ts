@@ -164,13 +164,13 @@ export class Environment {
     const m4 = new THREE.Matrix4();
     for (let i = 0; i < 67; i++) dashes.setMatrixAt(i, m4.makeTranslation(-18, 0.002, -200 + i * 6));
     g.add(dashes);
-    // 入户无障碍通道、车道、露台、后门小路
-    setInfo(flat(-13.1, -8.15, -1.4, 1.0, 'paving', 0.004), { name: '无障碍入户通道', category: '适老无障碍', func: '宽 2.4m，坡度 < 1:20，与室内地面无高差，轮椅可直接进入', maintain: '防滑铺装，状态良好' });
+    // 入户无障碍通道（由西侧人行道绕南向露台直达南主入户门）、车道、南露台、北后门小路
+    setInfo(flat(-13.1, -8.15, 5.6, 8.2, 'paving', 0.004), { name: '无障碍入户通道', category: '适老无障碍', func: '宽 2.6m，坡度 < 1:20，与南露台及室内地面无高差，轮椅可直接进入南主入户门', maintain: '防滑铺装，状态良好' });
     setInfo(flat(DRIVEWAY.x0, DRIVEWAY.x1, DRIVEWAY.z0, DRIVEWAY.z1, 'paving', 0.005), { name: '车道与停车位', category: '室外环境', func: '透水砖铺装，配家用充电桩' });
-    setInfo(flat(-8.3, 0.4, 5.1, 8.2, 'deck', 0.006), { name: '南向露台', category: '室外环境', func: '客厅延伸空间，也是客厅落地门疏散后的室外集合区域' });
-    flat(8.15, 13, -0.9, 0.5, 'paving', 0.004);
+    setInfo(flat(-8.15, 3.0, 5.6, 8.6, 'deck', 0.006), { name: '南向露台与门廊', category: '室外环境', func: '客厅与南主入户门延伸空间，也是南向双安全出口的室外集合区域' });
+    flat(1.9, 3.5, -9.4, -5.6, 'paving', 0.004);
     // 露台到蓄水池的汀步
-    for (let i = 0; i < 5; i++) { const st = cylinder(0.3, 0.3, 0.03, 'stone', 1.6 + i * 1.7, 0, 7.4 + Math.sin(i) * 0.3, 16); st.receiveShadow = true; g.add(st); }
+    for (let i = 0; i < 4; i++) { const st = cylinder(0.3, 0.3, 0.03, 'stone', 4.0 + i * 1.6, 0, 7.6 + Math.sin(i) * 0.3, 16); st.receiveShadow = true; g.add(st); }
     this.buildRainTank();
   }
 
@@ -258,13 +258,14 @@ export class Environment {
       for (const y of [0.3, 0.8]) fence.add(box(alongX ? len : 0.05, 0.06, alongX ? 0.05 : len, fenceMat, (x0 + x1) / 2, y, (z0 + z1) / 2, { cast: false }));
       block(Math.min(x0, x1) - 0.05, Math.max(x0, x1) + 0.05, Math.min(z0, z1) - 0.05, Math.max(z0, z1) + 0.05);
     };
-    addFence(-13, -9.5, 13, -9.5);
+    addFence(-13, -9.5, 1.8, -9.5);
+    addFence(3.6, -9.5, 13, -9.5);
     addFence(-13, 11, 13, 11);
     addFence(13, -9.5, 13, -1.0);
     addFence(13, 0.6, 13, 11);
-    addFence(-13, -9.5, -13, -1.6);
-    addFence(-13, 1.2, -13, 2.0);
-    addFence(-13, 5.0, -13, 11);
+    addFence(-13, -9.5, -13, 2.0);
+    addFence(-13, 5.0, -13, 5.5);
+    addFence(-13, 8.3, -13, 11);
     const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 1.0, 0.06), fenceMat, postMatrices.length);
     postMatrices.forEach((m, i) => posts.setMatrixAt(i, m));
     posts.castShadow = true; posts.receiveShadow = true;
@@ -291,7 +292,7 @@ export class Environment {
 
     // ---- 灌木、草丛 ----
     const shrubGeo = new THREE.IcosahedronGeometry(0.45, 1);
-    const shrubs = [[1, 5.9], [4.4, 5.9], [5.6, 5.9], [6.8, 5.9], [-6, -5.9], [-4, -6.1], [2, -6], [6, -6.1], [8.9, 3], [8.9, -3.5], [-8.9, -3.2], [-8.9, 3.4]];
+    const shrubs = [[4.4, 6.4], [5.6, 6.4], [6.8, 6.4], [-6.2, -6.5], [-4.2, -6.5], [0.2, -6.5], [5.8, -6.5], [8.5, 3.2], [8.5, -3.5], [-8.5, -3.2], [-8.5, 0.8]];
     shrubs.forEach(([x, z], i) => {
       const s = new THREE.Mesh(shrubGeo, mat(i % 2 ? 'leafDark' : 'leaf'));
       s.scale.set(1.2, 0.75 + (i % 3) * 0.1, 1);
@@ -309,8 +310,8 @@ export class Environment {
     let n = 0;
     while (n < 3500) {
       const x = -12.8 + rnd() * 25.6, z = -9.3 + rnd() * 20.1;
-      const inHouse = x > -8.6 && x < 8.6 && z > -5.6 && z < 5.4;
-      const onPath = (z > -1.5 && z < 1.1 && (x < -8 || x > 8)) || (x < -8.2 && z > 2.1 && z < 4.9) || (x > -8.4 && x < 0.5 && z > 5 && z < 8.3);
+      const inHouse = x > -8.1 && x < 8.1 && z > -6.1 && z < 6.1;
+      const onPath = (x > 1.8 && x < 3.6 && z < -5.5) || (x < -8.0 && z > 2.1 && z < 8.3) || (x > -8.2 && x < 3.1 && z > 5.5 && z < 8.7);
       const inPit = x > this.pit.x0 && x < this.pit.x1 && z > this.pit.z0 && z < this.pit.z1;
       if (inHouse || onPath || inPit) continue;
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, -0.02, z), new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.4, rnd() * 6, (rnd() - 0.5) * 0.4)), new THREE.Vector3(1, 0.6 + rnd() * 0.8, 1));
@@ -337,7 +338,7 @@ export class Environment {
     g.add(flowers);
 
     // ---- 露台桌椅与遮阳伞 ----
-    const tx = -6.4, tz = 6.9;
+    const tx = -6.7, tz = 7.4;
     g.add(cylinder(0.5, 0.5, 0.04, 'woodLight', tx, 0.72, tz, 24), cylinder(0.04, 0.04, 0.72, 'darkMetal', tx, 0, tz, 8));
     for (const dx of [-0.85, 0.85]) {
       g.add(box(0.48, 0.45, 0.48, 'woodLight', tx + dx, 0, tz, { rounded: 0.04 }));

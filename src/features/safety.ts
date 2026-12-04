@@ -15,7 +15,7 @@ import { section, button, stats, logBox, toggle, el, toast } from '../ui/ui.js';
 import type { SafetyServices } from './services.js';
 import type { NavPoint } from '../systems/nav.js';
 
-const STOVE = { x: 7.6, y: 0.95, z: 1.6 };
+const STOVE = { x: 7.08, y: 0.95, z: -4.15 };
 
 export class SafetyFeature {
   // Fields are declared here and initialized by the existing runtime flow.
@@ -79,11 +79,11 @@ export class SafetyFeature {
           p.vx += (dx / d) * dt * 0.8 + (Math.random() - 0.5) * dt; p.vz += (dz / d) * dt * 0.8 + (Math.random() - 0.5) * dt;
         }
         const doorOpen = kitchenDoor.getOpenRatio() > 0.2;
-        const inDoor = p.z > 1.15 && p.z < 2.05 && p.y < 2.2 && doorOpen;
-        if (p.x < 3.35 && p.x > 3.0 && !inDoor) { p.x = 3.35; p.vx = Math.abs(p.vx) * 0.3; }
-        if (p.z < 0.75 && p.x > 3.2) { p.z = 0.75; p.vz = Math.abs(p.vz) * 0.3; }
-        if (p.x > 7.85) { p.x = 7.85; p.vx = -Math.abs(p.vx) * 0.3; }
-        if (p.z > 4.85) { p.z = 4.85; p.vz = -Math.abs(p.vz) * 0.3; }
+        const inDoor = p.z > -2.65 && p.z < -1.75 && p.y < 2.2 && doorOpen;
+        if (p.x < 4.65 && p.x > 4.3 && !inDoor) { p.x = 4.65; p.vx = Math.abs(p.vx) * 0.3; }
+        if (p.z > -1.15 && p.x > 4.5) { p.z = -1.15; p.vz = -Math.abs(p.vz) * 0.3; }
+        if (p.x > 7.35) { p.x = 7.35; p.vx = -Math.abs(p.vx) * 0.3; }
+        if (p.z < -5.35) { p.z = -5.35; p.vz = Math.abs(p.vz) * 0.3; }
         p.vx *= 1 - dt * 0.3; p.vz *= 1 - dt * 0.3;
       },
     });
@@ -173,9 +173,9 @@ export class SafetyFeature {
     app.envModel.extra.kitchen = { temp: 65, pm: 600 };
     this.labels.push(app.makeLabel('🔥 起火点：厨房灶台', 'alarm', STOVE.x, 2.2, STOVE.z));
     this.log('厨房灶台油锅起火（模拟）', 'err');
-    app.viewFloor('all');
-    app.setCut(4.9);
-    app.flyTo([12, 16, 17], [1.5, 1.5, 0.5]);
+    app.setCut(null);
+    app.viewFloor(0);
+    app.flyTo([2.4, 5.2, 0.8], [6.0, 1.1, -3.5], 0.8);
     for (const p of this.athome()) if (p.mode !== 'fallen') p.mode = 'stop';
   }
 
@@ -238,6 +238,9 @@ export class SafetyFeature {
     this.dangerRing.rotation.x = -Math.PI / 2; this.dangerRing.position.set(STOVE.x, 0.05, STOVE.z);
     app.scene.add(this.dangerRing);
     this.evacStart = this.t;
+    app.setCut(null);
+    app.viewFloor(0);
+    app.flyTo([3.5, 13.5, 13.5], [0.8, 0.6, -0.4], 1.0);
     const colors = [0x2ecc71, 0x27c3e6, 0xb07cff];
     const present = this.athome();
     this.evacTotal = present.length;
@@ -300,7 +303,7 @@ export class SafetyFeature {
     for (const sign of dev.registry.byType('exitSign')) dev.registry.getIndicator(sign.id)?.setIntensity(0.4);
     for (const l of dev.registry.byType('light')) dev.registry.setPower(l.id, false);
     if (!silent && was) {
-      const homes = [[-6.45, 2.4, 0], [6.0, -3.4, 1], [-5.5, -2.4, 0]];
+      const homes = [[-6.0, 3.1, 0], [5.8, -3.6, 1], [4.4, 3.5, 0]];
       app.people.list.forEach((p, i) => { if (!p.object.visible) return; p.mode = 'routine'; p.activity = '返回室内'; p.goTo(homes[i][0], homes[i][1], { floor: homes[i][2], onArrive: () => { p.waitTimer = 2; } }); });
       app.setCut(null);
       this.log('火情处置完毕，系统复位', 'ok');
@@ -331,9 +334,11 @@ export class SafetyFeature {
     this.log('网关定位求助位置：' + module.info.name.replace(/.*（|）/g, ''), 'warn');
     this.log('已推送：家属手机 App、物业值班终端（弹窗 + 声音）', 'warn');
     toast(`🆘 ${room.name} 一键呼叫`, 'alarm', 4000);
+    const cx = (room.x0 + room.x1) / 2, cz = (room.z0 + room.z1) / 2;
+    app.setCut(null);
     app.viewFloor(0);
-    app.flyTo([room.x0 - 1, 11, room.z1 + 7], [(room.x0 + room.x1) / 2, 0, (room.z0 + room.z1) / 2]);
-    const target = { x: (room.x0 + room.x1) / 2 + 0.3, z: room.z1 - 0.7 };
+    app.flyTo([cx - 3.6, 6.2, cz + 4.8], [cx, 0.8, cz], 0.8);
+    const target = room.id === 'elder' ? { x: 4.5, z: 3.4 } : room.id === 'bath1' ? { x: 4.5, z: 0.4 } : { x: (room.x0 + room.x1) / 2, z: (room.z0 + room.z1) / 2 };
     const h = this.sendHelper(target, 0, (helper) => {
       if (!this.sos) return;
       helper.activity = '正在' + room.name + '照看老人';
@@ -366,8 +371,11 @@ export class SafetyFeature {
     this.fall = { t: 0, room, detected: false };
     this.fallActive = true;
     this.log(`奶奶在${room.name}摔倒（模拟）`, 'err');
-    app.viewFloor(0);
-    app.flyTo([g.x + 3, 7, g.z + 6], [g.x, 0.3, g.z]);
+    app.setCut(null);
+    app.viewFloor(g.floor);
+    const ox = g.x > 1 ? -2.8 : 2.8;
+    const gy = g.floor * FLOORS[1].y;
+    app.flyTo([g.x + ox, gy + 4.8, g.z + 4.2], [g.x, gy + 0.5, g.z], 0.8);
   }
 
   fallTimeline(dt) {
@@ -424,8 +432,9 @@ export class SafetyFeature {
     it.path = [{ x: 14.2, y: 0, z: -9.9 }, { x: 13.0, y: 0.9, z: -9.2 }, { x: 11.9, y: 0, z: -8.5 }, { x: 8.4, y: 0, z: -6.4 }, { x: 5.8, y: 0, z: -5.7 }];
     it.running = false;
     this.intrusion = { t: 0, stage: 0 };
+    app.setCut(null);
     app.viewFloor('all');
-    app.flyTo([24, 13, 6], [10, 0.5, -7]);
+    app.flyTo([17.5, 7.2, -15.5], [10.5, 0.8, -8.2], 0.8);
   }
 
   intrusionTimeline(dt) {
@@ -497,8 +506,9 @@ export class SafetyFeature {
     this.log(`巡检完成：共 ${list.length} 项，正常 ${ok} 项，需关注 ${list.length - ok} 项（厨房灭火器压力偏低）`, ok === list.length ? 'ok' : 'warn');
     this.pins.visible = true;
     this.pinToggle.refresh();
+    app.setCut(null);
     app.viewFloor(0);
-    app.flyTo([0, 24, 12], [0, 0, 0]);
+    app.flyTo([0, 15.5, 9.5], [0, 0.4, 0], 0.9);
   }
 
   buildPanel(root) {
@@ -507,7 +517,7 @@ export class SafetyFeature {
     s1.append(el('div', { class: 'btns' },
       button('🔥 模拟厨房起火', () => this.startFire(), 'danger'),
       button('扑灭 / 复位', () => this.resetFire()),
-      button('查看厨房', () => { app.viewFloor(0); app.flyTo([5.0, 5.4, 6.6], [6.2, 0.8, 2.4]); }),
+      button('查看厨房', () => { app.setCut(null); app.viewFloor(0); app.flyTo([2.4, 5.2, 0.8], [6.0, 1.0, -3.5], 0.8); }),
     ));
     this.fireStats = stats([
       { k: '报警响应', v: () => (this.fireActive && this.t >= 1.5 ? '1.5' : '—'), unit: 's' },

@@ -56,7 +56,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const inverter: HouseInverterConfig = {
     kind: 'inverter', id: 'inverter', name: '光伏逆变器', room: null, floor: 0,
-    pose: pose([8.1, 1.3, -2.0], '+x'),
+    pose: pose([7.6, 1.3, -2.0], '+x'),
     info: {
       category: '绿色低碳',
       func: '把光伏板的直流电转换为 220V 交流电，最大转换效率 98%',
@@ -67,7 +67,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const battery: HouseBatteryConfig = {
     kind: 'battery', id: 'battery', name: '家用储能电池', room: null, floor: 0,
-    pose: pose([8.55, 0, -2.9], '+x'),
+    pose: pose([8.05, 0, -2.9], '+x'),
     capacityKWh: 10,
     info: {
       category: '绿色低碳',
@@ -78,7 +78,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const heatPump: HouseHeatPumpConfig = {
     kind: 'heatPump', id: 'heatpump', name: '空气源热泵热水机', room: null, floor: 0,
-    pose: pose([9.3, 0, -4.2], '+x'),
+    pose: pose([8.8, 0, -4.2], '+x'),
     info: {
       category: '绿色低碳',
       func: '从空气中吸热制取生活热水，能效比 COP≈4，比电热水器省电约 75%',
@@ -89,7 +89,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const tank: HouseWaterTankConfig = {
     kind: 'waterTank', id: 'water-tank', name: '热泵热水箱（200L）', room: 'utility', floor: 0,
-    pose: pose([7.45, 0, -4.4]), capacityLiters: 200,
+    pose: pose([-4.75, 0, -0.52]), capacityLiters: 200,
     info: {
       category: '绿色低碳',
       func: '储存热泵制取的生活热水，保温层 50mm',
@@ -100,7 +100,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const charger: HouseChargerConfig = {
     kind: 'charger', id: 'ev-charger', name: '家用交流充电桩（7kW）', room: null, floor: 0,
-    pose: pose([-8.14, 1.0, 4.3], '-x'),
+    pose: pose([-7.64, 1.0, 4.3], '-x'),
     chargingPowerKW: 7,
     info: {
       category: '绿色低碳',

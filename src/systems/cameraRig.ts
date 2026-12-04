@@ -10,15 +10,15 @@ import { Disposer } from './disposer.js';
 // view：显示哪一层（'all' 全部，0 只看一层，1 只看到二层）
 export const VIEWPOINTS = [
   { id: 'overview', name: '整体鸟瞰', pos: [24, 16, 28], target: [0, 3, 0], view: 'all' },
-  { id: 'f1', name: '一层俯视', pos: [0, 24, 10], target: [0, 0, 0.5], view: 0 },
-  { id: 'f2', name: '二层俯视', pos: [0, 27, 10], target: [0, 3.2, 0.5], view: 1 },
-  { id: 'entry', name: '入户视角', pos: [-17, 2.2, 4], target: [-8, 1.6, -0.2], view: 'all' },
-  { id: 'living', name: '客厅', pos: [-3.9, 2.3, 4.7], target: [-7.0, 0.8, 1.9], view: 'all' },
-  { id: 'kitchen', name: '厨房', pos: [5.0, 5.4, 6.6], target: [6.2, 0.8, 2.4], view: 0 },
-  { id: 'elder', name: '老人房', pos: [-4.2, 5.2, 1.4], target: [-5.6, 0.6, -3.2], view: 0 },
-  { id: 'stair', name: '楼梯电梯', pos: [3.1, 5.0, 0.4], target: [0.9, 1.6, -3.2], view: 'all' },
-  { id: 'master', name: '主卧', pos: [-3.8, 8.4, 1.2], target: [-5.4, 3.8, -3.2], view: 1 },
-  { id: 'family', name: '起居室', pos: [2.4, 5.0, 4.4], target: [-2.6, 3.9, 2.4], view: 'all' },
+  { id: 'f1', name: '一层俯视', pos: [0, 17.5, 7.5], target: [0, 0, 0.3], view: 0 },
+  { id: 'f2', name: '二层俯视', pos: [0, 20.5, 7.5], target: [0, 3.2, 0.3], view: 1 },
+  { id: 'entry', name: '入户视角', pos: [5.5, 2.4, 14.5], target: [1.4, 1.6, 5.5], view: 'all' },
+  { id: 'living', name: '客厅', pos: [-3.8, 2.3, 5.1], target: [-6.6, 0.8, 2.6], view: 'all' },
+  { id: 'kitchen', name: '厨房', pos: [2.4, 5.2, 0.8], target: [6.0, 1.0, -3.5], view: 0 },
+  { id: 'elder', name: '老人房', pos: [2.0, 4.8, 7.2], target: [5.3, 0.7, 3.4], view: 0 },
+  { id: 'stair', name: '楼梯电梯', pos: [1.2, 5.0, 0.4], target: [-1.1, 1.6, -3.6], view: 'all' },
+  { id: 'master', name: '主卧', pos: [-3.8, 8.4, 1.0], target: [-5.3, 3.8, -3.5], view: 1 },
+  { id: 'family', name: '起居室', pos: [2.2, 5.0, 4.8], target: [-2.0, 3.9, 2.8], view: 'all' },
   { id: 'roof', name: '屋顶光伏', pos: [16, 14, 17], target: [0, 6, 0], view: 'all' },
 ] as const;
 
@@ -81,8 +81,8 @@ export class CameraRig {
       this.tween = null;
       this.controls.enabled = false;
       this.walk.ground = 0;
-      this.camera.position.set(-7.0, EYE, -0.1); // 从入户门内开始
-      this.walk.yaw = -Math.PI / 2;
+      this.camera.position.set(1.4, EYE, 4.6); // 从南主入户门内开始，面朝北进入门厅
+      this.walk.yaw = 0;
       this.walk.pitch = -0.05;
       this.applyWalkRotation();
     } else {

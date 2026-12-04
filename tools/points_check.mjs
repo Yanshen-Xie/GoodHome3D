@@ -8,12 +8,12 @@ const r = await page.evaluate(() => {
   const out = [];
   const pts = [];
   for (const p of app.people.list) for (const a of p.schedule) pts.push([p.name + ' ' + a.act, a.x, a.z, a.f]);
-  pts.push(['电梯一层门前', 2.75, -2.9, 0], ['电梯二层门前', 2.75, -2.9, 1], ['老人房救助点', -5.3, -1.7, 0], ['卫生间救助点', -1.6, -1.7, 0]);
+  pts.push(['电梯一层门前', 0.35, -3.3, 0], ['电梯二层门前', 0.35, -3.3, 1], ['老人房救助点', 4.5, 3.4, 0], ['卫生间救助点', 4.5, 0.4, 0]);
   for (const [name, x, z, f] of pts) {
     const g = app.nav.grid(f); g.buildClearance(1);
     const n = g.nearestWalkable(x, z, false);
     const d = n ? Math.hypot(g.cx(n[0]) - x, g.cz(n[1]) - z) : 99;
-    const path = app.nav.findPath({ x: -6.45, z: 2.4, floor: 0 }, { x, z, floor: f });
+    const path = app.nav.findPath({ x: -6.0, z: 3.1, floor: 0 }, { x, z, floor: f });
     if (d > 0.3 || !path) out.push(`${name} (${x},${z}) 偏离可站位置 ${d.toFixed(2)}m 路线${path ? '有' : '无'}`);
   }
   return [pts.length, out];

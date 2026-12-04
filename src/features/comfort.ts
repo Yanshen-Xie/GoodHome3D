@@ -169,13 +169,13 @@ export class ComfortFeature {
     this.markers = [];
   }
 
-  // 南向外遮阳：一、二层南窗上方的水平遮阳板（格栅）；客厅落地门东半部分已有阳台遮挡
+  // 南向外遮阳：一、二层南窗上方的水平遮阳板（格栅）；二层南阳台已覆盖中南区域
   buildShading() {
     const g = new THREE.Group();
-    for (const [x0, x1, top] of [[-6.8, -3.7, 2.55], [0.0, 2.6, 2.45], [4.4, 6.8, 2.35], [-7.2, -4.8, FLOORS[1].y + 2.35], [4.4, 6.8, FLOORS[1].y + 2.35]]) {
+    for (const [x0, x1, top] of [[-6.7, -3.1, 2.55], [4.0, 6.5, 2.35], [-6.5, -4.1, FLOORS[1].y + 2.35], [4.1, 6.5, FLOORS[1].y + 2.35]]) {
       const w = x1 - x0;
-      g.add(box(w, 0.05, 0.9, 'frame', (x0 + x1) / 2, top + 0.2, 5.55));
-      for (let k = 0; k < 6; k++) g.add(box(w, 0.02, 0.1, 'woodLight', (x0 + x1) / 2, top + 0.17, 5.18 + k * 0.15));
+      g.add(box(w, 0.05, 0.9, 'frame', (x0 + x1) / 2, top + 0.2, 6.05));
+      for (let k = 0; k < 6; k++) g.add(box(w, 0.02, 0.1, 'woodLight', (x0 + x1) / 2, top + 0.17, 5.68 + k * 0.15));
     }
     g.visible = false;
     this.shading = g;
@@ -357,8 +357,8 @@ export class ComfortFeature {
   runAccessibility() {
     const app = this.app;
     this.clearAccess();
-    // 路线：老人房床边 → 卫生间（马桶前）→ 客厅沙发
-    const stops = [{ x: -5.6, z: -2.4, name: '老人房床边' }, { x: -1.9, z: -2.3, name: '卫生间' }, { x: -6.3, z: 1.9, name: '客厅沙发' }];
+    // 路线：朝南老人房床边 → 套内无障碍卫生间 → 客厅沙发
+    const stops = [{ x: 4.5, z: 3.4, name: '老人房床边' }, { x: 4.5, z: 0.4, name: '无障碍卫生间' }, { x: -1.8, z: 3.1, name: '客厅' }];
     let pts: NavPoint[] = [];
     for (let i = 0; i < stops.length - 1; i++) {
       const p = app.nav.findPath({ x: stops[i].x, z: stops[i].z, floor: 0 }, { x: stops[i + 1].x, z: stops[i + 1].z, floor: 0 }, { radius: 1 });
@@ -407,7 +407,7 @@ export class ComfortFeature {
       `回转空间（直径 1.5 m）：${Object.entries(turn).map(([id, c]) => `${roomById(id)?.name ?? id}${c ? '✔' : '✘'}`).join('　')}<br>` +
       `地面无高差、门洞净宽 0.9–1.0 m、走廊设连续扶手、卫生间设安全抓杆与淋浴座椅。`;
     app.viewFloor(0);
-    app.flyTo([-3, 18, 9], [-3, 0, -0.5]);
+    app.flyTo([2.2, 10.8, 10.5], [1.6, 0.4, 2.0], 0.8);
   }
 
   findTurningCircle(r: Room | undefined): XZ | null {
@@ -447,7 +447,7 @@ export class ComfortFeature {
     this.sunButton = button('分析各房间日照时长（射线检测）', () => this.runSunAnalysis(), 'primary');
     s1.append(this.sunButton);
     s1.append(this.sunChart);
-    s1.append(el('div', { class: 'btns' }, button('客厅采光视角', () => { app.flyTo([-3.9, 2.3, 4.7], [-7.0, 0.8, 1.9]); app.viewFloor('all'); }), button('起居室采光视角', () => { app.flyTo([2.4, 5.0, 4.4], [-2.6, 3.9, 2.4]); app.viewFloor('all'); })));
+    s1.append(el('div', { class: 'btns' }, button('客厅采光视角', () => { app.flyTo([-3.8, 2.3, 5.1], [-6.5, 0.8, 2.3]); app.viewFloor('all'); }), button('起居室采光视角', () => { app.flyTo([2.2, 5.0, 4.8], [-2.2, 3.9, 2.8]); app.viewFloor('all'); })));
     root.append(s1);
 
     const s2 = section('自然通风与新风', '夏季东南风：南、东侧开窗进风，北、西侧开窗出风，形成穿堂风。蓝色粒子为室外自然风，绿色粒子为新风系统送出的过滤新风。');
@@ -489,7 +489,7 @@ export class ComfortFeature {
     this.accessResult.style.marginTop = '6px';
     s4.append(this.accessResult);
     s4.append(el('div', { class: 'btns', style: 'margin-top:6px' },
-      button('查看卫生间适老设施', () => { app.viewFloor(0); app.flyTo([-1.2, 4.6, 0.6], [-2.0, 0.5, -3.0]); }), button('查看家用电梯', () => { app.viewFloor('all'); app.flyTo([3.1, 5.0, 0.4], [2.7, 1.6, -4.0]); }),
+      button('查看卫生间适老设施', () => { app.viewFloor(0); app.flyTo([1.8, 4.6, 2.8], [5.4, 0.7, 0.2], 0.8); }), button('查看家用电梯', () => { app.viewFloor(0); app.flyTo([1.8, 4.4, 0.2], [0.2, 1.3, -4.4], 0.8); }),
       button('夜间感应灯', () => { const n = app.devices.registry.getPower('night-light'); if (!n) return; n.setOn(!n.isOn()); toast(n.isOn() ? '夜间感应地脚灯已点亮' : '夜间感应地脚灯已关闭'); }),
     ));
     root.append(s4);
