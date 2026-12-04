@@ -14,7 +14,7 @@ const BATTERY_KWH = 10;           // 电池容量
 const CO2_FACTOR = 0.5703;        // 全国电网平均排放因子 kgCO₂/kWh（2022 年）
 const PRICE = 0.62;               // 电价 元/kWh
 const PANEL_NORMAL = new THREE.Vector3(0, Math.cos(THREE.MathUtils.degToRad(25)), Math.sin(THREE.MathUtils.degToRad(25))); // 顺南坡屋面朝南倾斜 25°
-const ROOF_AREA = 16 * 10;        // 屋面水平投影面积 m²（集雨面积）
+const ROOF_AREA = 15 * 11;        // 屋面水平投影面积 m²（集雨面积）
 const TANK_M3 = 8;                // 蓄水池容积
 const RAIN_MM_H = { sunny: 0, cloudy: 0, rainy: 12 }; // 降雨强度 mm/h
 
@@ -117,19 +117,19 @@ export class GreenFeature implements EnergyReadout {
     const s = app.scene;
     // 能量流管线（坐标为折线顶点）
     this.flows = {
-      pv: new FlowLine(s, [[0, 7.6, 2.6], [8.45, 7.6, 2.6], [8.45, 1.9, 2.6], [8.45, 1.9, -1.7], [8.2, 1.7, -2.0]], 0xffc53d),   // 光伏 → 逆变器
-      battery: new FlowLine(s, [[8.25, 1.1, -2.2], [8.45, 1.1, -2.6], [8.55, 1.0, -2.9]], 0x36d399),                                // 逆变器 → 电池（负值为放电）
-      home: new FlowLine(s, [[8.2, 1.4, -1.8], [8.2, 2.7, -1.2], [0.0, 2.7, -0.55], [-5.9, 2.7, -0.55], [-5.9, 1.9, -0.85]], 0xff8a3d), // 逆变器 → 配电箱
-      ev: new FlowLine(s, [[-6.2, 1.9, -0.85], [-6.2, 2.7, -0.5], [-7.8, 2.7, -0.5], [-7.8, 2.7, 4.3], [-8.2, 1.3, 4.3]], 0x9b8cff),      // 配电箱 → 充电桩
-      grid: new FlowLine(s, [[-6.5, 1.9, -0.85], [-6.5, 2.6, -0.4], [-8.7, 2.6, -0.4], [-13.6, 6.1, -4.5]], 0x6c8cff),                   // 配电箱 → 电网（负值为从电网取电）
+      pv: new FlowLine(s, [[0, 7.8, 2.8], [7.95, 7.8, 2.8], [7.95, 1.9, 2.8], [7.95, 1.9, -1.7], [7.7, 1.7, -2.0]], 0xffc53d),     // 光伏 → 逆变器
+      battery: new FlowLine(s, [[7.75, 1.1, -2.2], [7.95, 1.1, -2.6], [8.05, 1.0, -2.9]], 0x36d399),                                // 逆变器 → 电池（负值为放电）
+      home: new FlowLine(s, [[7.7, 1.4, -1.8], [7.7, 2.7, -1.2], [2.88, 2.7, -1.2], [2.88, 2.7, 3.05], [2.88, 1.9, 3.05]], 0xff8a3d), // 逆变器 → 配电箱
+      ev: new FlowLine(s, [[2.88, 1.9, 3.25], [2.88, 2.7, 3.25], [-7.2, 2.7, 3.25], [-7.2, 2.7, 4.3], [-7.7, 1.3, 4.3]], 0x9b8cff),   // 配电箱 → 充电桩
+      grid: new FlowLine(s, [[2.88, 1.9, 2.85], [2.88, 2.6, 0.2], [-7.8, 2.6, 0.2], [-13.6, 6.1, -4.5]], 0x6c8cff),                    // 配电箱 → 电网（负值为从电网取电）
     };
     // 雨水流线：南檐沟 → 东南角落水管 → 弃流过滤器 → 地下蓄水池 → 提升泵 → 喷灌 / 冲厕
     const gy = app.house.gutterY, gz = app.house.roofHalfDepth + 0.05;
     const T = RAIN_TANK;
     this.rainFlows = {
-      gutter: new FlowLine(s, [[-8.3, gy, gz], [EXT.x1 + 0.35, gy, gz], [EXT.x1 + 0.35, 0.5, gz], [EXT.x1 + 0.35, 0.5, EXT.z1 + 0.95], [T.x - 0.9, -0.45, T.z - 1.4], [T.x - 0.5, -0.6, T.z - 0.4]], 0x3fa9f5),
+      gutter: new FlowLine(s, [[EXT.x0 - 0.35, gy, gz], [EXT.x1 + 0.35, gy, gz], [EXT.x1 + 0.35, 0.5, gz], [EXT.x1 + 0.35, 0.5, EXT.z1 + 0.95], [T.x - 0.9, -0.45, T.z - 1.4], [T.x - 0.5, -0.6, T.z - 0.4]], 0x3fa9f5),
       irrigate: new FlowLine(s, [[T.x + 0.4, -2.2, T.z + 0.4], [T.x + 0.4, -0.3, T.z + 0.4], [5.5, -0.3, 8.0], [5.5, 0.1, 8.0]], 0x5ad1ff),
-      flush: new FlowLine(s, [[T.x + 0.4, -0.3, T.z + 0.4], [8.6, -0.3, -0.8], [8.3, 0.4, -3.8], [7.8, 0.4, -4.4]], 0x5ad1ff),
+      flush: new FlowLine(s, [[T.x + 0.4, -0.3, T.z + 0.4], [8.1, -0.3, 0.9], [7.8, 0.4, 0.9], [7.2, 0.4, 0.9]], 0x5ad1ff),
     };
     this.rain = { level: 0.35, collected: 0, reused: 0, irrigating: false };
     // 喷灌水雾：从喷头喷出的水滴，受重力下落
@@ -150,12 +150,12 @@ export class GreenFeature implements EnergyReadout {
     this.gridInfo = pole.userData.info;
     // 能量数值标签
     this.lbl = {
-      pv: app.makeLabel('', 'energy', 0, 8.6, 2.2),
-      inv: app.makeLabel('', 'energy', 9.4, 2.3, -2.0),
-      bat: app.makeLabel('', 'energy', 9.4, 1.4, -3.2),
-      home: app.makeLabel('', 'energy', -5.9, 2.4, -0.2),
+      pv: app.makeLabel('', 'energy', 0, 8.8, 2.4),
+      inv: app.makeLabel('', 'energy', 8.9, 2.3, -2.0),
+      bat: app.makeLabel('', 'energy', 8.9, 1.4, -3.2),
+      home: app.makeLabel('', 'energy', 2.88, 2.4, 3.05),
       grid: app.makeLabel('', 'energy', -13.6, 7.3, -4.5),
-      ev: app.makeLabel('', 'energy', -9.2, 2.2, 4.3),
+      ev: app.makeLabel('', 'energy', -8.7, 2.2, 4.3),
       rain: app.makeLabel('', 'energy', RAIN_TANK.x, 1.4, RAIN_TANK.z),
     };
     this.setFlowsVisible(false);
@@ -337,8 +337,8 @@ export class GreenFeature implements EnergyReadout {
       button('播放一天', () => { app.setPlaying(true); app.setTime(5); }, 'primary'),
     ));
     s1.append(el('div', { class: 'btns', style: 'margin-top:6px' },
-      button('查看屋顶光伏', () => { app.viewFloor('all'); app.flyTo([16, 14, 17], [0, 6, 0]); }),
-      button('查看逆变器与储能', () => { app.flyTo([14, 3, 1], [8.3, 1.2, -2.4]); }),
+      button('查看屋顶光伏', () => { app.viewFloor('all'); app.flyTo([14.5, 11.5, 15.0], [0, 5.5, 0], 0.8); }),
+      button('查看逆变器与储能', () => { app.viewFloor('all'); app.flyTo([12.8, 2.8, -0.2], [8.0, 1.1, -2.6], 0.8); }),
       button('充电桩', () => app.selection.selectDevice('ev-charger')),
       button('光伏板', () => app.selection.selectDevice('pv', false)),
     ));
@@ -371,12 +371,13 @@ export class GreenFeature implements EnergyReadout {
       button('🌧 下雨集水演示', () => {
         app.setPlaying(true, 1200); app.setWeather('rainy');
         app.outdoor.showTankSection(true);
-        app.flyTo([18, 7, 16], [9, 0, 5]);
+        app.viewFloor('all');
+        app.flyTo([15.5, 5.2, 13.5], [9.5, 0.2, 5.5], 0.8);
       }, 'primary'),
       button('雨停', () => { app.setPlaying(false); app.setWeather('sunny'); }),
     ));
-    sr.append(toggle('地下蓄水池剖切显示', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([17, 4, 14], [11, -1, 7]); }));
-    sr.append(toggle('庭院喷灌（使用雨水）', () => this.rain.irrigating, (v) => { this.setIrrigation(v); if (v) app.flyTo([14, 6, 16], [6, 0, 6]); }));
+    sr.append(toggle('地下蓄水池剖切显示', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([15.0, 3.6, 12.2], [10.8, -0.8, 6.8], 0.8); }));
+    sr.append(toggle('庭院喷灌（使用雨水）', () => this.rain.irrigating, (v) => { this.setIrrigation(v); if (v) app.flyTo([12.5, 4.8, 13.8], [6.5, 0.4, 6.5], 0.8); }));
     root.append(sr);
 
     const s3 = section('普通方案 vs 绿色方案');
@@ -392,7 +393,7 @@ export class GreenFeature implements EnergyReadout {
   enter() {
     this.setFlowsVisible(true);
     this.app.viewFloor('all');
-    this.app.flyTo([17, 12, 15], [1, 2, 0]);
+    this.app.flyTo([14.5, 9.5, 13.5], [2.5, 2.4, 0.5], 0.9);
     this.drawDayChart();
     this.drawCompare();
   }

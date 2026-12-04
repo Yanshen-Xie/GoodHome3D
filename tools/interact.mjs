@@ -18,7 +18,7 @@ const screenPos = (id) => page.evaluate((id) => {
 }, id);
 
 // 1. 点击场景中的客厅空调，弹出信息卡片并控制
-await page.evaluate(() => { app.viewFloor('all'); app.rig.flyTo([-3.9, 2.3, 4.7], [-7.0, 1.6, 2.8], 0.05); });
+await page.evaluate(() => { app.viewFloor('all'); app.rig.flyTo([-3.8, 2.3, 5.1], [-6.8, 1.6, 3.1], 0.05); });
 await page.waitForTimeout(800);
 let pos = await screenPos('ac-living');
 await page.mouse.click(pos.x, pos.y);
@@ -36,7 +36,7 @@ await page.click('.floor-switch button:has-text("二层")');
 ok('楼层切换：二层', await page.evaluate(() => app.view === 1));
 await page.click('.floor-switch button:has-text("整栋")');
 // 3. 点击电梯并呼叫到 2 层
-await page.evaluate(() => { app.rig.flyTo([3.1, 5.0, 0.4], [2.75, 1.2, -4.0], 0.05); });
+await page.evaluate(() => { app.rig.flyTo([1.2, 5.0, 0.4], [0.35, 1.2, -4.5], 0.05); });
 await page.waitForTimeout(800);
 await page.evaluate(() => app.selection.selectDevice('elevator', false));
 await page.waitForTimeout(300);
@@ -64,15 +64,15 @@ ok('时间滑块改到晚上（' + (await page.evaluate(() => app.clock.hour.toF
 // 7. 漫游：前进、碰撞、走楼梯上二楼
 await page.click('#views button.walk');
 await page.waitForTimeout(300);
-const p0 = await page.evaluate(() => app.camera.position.x);
+const p0 = await page.evaluate(() => app.camera.position.z);
 await page.keyboard.down('KeyW'); await page.waitForTimeout(1000); await page.keyboard.up('KeyW');
-const p1 = await page.evaluate(() => app.camera.position.x);
-ok(`漫游 W 前进（x: ${p0.toFixed(2)} → ${p1.toFixed(2)}）`, p1 - p0 > 1);
-await page.evaluate(() => { app.rig.walk.yaw = 0; app.rig.applyWalkRotation(); });
+const p1 = await page.evaluate(() => app.camera.position.z);
+ok(`漫游 W 前进（z: ${p0.toFixed(2)} → ${p1.toFixed(2)}）`, p0 - p1 > 1);
+await page.evaluate(() => { app.camera.position.set(1.4, 1.6, 3.5); app.rig.walk.yaw = -Math.PI / 2; app.rig.applyWalkRotation(); });
 await page.keyboard.down('KeyW'); await page.waitForTimeout(2500); await page.keyboard.up('KeyW');
-const z = await page.evaluate(() => app.camera.position.z);
-ok(`漫游碰撞：被北墙挡住（z = ${z.toFixed(2)}）`, z > -0.9);
-await page.evaluate(() => { app.camera.position.set(0.1, 1.6, -1.0); app.rig.walk.ground = 0; app.rig.walk.yaw = 0; app.rig.applyWalkRotation(); });
+const xWall = await page.evaluate(() => app.camera.position.x);
+ok(`漫游碰撞：被东墙挡住（x = ${xWall.toFixed(2)}）`, xWall < 2.9);
+await page.evaluate(() => { app.camera.position.set(-2.3, 1.6, -1.5); app.rig.walk.ground = 0; app.rig.walk.yaw = 0; app.rig.applyWalkRotation(); });
 await page.keyboard.down('KeyW'); await page.waitForTimeout(2600); await page.keyboard.up('KeyW');
 await page.evaluate(() => { app.rig.walk.yaw = -Math.PI / 2; app.rig.applyWalkRotation(); });
 await page.keyboard.down('KeyW'); await page.waitForTimeout(900); await page.keyboard.up('KeyW');
@@ -85,7 +85,7 @@ await page.keyboard.press('Escape');
 await page.waitForTimeout(300);
 ok('Esc 退出漫游', await page.evaluate(() => app.rig.mode === 'orbit'));
 // 8. 人物能上下楼：让妈妈走到二楼儿童房
-const up = await page.evaluate(() => { const m = app.people.mom; m.mode = 'stop'; m.path = []; m.setPosition(-6.0, 2.0, 0); return m.goTo(6.0, -3.0, { floor: 1 }); });
+const up = await page.evaluate(() => { const m = app.people.mom; m.mode = 'stop'; m.path = []; m.setPosition(-6.0, 3.1, 0); return m.goTo(5.8, -3.6, { floor: 1 }); });
 // 路线约 30 m，正常步速约 25~30 秒走到；最多等 45 秒，到达即判定
 await page.waitForFunction(() => app.people.mom.floor === 1 && app.people.mom.room === 'kid' && !app.people.mom.path.length, null, { timeout: 45000 }).catch(() => {});
 ok('人物从一层客厅沿楼梯走到二楼儿童房（规划成功 ' + up + '，楼层 ' + (await page.evaluate(() => app.people.mom.floor)) + '，房间 ' + (await page.evaluate(() => app.people.mom.room)) + '）', up && await page.evaluate(() => app.people.mom.floor === 1 && app.people.mom.room === 'kid'));

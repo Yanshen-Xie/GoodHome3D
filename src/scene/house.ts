@@ -179,12 +179,12 @@ export function buildHouse(nav) {
   const roof = buildRoof();
   root.add(roof.group);
 
-  // 入口雨棚与立柱
+  // 北餐厅后门雨棚与立柱（南主入户门由二层南阳台门廊遮雨）
   const canopy = new THREE.Group();
-  canopy.add(box(1.6, 0.14, 2.6, 'frame', -8.9, 2.62, -0.2));
-  canopy.add(box(1.55, 0.02, 2.55, 'glass', -8.9, 2.77, -0.2, { cast: false }));
-  for (const z of [-1.35, 0.95]) canopy.add(cylinder(0.06, 0.06, 2.62, 'frame', -9.55, 0, z, 12));
-  setInfo(canopy, { name: '入口雨棚', category: '主体结构', func: '钢结构玻璃雨棚，入户时遮雨；与无障碍坡道配合' });
+  canopy.add(box(2.4, 0.14, 1.5, 'frame', 2.7, 2.62, -6.35));
+  canopy.add(box(2.35, 0.02, 1.45, 'glass', 2.7, 2.77, -6.35, { cast: false }));
+  for (const x of [1.65, 3.75]) canopy.add(cylinder(0.06, 0.06, 2.62, 'frame', x, 0, -6.95, 12));
+  setInfo(canopy, { name: '北门雨棚', category: '主体结构', func: '钢结构玻璃雨棚，后门进出遮雨；南主入户门由二层南阳台门廊遮雨' });
   root.add(canopy);
 
   // 二层外墙开口处（非洞口）都已生成；最后统计各层阻挡
@@ -337,7 +337,7 @@ function buildElevatorShaft(group, nav) {
 
 // ---------------- 阳台 ----------------
 function buildBalcony(group, nav) {
-  const x0 = -3.6, x1 = 3.2, z0 = EXT.z1, z1 = 6.6;
+  const x0 = -3.0, x1 = 3.0, z0 = EXT.z1, z1 = EXT.z1 + 1.6;
   group.add(box(x1 - x0, SLAB_T, z1 - z0, [mat('concrete'), mat('concrete'), mat('deck'), mat('ceiling'), mat('concrete'), mat('concrete')], (x0 + x1) / 2, FLOOR_H - SLAB_T, (z0 + z1) / 2));
   // 玻璃栏杆（高 1.1m）：底部金属边框、玻璃栏板、顶部扶手
   const rail = new THREE.Group();

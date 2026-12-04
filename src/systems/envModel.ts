@@ -4,8 +4,8 @@
 // 目标值由室外天气、日照、门窗、空调、新风、人员活动等决定；τ 是时间常数（房屋保温越好，变化越慢）。
 import { INDOOR_ROOMS as ROOMS } from '../scene/layout.js';
 
-// 各房间窗户朝向与是否有阳光直射（南向房间白天得热多）
-const SOUTH = new Set(['living', 'dining', 'kitchen', 'study', 'family', 'guest']);
+// 各房间窗户朝向与是否有阳光直射（南向房间白天得热多；一层老人房现已改为朝南套房）
+const SOUTH = new Set(['living', 'elder', 'hall1', 'study', 'family', 'guest']);
 // 二层（屋顶下）夏季午后更热一些
 const UPPER = new Set(['master', 'bath2', 'stair2', 'kid', 'hall2', 'study', 'family', 'guest']);
 

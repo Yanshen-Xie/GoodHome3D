@@ -68,20 +68,20 @@ export class SmartFeature {
     this.tvTex.colorSpace = THREE.SRGBColorSpace;
     app.devices.registry.getDisplay('tv')?.setTexture(this.tvTex);
     this.tvLight = new THREE.PointLight(0x88aaff, 0, 6, 2);
-    this.tvLight.position.set(-4.2, 1.4, 2.8);
+    this.tvLight.position.set(-4.1, 1.4, 3.1);
     app.scene.add(this.tvLight);
     // 燃气泄漏粒子：淡黄色半透明团雾，从灶台扩散并向上聚集
     this.gas = new Emitter(app.scene, {
       count: 700, rate: 90, life: [5, 8], size: [0.3, 1.3], alpha: [0.35, 0],
       colors: [new THREE.Color(0.95, 0.9, 0.35), new THREE.Color(0.85, 0.85, 0.55)],
-      spawn: (p) => { p.x = 7.5 + (Math.random() - 0.5) * 0.4; p.y = 1.0; p.z = 1.6 + (Math.random() - 0.5) * 0.4; p.vx = -Math.random() * 0.5; p.vy = 0.3 + Math.random() * 0.3; p.vz = (Math.random() - 0.5) * 0.6; },
+      spawn: (p) => { p.x = 7.0 + (Math.random() - 0.5) * 0.4; p.y = 1.0; p.z = -4.15 + (Math.random() - 0.5) * 0.4; p.vx = -Math.random() * 0.5; p.vy = 0.3 + Math.random() * 0.3; p.vz = (Math.random() - 0.5) * 0.6; },
       force: (p, dt) => {
-        if (this.gasVent) { p.vx += dt * 1.2; p.vz += dt * 0.6; } // 开窗排风后被吹向东侧窗户
+        if (this.gasVent) { p.vx += dt * 1.2; p.vz -= dt * 0.6; } // 开窗排风后被吹向东/北侧窗户
         if (p.y > 2.7) { p.y = 2.7; p.vy = 0; }
-        if (p.x < 3.4) { p.x = 3.4; p.vx = Math.abs(p.vx); }
-        if (p.z < 0.8) { p.z = 0.8; p.vz = Math.abs(p.vz); }
-        if (p.z > 4.8) { p.z = 4.8; p.vz = -Math.abs(p.vz); }
-        if (p.x > 7.8 && !this.gasVent) { p.x = 7.8; p.vx = -Math.abs(p.vx); }
+        if (p.x < 4.7) { p.x = 4.7; p.vx = Math.abs(p.vx); }
+        if (p.z < -5.3 && !this.gasVent) { p.z = -5.3; p.vz = Math.abs(p.vz); }
+        if (p.z > -1.2) { p.z = -1.2; p.vz = -Math.abs(p.vz); }
+        if (p.x > 7.3 && !this.gasVent) { p.x = 7.3; p.vx = -Math.abs(p.vx); }
       },
     });
     this.gasLevel = 0;
@@ -153,7 +153,7 @@ export class SmartFeature {
       movieClimate?.setSetpoint(25); movieClimate?.setOn(true);
       this.setTV(true);
       changes.push('客厅主灯调暗至 18%、暖光 2700K', '落地灯开启', '客厅窗帘关闭', '电视开启', '客厅空调 25℃');
-      app.flyTo([-7.3, 1.7, 4.4], [-3.4, 1.3, 2.5]);
+      app.flyTo([-6.8, 1.7, 4.7], [-3.3, 1.3, 2.8]);
       app.viewFloor('all');
     } else if (m === 'auto') {
       allLights(false);
@@ -177,7 +177,7 @@ export class SmartFeature {
       if (!p.object.visible) continue;
       p.mode = 'stop'; p.activity = '出门';
       // 走到门外时如果还是"离家"模式就隐藏；中途切换了模式则留在原地，由 bringPeopleHome 叫回
-      p.goTo(-10.5, -0.2, { floor: 0, onArrive: () => { if (this.mode === 'away') { p.object.visible = false; p.activity = '不在家'; } } });
+      p.goTo(1.4, 7.6, { floor: 0, onArrive: () => { if (this.mode === 'away') { p.object.visible = false; p.activity = '不在家'; } } });
     }
     const entry = this.app.openings.require('door-entry');
     entry.setOpen(true);
@@ -189,11 +189,11 @@ export class SmartFeature {
     app.people.list.forEach((p, i) => {
       const leaving = p.activity === '出门' || p.activity === '不在家';
       if (p.object.visible && !leaving) return;
-      if (!p.object.visible) { p.object.visible = true; p.setPosition(-11 - i * 0.8, -0.2 + i * 0.3, 0); }
+      if (!p.object.visible) { p.object.visible = true; p.setPosition(1.4 + (i - 1) * 0.6, 8.2, 0); }
       entry.setOpen(true);
       p.mode = 'stop';
       p.activity = '回家';
-      p.goTo(-6.3 + i * 1.2, 2.0, { floor: 0, onArrive: () => { p.mode = 'routine'; p.waitTimer = 3; } });
+      p.goTo(-1.8 + i * 1.2, 2.6, { floor: 0, onArrive: () => { p.mode = 'routine'; p.waitTimer = 3; } });
       this.app.later(() => entry.setOpen(false), 9000);
     });
     for (const p of app.people.list) if (p.mode === 'stop' && p.object.visible && !p.path.length) p.mode = 'routine';
@@ -261,7 +261,7 @@ export class SmartFeature {
     this.gas.start();
     this.logBox.add(this.clock(), '厨房燃气管道接口泄漏（模拟）', 'err');
     app.viewFloor(0);
-    app.flyTo([3.4, 5.2, 5.8], [6.8, 1.2, 1.8]);
+    app.flyTo([2.6, 4.8, 0.6], [6.2, 1.2, -3.5], 0.8);
   }
 
   gasTimeline(dt) {
@@ -286,7 +286,7 @@ export class SmartFeature {
     once('window', {
       cond: () => this.gasSteps.has('valve') && T > this.alarmAt() + 1.5,
       run: () => {
-        for (const id of ['w-kitchen-e', 'w-kitchen-s']) app.openings.require(id).setOpen(true);
+        for (const id of ['w-kitchen-e', 'w-kitchen-n']) app.openings.require(id).setOpen(true);
         this.gasVent = true;
         this.logBox.add(this.clock(), '联动 2：打开厨房外窗，启动排风（禁止开关电器，防止电火花）', 'warn');
       },
@@ -316,7 +316,7 @@ export class SmartFeature {
     app.devices.registry.setStatus('gas-valve', 'normal');
     app.devices.registry.getValve('gas-valve')?.setOpen(true);
     app.devices.registry.getFireAlarm('strobe-kitchen')?.deactivate();
-    if (!silent) { for (const id of ['w-kitchen-e', 'w-kitchen-s']) app.openings.require(id).setOpen(false); this.logBox.add(this.clock(), '燃气系统检修完成，复位', 'ok'); }
+    if (!silent) { for (const id of ['w-kitchen-e', 'w-kitchen-n']) app.openings.require(id).setOpen(false); this.logBox.add(this.clock(), '燃气系统检修完成，复位', 'ok'); }
   }
 
   // 夜间窗户透光：窗户所在房间开着灯时，外侧发光面变亮（亮度跟随灯的亮度和色温）
@@ -350,13 +350,13 @@ export class SmartFeature {
     const r = roomById('bath2');
     this.puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshStandardMaterial({ color: 0x4a90c8, transparent: true, opacity: 0.6, roughness: 0.05, metalness: 0.2 }));
     this.puddle.rotation.x = -Math.PI / 2;
-    this.puddle.position.set(-1.1, FLOORS[1].y + 0.025, -3.4);
+    this.puddle.position.set(2.3, FLOORS[1].y + 0.025, -3.5);
     this.puddle.scale.setScalar(0.05);
     this.puddle.userData.noPick = true;
     app.scene.add(this.puddle);
     this.logBox.add(this.clock(), '二层卫生间洗手台下水管接口漏水（模拟）', 'err');
     app.viewFloor(1);
-    app.flyTo([0.6, 8.2, -0.6], [-1.4, 3.3, -3.2]);
+    app.flyTo([3.6, 6.8, -0.8], [2.2, 3.4, -3.4], 0.8);
   }
 
   leakTimeline(dt) {
@@ -445,7 +445,7 @@ export class SmartFeature {
       f.m.depthWrite = on ? false : f.depthWrite;
       f.m.needsUpdate = true;
     }
-    if (on) { app.viewFloor(1); app.flyTo([14, 16, 18], [1, 1.5, 0]); }
+    if (on) { app.viewFloor(1); app.flyTo([11.5, 10.5, 13.5], [1.0, 1.8, -0.5], 0.8); }
     this.twinToggle?.refresh();
   }
 
@@ -480,7 +480,7 @@ export class SmartFeature {
     this.app.later(() => {
       app.selection.selectDevice(id, false);
       const p = module.root.getWorldPosition(new THREE.Vector3());
-      app.flyTo([p.x + 7, p.y + 8, p.z + 9], p.toArray()); // 镜头飞到故障设备附近（保持一定距离，能看到周围）
+      app.flyTo([p.x + 3.8, p.y + 4.2, p.z + 4.8], [p.x, p.y + 0.6, p.z], 0.8); // 镜头飞到故障设备近景
     }, 300);
   }
 
