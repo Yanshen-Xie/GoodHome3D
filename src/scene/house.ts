@@ -31,13 +31,19 @@ function projectUV(mesh, tileOfGroup) {
   uv.needsUpdate = true;
 }
 
-// 墙面某一侧朝向哪里，决定这一侧用什么材质
+// 墙面某一侧朝向哪里，决定这一侧用什么材质（厨卫贴砖、各卧室与书房用专属壁纸/壁布、公共厅堂用暖奶咖艺术漆）
 function sideMaterial(px, pz, floor) {
   const r = roomAt(px, pz, floor);
   if (!r || r.outdoor) return floor === 0 ? 'wallExterior' : 'wallRender';
   if (r.id === 'kitchen' || r.id.startsWith('bath')) return 'wallKitchen';
-  if (r.id === 'living' || r.id === 'master' || r.id === 'family') return 'wallPaint';
-  return 'wallPaint';
+  if (r.id === 'elder') return 'wallLinenWarm';
+  if (r.id === 'master') return 'wallMaster';
+  if (r.id === 'study') return 'wallStudy';
+  if (r.id === 'kid') return 'wallKid';
+  if (r.id === 'guest1' || r.id === 'guest') return 'wallGuest';
+  if (r.id === 'living' || r.id === 'dining' || r.id === 'family') return 'wallPlaster';
+  if (r.id === 'utility') return 'wallPaint';
+  return 'wallHall';
 }
 
 export function buildHouse(nav) {
@@ -84,11 +90,13 @@ export function buildHouse(nav) {
 
   // ---------------- 楼板：二层楼板（开楼梯洞、电梯井洞）、二层顶板 ----------------
   const slabShape = (withHoles) => {
-    const s = new THREE.Shape([new THREE.Vector2(EXT.x0 - 0.1, EXT.z0 - 0.1), new THREE.Vector2(EXT.x1 + 0.1, EXT.z0 - 0.1), new THREE.Vector2(EXT.x1 + 0.1, EXT.z1 + 0.1), new THREE.Vector2(EXT.x0 - 0.1, EXT.z1 + 0.1)]);
+    // 外沿缩进外墙中心线外侧 4cm（埋入 20cm 外墙内，避免混凝土侧面与外墙外立面在 ±0.10m 处共面闪烁）
+    const s = new THREE.Shape([new THREE.Vector2(EXT.x0 - 0.04, EXT.z0 - 0.04), new THREE.Vector2(EXT.x1 + 0.04, EXT.z0 - 0.04), new THREE.Vector2(EXT.x1 + 0.04, EXT.z1 + 0.04), new THREE.Vector2(EXT.x0 - 0.04, EXT.z1 + 0.04)]);
     if (withHoles) {
       const h = STAIR.hole, e = ELEVATOR;
-      s.holes.push(new THREE.Path([new THREE.Vector2(h.x0, h.z0), new THREE.Vector2(h.x0, h.z1), new THREE.Vector2(h.x1, h.z1), new THREE.Vector2(h.x1, h.z0)]));
-      s.holes.push(new THREE.Path([new THREE.Vector2(e.x0, e.z0), new THREE.Vector2(e.x0, e.z1), new THREE.Vector2(e.x1, e.z1), new THREE.Vector2(e.x1, e.z0)]));
+      // 贴墙一侧的洞口边同样微埋入墙体 4cm，避免井道内壁与相邻墙面共面闪烁
+      s.holes.push(new THREE.Path([new THREE.Vector2(h.x0 - 0.04, h.z0 - 0.04), new THREE.Vector2(h.x0 - 0.04, h.z1), new THREE.Vector2(h.x1, h.z1), new THREE.Vector2(h.x1, h.z0 - 0.04)]));
+      s.holes.push(new THREE.Path([new THREE.Vector2(e.x0, e.z0 - 0.04), new THREE.Vector2(e.x0, e.z1), new THREE.Vector2(e.x1 + 0.04, e.z1), new THREE.Vector2(e.x1 + 0.04, e.z0 - 0.04)]));
     }
     return s;
   };
@@ -135,7 +143,12 @@ export function buildHouse(nav) {
     const H = FLOOR_H - (index % 16) * 0.0007; // 高度差一点点，避免墙顶重叠处闪烁
     const c = alongX ? wd.z1 : wd.x1;
 
-    const add = (s0, s1, y0, y1) => {
+    // 按本层房间分界线自动切分连续墙段，保证每个房间的壁纸/墙砖严格停在房间转角内侧、绝不串色到隔壁房间
+    const splitCoords = [...new Set(
+      ROOMS.filter((r) => r.floor === wd.floor).flatMap((r) => (alongX ? [r.x0, r.x1] : [r.z0, r.z1])),
+    )].sort((p, q) => p - q);
+
+    const addOne = (s0, s1, y0, y1) => {
       if (s1 - s0 < 0.005 || y1 - y0 < 0.005) return;
       const [x0, x1, z0, z1] = alongX ? [s0, s1, c - WALL_T / 2, c + WALL_T / 2] : [c - WALL_T / 2, c + WALL_T / 2, s0, s1];
       const piece = wallPiece(x0, x1, fy + y0, fy + y1, z0, z1, wd.floor);
@@ -146,6 +159,17 @@ export function buildHouse(nav) {
         addSkirting(details, x0, x1, z0, z1, fy, wd.floor, alongX);
         if (isExt && wd.floor === 0) addPlinth(details, x0, x1, z0, z1, wd.exterior);
       }
+    };
+
+    const add = (s0, s1, y0, y1) => {
+      if (s1 - s0 < 0.005 || y1 - y0 < 0.005) return;
+      const cuts = splitCoords.filter((v) => v > s0 + 0.02 && v < s1 - 0.02);
+      let prev = s0;
+      for (const v of cuts) {
+        addOne(prev, v, y0, y1);
+        prev = v;
+      }
+      addOne(prev, s1, y0, y1);
     };
 
     const ops = [...wd.openings].sort((p, q) => p.a - q.a);

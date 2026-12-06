@@ -324,6 +324,140 @@ Object.assign(painters, {
     noise(g, S, 30, 109);
     return toTexture(c, 0.3);
   },
+  // 客厅 / 餐厅 / 起居室：暖奶油真丝亚麻壁布（干净明亮，细腻竖向丝麻肌理，告别平涂死白与脏灰斑块）
+  wallPlaster() {
+    const S = 512, [c, g] = canvas(S), r = rng(131);
+    g.fillStyle = '#efe6d8'; g.fillRect(0, 0, S, S);
+    for (let x = 0; x < S; x += 2) {
+      const a = 0.03 + r() * 0.055;
+      g.fillStyle = r() > 0.5 ? `rgba(182,162,136,${a})` : `rgba(255,252,246,${a})`;
+      g.fillRect(x, 0, 1.5, S);
+    }
+    for (let y = 0; y < S; y += 4) {
+      g.fillStyle = `rgba(186,168,142,${0.02 + r() * 0.03})`;
+      g.fillRect(0, y, S, 1);
+    }
+    for (const sx of [0, S / 2]) {
+      g.fillStyle = 'rgba(168,148,122,0.11)'; g.fillRect(sx, 0, 1, S);
+    }
+    noise(g, S, 7, 137);
+    return toTexture(c, 1.6);
+  },
+  // 门厅 / 走廊 / 楼梯间：清爽暖象牙蛋壳光乳胶漆（细腻滚涂微颗粒，与厅室壁布自然过渡）
+  wallHall() {
+    const S = 512, [c, g] = canvas(S), r = rng(139);
+    g.fillStyle = '#f4efe6'; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 3) {
+      g.fillStyle = r() > 0.5 ? 'rgba(205,194,178,0.04)' : 'rgba(255,253,249,0.05)';
+      g.fillRect(0, y, S, 1.5);
+    }
+    noise(g, S, 7, 143);
+    return toTexture(c, 1.6);
+  },
+  // 朝南老人房：暖米杏竖纹草编亚麻壁布（温馨防眩光，带纵向抽丝与壁纸接缝）
+  wallLinenWarm() {
+    const S = 512, [c, g] = canvas(S), r = rng(149);
+    g.fillStyle = '#eedec9'; g.fillRect(0, 0, S, S);
+    for (let x = 0; x < S; x += 3) {
+      const a = 0.035 + r() * 0.075;
+      g.fillStyle = r() > 0.45 ? `rgba(176,146,112,${a})` : `rgba(253,247,238,${a})`;
+      g.fillRect(x, 0, 2, S);
+    }
+    for (let y = 0; y < S; y += 6) {
+      g.fillStyle = `rgba(180,152,120,${0.025 + r() * 0.035})`;
+      g.fillRect(0, y, S, 1);
+    }
+    for (const sx of [0, S / 2]) {
+      g.fillStyle = 'rgba(155,128,98,0.13)'; g.fillRect(sx, 0, 1.2, S);
+    }
+    noise(g, S, 8, 151);
+    return toTexture(c, 1.6);
+  },
+  // 二层主卧：莫兰迪暖羊绒米咖织锦壁纸（细腻菱格暗花）
+  wallMaster() {
+    const S = 512, [c, g] = canvas(S), r = rng(163);
+    g.fillStyle = '#e5dbd0'; g.fillRect(0, 0, S, S);
+    for (let i = 0; i < S; i += 4) {
+      g.fillStyle = 'rgba(130,114,98,0.045)'; g.fillRect(i, 0, 1.5, S);
+      g.fillStyle = 'rgba(253,250,245,0.055)'; g.fillRect(0, i, S, 1.5);
+    }
+    const step = 64;
+    g.strokeStyle = 'rgba(138,120,102,0.12)'; g.lineWidth = 1.4;
+    for (let y = -step; y <= S + step; y += step) {
+      for (let x = -step; x <= S + step; x += step) {
+        g.beginPath();
+        g.moveTo(x, y - step / 2); g.lineTo(x + step / 2, y);
+        g.lineTo(x, y + step / 2); g.lineTo(x - step / 2, y);
+        g.closePath(); g.stroke();
+        g.fillStyle = 'rgba(252,248,242,0.12)';
+        g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill();
+      }
+    }
+    for (let i = 0; i < 30; i++) {
+      g.fillStyle = `rgba(145,128,110,${0.018 + r() * 0.025})`;
+      g.fillRect(r() * S, 0, 2, S);
+    }
+    noise(g, S, 7, 167);
+    return toTexture(c, 1.5);
+  },
+  // 二层书房：雅致雾蓝灰亚麻壁布（沉静书卷气，衬原木书架与藏书）
+  wallStudy() {
+    const S = 512, [c, g] = canvas(S), r = rng(173);
+    g.fillStyle = '#d1dce2'; g.fillRect(0, 0, S, S);
+    for (let x = 0; x < S; x += 3) {
+      g.fillStyle = r() > 0.5 ? 'rgba(92,114,128,0.06)' : 'rgba(245,249,252,0.07)';
+      g.fillRect(x, 0, 1.5, S);
+    }
+    for (let y = 0; y < S; y += 4) {
+      g.fillStyle = 'rgba(96,118,132,0.04)';
+      g.fillRect(0, y, S, 1.5);
+    }
+    for (const sx of [0, S / 2]) {
+      g.fillStyle = 'rgba(90,110,124,0.12)'; g.fillRect(sx, 0, 1.2, S);
+    }
+    noise(g, S, 8, 179);
+    return toTexture(c, 1.6);
+  },
+  // 二层儿童房：柔和鼠尾草浅豆绿 × 奶油白竖条纹壁纸
+  wallKid() {
+    const S = 512, [c, g] = canvas(S);
+    g.fillStyle = '#f2eee4'; g.fillRect(0, 0, S, S);
+    const stripes = 8, w = S / stripes;
+    for (let i = 0; i < stripes; i++) {
+      const x = i * w;
+      g.fillStyle = '#d6e3d3';
+      g.fillRect(x, 0, w * 0.48, S);
+      g.fillStyle = 'rgba(188,170,136,0.26)';
+      g.fillRect(x + w * 0.48, 0, 2, S);
+      g.fillRect(x + w - 2, 0, 2, S);
+    }
+    for (let y = 0; y < S; y += 5) {
+      g.fillStyle = 'rgba(120,135,115,0.03)';
+      g.fillRect(0, y, S, 1);
+    }
+    noise(g, S, 7, 181);
+    return toTexture(c, 1.4);
+  },
+  // 一、二层客房：暖燕麦细格纹织物壁纸
+  wallGuest() {
+    const S = 512, [c, g] = canvas(S), r = rng(191);
+    g.fillStyle = '#e8e0d4'; g.fillRect(0, 0, S, S);
+    const step = 32;
+    for (let i = 0; i < S; i += step) {
+      g.fillStyle = 'rgba(145,128,108,0.07)';
+      g.fillRect(i, 0, 2, S);
+      g.fillRect(0, i, S, 2);
+      g.fillStyle = 'rgba(253,250,245,0.08)';
+      g.fillRect(i + 16, 0, 1.5, S);
+      g.fillRect(0, i + 16, S, 1.5);
+    }
+    for (let x = 0; x < S; x += 4) {
+      g.fillStyle = `rgba(138,122,104,${0.02 + r() * 0.035})`;
+      g.fillRect(x, 0, 1.5, S);
+    }
+    noise(g, S, 8, 193);
+    return toTexture(c, 1.4);
+  },
 });
 
 /**
