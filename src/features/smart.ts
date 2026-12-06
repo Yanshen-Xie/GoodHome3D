@@ -49,6 +49,10 @@ export class SmartFeature {
   declare puddle: any;
   declare time: any;
   declare tvCanvas: any;
+  declare tvFamilyCanvas: any;
+  declare tvFamilyLight: any;
+  declare tvFamilyOn: any;
+  declare tvFamilyTex: any;
   declare tvLight: any;
   declare tvOn: any;
   declare tvTex: any;
@@ -59,9 +63,10 @@ export class SmartFeature {
     this.app = app;
     this.mode = 'auto';
     this.tvOn = false;
+    this.tvFamilyOn = false;
     this.presence = {};       // 房间 → 最近一次检测到人的时间
     this.time = 0;
-    // 电视画面：用 Canvas 绘制动态画面
+    // 一层客厅电视画面与背光灯
     const c = document.createElement('canvas'); c.width = 256; c.height = 144;
     this.tvCanvas = c;
     this.tvTex = new THREE.CanvasTexture(c);
@@ -70,6 +75,19 @@ export class SmartFeature {
     this.tvLight = new THREE.PointLight(0x88aaff, 0, 6, 2);
     this.tvLight.position.set(-4.1, 1.4, 3.1);
     app.scene.add(this.tvLight);
+    // 二层家庭起居室电视画面与背光灯（可独立开关控制）
+    const c2 = document.createElement('canvas'); c2.width = 256; c2.height = 144;
+    this.tvFamilyCanvas = c2;
+    this.tvFamilyTex = new THREE.CanvasTexture(c2);
+    this.tvFamilyTex.colorSpace = THREE.SRGBColorSpace;
+    app.devices.registry.getDisplay('tv-family')?.setTexture(this.tvFamilyTex);
+    this.tvFamilyLight = new THREE.PointLight(0x88b8ff, 0, 6, 2);
+    this.tvFamilyLight.position.set(1.9, 4.45, 3.15);
+    app.scene.add(this.tvFamilyLight);
+    this.drawTV();
+    this.drawFamilyTV();
+    this.tvLight.intensity = 0;
+    this.tvFamilyLight.intensity = 0;
     // 燃气泄漏粒子：淡黄色半透明团雾，从灶台扩散并向上聚集
     this.gas = new Emitter(app.scene, {
       count: 700, rate: 90, life: [5, 8], size: [0.3, 1.3], alpha: [0.35, 0],
@@ -203,6 +221,11 @@ export class SmartFeature {
     this.tvOn = on;
     this.app.devices.registry.setPower('tv', on);
     this.tvLight.intensity = on ? 3 : 0;
+    if (!on) {
+      this.tvFamilyOn = false;
+      this.app.devices.registry.setPower('tv-family', false);
+      this.tvFamilyLight.intensity = 0;
+    }
   }
 
   drawTV() {
@@ -223,6 +246,37 @@ export class SmartFeature {
     g.fillStyle = '#fff'; g.font = '12px sans-serif'; g.fillText('家庭影院 · 播放中', 8, 16);
     this.tvTex.needsUpdate = true;
     this.tvLight.color.setHSL(((t * 20) % 360) / 360, 0.5, 0.6);
+  }
+
+  drawFamilyTV() {
+    const g = this.tvFamilyCanvas.getContext('2d'), t = this.time + 4.5;
+    const grd = g.createLinearGradient(0, 0, 0, 144);
+    grd.addColorStop(0, `hsl(${(205 + Math.sin(t * 0.4) * 25) % 360},65%,24%)`);
+    grd.addColorStop(0.65, `hsl(${(175 + Math.cos(t * 0.35) * 30) % 360},58%,36%)`);
+    grd.addColorStop(1, '#122436');
+    g.fillStyle = grd; g.fillRect(0, 0, 256, 144);
+    // 极光波带与湖面倒影风景频道
+    for (let k = 0; k < 3; k++) {
+      g.strokeStyle = `hsla(${(150 + k * 35 + t * 18) % 360},80%,68%,0.38)`;
+      g.lineWidth = 10 - k * 2;
+      g.beginPath();
+      for (let x = 0; x <= 256; x += 8) {
+        const y = 38 + k * 12 + Math.sin(x / 34 + t * (0.6 + k * 0.15)) * 10;
+        if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.stroke();
+    }
+    for (let k = 0; k < 2; k++) {
+      g.fillStyle = k === 0 ? 'rgba(18,32,48,0.82)' : 'rgba(10,20,32,0.92)';
+      g.beginPath(); g.moveTo(0, 102);
+      for (let x = 0; x <= 256; x += 8) g.lineTo(x, 86 + k * 8 + Math.sin(x / (28 + k * 12) - t * 0.25) * (9 - k * 3));
+      g.lineTo(256, 102); g.fill();
+    }
+    g.fillStyle = 'rgba(255,255,255,0.16)';
+    for (let i = 0; i < 6; i++) g.fillRect(30 + ((i * 37 + t * 12) % 190), 108 + i * 5, 28, 1.5);
+    g.fillStyle = '#fff'; g.font = '12px sans-serif'; g.fillText('自然风光 · 4K 播放中', 8, 16);
+    this.tvFamilyTex.needsUpdate = true;
+    this.tvFamilyLight.color.setHSL(((175 + Math.sin(t * 0.4) * 25) % 360) / 360, 0.55, 0.6);
   }
 
   // 人体感应：有人进入 → 开灯；离开 3 秒 → 关灯。只有光线不足（或无窗房间）才开灯
@@ -552,13 +606,14 @@ export class SmartFeature {
 
   renderDevList() {
     const app = this.app;
-    const types = ['light', 'curtain', 'ac', 'freshAir', 'lock', 'valve', 'camera', 'gateway', 'gasDetector', 'elevator', 'charger', 'heatpump', 'inverter', 'battery', 'distribution'];
+    const types = ['light', 'tv', 'curtain', 'ac', 'freshAir', 'lock', 'valve', 'camera', 'gateway', 'gasDetector', 'elevator', 'charger', 'heatpump', 'inverter', 'battery', 'distribution'];
     const registry = app.devices.registry;
     const list = registry.all().filter((d) => types.includes(d.type) && d.module);
     const html = list.map((d) => {
       const status = registry.getStatus(d.id) ?? 'normal';
       let st: string = STATUS_TEXT[status];
       if (d.type === 'light') { const power = registry.getPower(d.id); const light = registry.getLighting(d.id); st = power?.isOn() ? `开 ${Math.round((light?.getBrightness() ?? 0) * 100)}% ${light?.getColorTemperature() ?? 4000}K` : '关'; }
+      if (d.type === 'tv') st = registry.getPower(d.id)?.isOn() ? '播放中' : '关闭';
       if (d.type === 'ac') { const climate = registry.getClimate(d.id); st = climate?.isOn() ? `运行 ${climate.getSetpoint()}℃` : '关'; }
       if (d.type === 'curtain') st = (registry.getCurtain(d.id)?.getOpenRatio() ?? 0) > 0.5 ? '打开' : '关闭';
       if (d.type === 'freshAir') { const ventilation = registry.getVentilation(d.id); st = ventilation?.isOn() ? `${ventilation.getLevel()} 档` : '关'; }
@@ -592,7 +647,18 @@ export class SmartFeature {
 
   update(dt, active) {
     this.time += dt;
+    const actualTvOn = !!this.app.devices.registry.getPower('tv')?.isOn();
+    if (actualTvOn !== this.tvOn) {
+      this.tvOn = actualTvOn;
+      this.tvLight.intensity = actualTvOn ? 3 : 0;
+    }
     if (this.tvOn) this.drawTV();
+    const actualFamilyTvOn = !!this.app.devices.registry.getPower('tv-family')?.isOn();
+    if (actualFamilyTvOn !== this.tvFamilyOn) {
+      this.tvFamilyOn = actualFamilyTvOn;
+      this.tvFamilyLight.intensity = actualFamilyTvOn ? 2.6 : 0;
+    }
+    if (this.tvFamilyOn) this.drawFamilyTV();
     this.gas.update(dt);
     if (this.gasActive) this.gasTimeline(dt);
     if (this.leak) this.leakTimeline(dt);

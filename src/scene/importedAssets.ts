@@ -153,7 +153,7 @@ export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
   },
   {
     id: 'blender-family-tv-unit', asset: familyTvUnitUrl, floor: 1, x: 2.65, z: 3.15, rotationDeg: 270, solid: true,
-    info: { name: '起居室电视柜与电视', category: '家具', room: 'family', func: '现代 2.4m 低矮实木电视柜与大屏液晶电视组合' },
+    info: { name: '起居室实木电视柜', category: '家具', room: 'family', func: '现代 2.4m 低矮实木储物电视柜，上方配墙挂起居室智能电视' },
     replaces: ['电视柜-1'],
   },
   {
