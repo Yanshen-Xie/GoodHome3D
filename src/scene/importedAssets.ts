@@ -13,6 +13,22 @@ import type { ModuleInfo, SceneModuleContract } from '../modules/contracts';
 import type { SceneModuleHost } from '../modules/host.js';
 import { FLOORS } from './layout.js';
 import { sectionPlane, setInfo } from './common.js';
+import sofaLivingUrl from '../assets/models/sofa_living.glb?url';
+import coffeeTableUrl from '../assets/models/coffee_table.glb?url';
+import armchairLivingUrl from '../assets/models/armchair_living.glb?url';
+import diningTableUrl from '../assets/models/dining_table.glb?url';
+import elderBedUrl from '../assets/models/elder_bed.glb?url';
+import studyDeskUrl from '../assets/models/study_desk.glb?url';
+import masterBedUrl from '../assets/models/master_bed.glb?url';
+import guestBedUrl from '../assets/models/guest_bed.glb?url';
+import kidBedUrl from '../assets/models/kid_bed.glb?url';
+import bookshelfUrl from '../assets/models/bookshelf.glb?url';
+import familyTvUnitUrl from '../assets/models/family_tv_unit.glb?url';
+import plant01Url from '../assets/models/plant_01.glb?url';
+import plant02Url from '../assets/models/plant_02.glb?url';
+import wallArt01Url from '../assets/models/wall_art_01.glb?url';
+import wallArt02Url from '../assets/models/wall_art_02.glb?url';
+import wallArt03Url from '../assets/models/wall_art_03.glb?url';
 
 export interface ImportedAssetPlacement {
   /** 模块 ID，整屋内唯一，建议用英文小写和连字符，如 'blender-sofa-living' */
@@ -39,12 +55,178 @@ export interface ImportedAssetPlacement {
 
 /** 正式场景里的导入模型清单；空着时整屋和原来完全一样 */
 export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
-  // 示例（模型文件放好后去掉注释）：
-  // {
-  //   id: 'blender-sofa-living', asset: sofaUrl, floor: 0, x: -7.35, z: 2.8, rotationDeg: 90, solid: true,
-  //   info: { name: '三人布艺沙发', category: '家具', room: 'living', func: 'Blender 建模，座高 45cm' },
-  //   replaces: ['三人布艺沙发-1'],
-  // },
+  {
+    id: 'blender-sofa-living', asset: sofaLivingUrl, floor: 0, x: -6.94, z: 3.1, rotationDeg: 90, solid: true,
+    info: { name: '三人布艺沙发', category: '家具', room: 'living', func: 'Blender 规范导出，圆角坐垫、座高 45cm，便于老人起坐' },
+    replaces: ['三人布艺沙发-1'],
+  },
+  {
+    id: 'blender-coffee-table-living', asset: coffeeTableUrl, floor: 0, x: -5.1, z: 3.1, rotationDeg: 0, solid: true,
+    info: { name: '圆角大理石茶几', category: '家具 / 适老', room: 'living', func: '圆形无锐角防磕碰，留足通道与 ∅1.5m 轮椅回转空间' },
+    replaces: ['圆角茶几-1'],
+  },
+  {
+    id: 'blender-armchair-living', asset: armchairLivingUrl, floor: 0, x: -5.3, z: 1.7, rotationDeg: 30, solid: true,
+    info: { name: '单人扶手椅', category: '家具', room: 'living', func: '橡木实木扶手，辅助老人起坐' },
+    replaces: ['单人扶手椅-1'],
+  },
+  {
+    id: 'blender-dining-table', asset: diningTableUrl, floor: 0, x: 2.75, z: -3.1, rotationDeg: 0, solid: true,
+    info: { name: '实木餐桌', category: '家具', room: 'dining', func: '1.5m 四人实木餐桌，适配餐厨区动线' },
+    replaces: ['实木餐桌-1'],
+  },
+  {
+    id: 'blender-elder-bed', asset: elderBedUrl, floor: 0, x: 6.42, z: 3.6, rotationDeg: 270, solid: true,
+    info: { name: '适老单人床', category: '家具 / 适老', room: 'elder', func: '床高适中、配侧边起身扶手，朝南双面采光' },
+    replaces: ['护理床-1'],
+  },
+  {
+    id: 'blender-armchair-elder', asset: armchairLivingUrl, floor: 0, x: 3.68, z: 4.72, rotationDeg: 150, solid: true,
+    info: { name: '起身辅助椅', category: '家具 / 适老', room: 'elder', func: '高座面配实木扶手，方便老人起坐休息' },
+    replaces: ['起身辅助椅-1'],
+  },
+  {
+    id: 'blender-sofa-family', asset: sofaLivingUrl, floor: 1, x: -2.44, z: 3.15, rotationDeg: 90, solid: true,
+    info: { name: '起居室沙发', category: '家具', room: 'family', func: '二层家庭起居区三人沙发' },
+    replaces: ['起居室沙发-1'],
+  },
+  {
+    id: 'blender-coffee-table-family', asset: coffeeTableUrl, floor: 1, x: -0.7, z: 3.15, rotationDeg: 0, solid: true,
+    info: { name: '起居室圆角茶几', category: '家具', room: 'family', func: '二层起居区大理石圆面茶几' },
+    replaces: ['furniture-17'],
+  },
+  {
+    id: 'blender-study-desk', asset: studyDeskUrl, floor: 1, x: -5.6, z: 4.95, rotationDeg: 0, solid: true,
+    info: { name: '实木书桌', category: '家具', room: 'study', func: '朝南靠窗书桌，自然采光充足' },
+    replaces: ['书桌-1'],
+  },
+  {
+    id: 'blender-armchair-study', asset: armchairLivingUrl, floor: 1, x: -6.75, z: 1.8, rotationDeg: 40, solid: true,
+    info: { name: '阅读椅', category: '家具', room: 'study', func: '二层书房实木阅读扶手椅' },
+    replaces: ['阅读椅-1'],
+  },
+  // ===== 第二批：全屋卧室床、书架、二层电视柜+电视、双品种写实绿植 =====
+  {
+    id: 'blender-master-bed', asset: masterBedUrl, floor: 1, x: -5.3, z: -4.38, rotationDeg: 0, solid: true,
+    info: { name: '主卧双人床', category: '家具', room: 'master', func: '现代软包双人床（1.84×2.02m，低靠背不挡窗）' },
+    replaces: ['双人床-1'],
+  },
+  {
+    id: 'blender-guest1-bed', asset: guestBedUrl, floor: 0, x: -6.39, z: -3.3, rotationDeg: 90, solid: true,
+    info: { name: '一层客床', category: '家具', room: 'guest1', func: '带储物现代双人床（1.8×2.0m，低靠背居中对齐西窗），陪护与客用卧室' },
+    replaces: ['一层客床-1'],
+  },
+  {
+    id: 'blender-guest2-bed', asset: guestBedUrl, floor: 1, x: 4.11, z: 3.3, rotationDeg: 90, solid: true,
+    info: { name: '二层客床', category: '家具', room: 'guest', func: '带储物现代双人床（1.8×2.0m）' },
+    replaces: ['客床-1'],
+  },
+  {
+    id: 'blender-kid-bed', asset: kidBedUrl, floor: 1, x: 4.18, z: -4.39, rotationDeg: 0, solid: true,
+    info: { name: '儿童床', category: '家具 / 安全', room: 'kid', func: '饱满舒适单人床，圆润床头栏杆不挡采光窗' },
+    replaces: ['儿童床-带护栏-1', 'furniture-10'],
+  },
+  {
+    id: 'blender-kid-desk', asset: studyDeskUrl, floor: 1, x: 5.8, z: -5.0, rotationDeg: 0, scale: 0.96, solid: true,
+    info: { name: '儿童学习桌', category: '家具', room: 'kid', func: '靠窗实木学习桌，自然采光充足' },
+    replaces: ['学习桌-1'],
+  },
+  {
+    id: 'blender-bookshelf-living', asset: bookshelfUrl, floor: 0, x: -6.7, z: 1.1, rotationDeg: 0, solid: true,
+    info: { name: '客厅原木书架', category: '家具', room: 'living', func: '现代原木展示书架' },
+    replaces: ['书架-1'],
+  },
+  {
+    id: 'blender-bookshelf-study-1', asset: bookshelfUrl, floor: 1, x: -3.3, z: 2.2, rotationDeg: 270, solid: true,
+    info: { name: '书房书柜（北）', category: '家具', room: 'study', func: '现代原木定制书柜' },
+    replaces: ['书柜-1'],
+  },
+  {
+    id: 'blender-bookshelf-study-2', asset: bookshelfUrl, floor: 1, x: -3.3, z: 3.6, rotationDeg: 270, solid: true,
+    info: { name: '书房书柜（南）', category: '家具', room: 'study', func: '现代原木定制书柜' },
+    replaces: ['书柜-2'],
+  },
+  {
+    id: 'blender-bookshelf-kid', asset: bookshelfUrl, floor: 1, x: 7.21, z: -1.68, rotationDeg: 270, scale: 0.92, solid: true,
+    info: { name: '儿童书架', category: '家具', room: 'kid', func: '低矮易取放的原木儿童书架' },
+    replaces: ['儿童书架-1'],
+  },
+  {
+    id: 'blender-family-tv-unit', asset: familyTvUnitUrl, floor: 1, x: 2.65, z: 3.15, rotationDeg: 270, solid: true,
+    info: { name: '起居室实木电视柜', category: '家具', room: 'family', func: '现代 2.4m 低矮实木储物电视柜，上方配墙挂起居室智能电视' },
+    replaces: ['电视柜-1'],
+  },
+  {
+    id: 'blender-plant-living-sw', asset: plant01Url, floor: 0, x: -6.95, z: 4.9, rotationDeg: 25, scale: 1.0, solid: true,
+    info: { name: '室内绿植（客厅西南）', category: '家具 / 软装', room: 'living', func: '写实盆栽绿植，改善室内观感与微环境' },
+    replaces: ['furniture-2'],
+  },
+  {
+    id: 'blender-plant-living-se', asset: plant02Url, floor: 0, x: -0.45, z: 4.95, rotationDeg: 110, scale: 1.05, solid: true,
+    info: { name: '室内绿植（客厅南）', category: '家具 / 软装', room: 'living', func: '写实观叶盆栽' },
+    replaces: ['furniture-3'],
+  },
+  {
+    id: 'blender-plant-elder', asset: plant02Url, floor: 0, x: 7.05, z: 5.0, rotationDeg: 210, scale: 0.95, solid: true,
+    info: { name: '室内绿植（老人房）', category: '家具 / 软装', room: 'elder', func: '写实观叶盆栽' },
+    replaces: ['furniture-4'],
+  },
+  {
+    id: 'blender-plant-guest1', asset: plant01Url, floor: 0, x: -6.95, z: -4.95, rotationDeg: 150, scale: 0.85, solid: true,
+    info: { name: '室内绿植（一层客房）', category: '家具 / 软装', room: 'guest1', func: '写实盆栽绿植' },
+    replaces: ['furniture-5'],
+  },
+  {
+    id: 'blender-plant-master', asset: plant02Url, floor: 1, x: -7.08, z: -4.2, rotationDeg: 60, scale: 0.85, solid: true,
+    info: { name: '室内绿植（主卧）', category: '家具 / 软装', room: 'master', func: '写实观叶盆栽' },
+    replaces: ['furniture-9'],
+  },
+  {
+    id: 'blender-plant-family-e', asset: plant01Url, floor: 1, x: 2.45, z: 4.9, rotationDeg: 290, scale: 1.0, solid: true,
+    info: { name: '室内绿植（起居室东）', category: '家具 / 软装', room: 'family', func: '写实盆栽绿植' },
+    replaces: ['furniture-18'],
+  },
+  {
+    id: 'blender-plant-family-w', asset: plant02Url, floor: 1, x: -2.54, z: 4.9, rotationDeg: 35, scale: 0.8, solid: true,
+    info: { name: '室内绿植（起居室西）', category: '家具 / 软装', room: 'family', func: '写实观叶盆栽' },
+    replaces: ['furniture-19'],
+  },
+  {
+    id: 'blender-plant-hall2', asset: plant01Url, floor: 1, x: -7.0, z: -0.1, rotationDeg: 185, scale: 0.9, solid: true,
+    info: { name: '室内绿植（二层走廊）', category: '家具 / 软装', room: 'hall2', func: '写实盆栽绿植' },
+    replaces: ['furniture-21'],
+  },
+  // ===== 第三批：全屋 6 处立体装裱写实挂画（替换全部程序色块贴图画） =====
+  {
+    id: 'blender-art-living', asset: wallArt02Url, floor: 0, x: -2.996, y: 1.15, z: 3.10, rotationDeg: 90, scale: 1.05, solid: false,
+    info: { name: '玄关现代木框风景画', category: '家具 / 软装', room: 'hall1', func: '实木装裱加白卡纸内衬水彩风景画，点缀入户门厅视线焦点' },
+    replaces: ['装饰画-1'],
+  },
+  {
+    id: 'blender-art-dining', asset: wallArt01Url, floor: 0, x: 4.396, y: 1.28, z: -3.95, rotationDeg: 270, scale: 1.05, solid: false,
+    info: { name: '餐厅田园风景油画', category: '家具 / 软装', room: 'dining', func: '雕花木框古典田园油画，营造温馨就餐氛围' },
+    replaces: ['装饰画-2'],
+  },
+  {
+    id: 'blender-art-study', asset: wallArt03Url, floor: 1, x: -7.396, y: 1.32, z: 1.52, rotationDeg: 90, scale: 0.95, solid: false,
+    info: { name: '书房古典建筑油画', category: '家具 / 软装', room: 'study', func: '竖幅立体雕花画框油画，搭配阅读角皮质扶手椅' },
+    replaces: ['装饰画-3'],
+  },
+  {
+    id: 'blender-art-family', asset: wallArt02Url, floor: 1, x: -2.896, y: 1.22, z: 3.15, rotationDeg: 90, scale: 1.22, solid: false,
+    info: { name: '起居室沙发背景装饰画', category: '家具 / 软装', room: 'family', func: '大幅实木框装裱印象派建筑风景画，居中呼应三人沙发' },
+    replaces: ['装饰画-4'],
+  },
+  {
+    id: 'blender-art-guest2', asset: wallArt01Url, floor: 1, x: 3.104, y: 1.22, z: 3.30, rotationDeg: 90, scale: 1.05, solid: false,
+    info: { name: '二层客房床头油画', category: '家具 / 软装', room: 'guest', func: '床头中轴对称布置的古典田园风景油画' },
+    replaces: ['装饰画-5'],
+  },
+  {
+    id: 'blender-art-hall2', asset: wallArt02Url, floor: 1, x: -5.65, y: 1.28, z: -0.896, rotationDeg: 0, scale: 0.95, solid: false,
+    info: { name: '二层走廊装饰画', category: '家具 / 软装', room: 'hall2', func: '走廊墙面实木装裱风景挂画，丰富过渡空间层次' },
+    replaces: ['装饰画-6'],
+  },
 ];
 
 /** 把一件导入模型装进整屋；parent 必须是可点选的图层（家具层） */

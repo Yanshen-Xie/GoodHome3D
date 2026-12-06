@@ -145,14 +145,14 @@ export function buildFurniture() {
 
   // ----- 一层客房（西北，x∈[-7.5,-3.0], z∈[-5.5,-1.0]） -----
   putKind('bed', [1.5, 2.0, 'fabricBlue'], -6.25, -2.95, 90, { info: { name: '一层客床', category: '家具', func: '陪护与客用卧室', room: 'guest1' } });
-  putKind('cabinet', [0.45, 0.5, 0.4, 'woodLight', 1], -7.08, -1.75, 90, { info: { name: '床头柜', category: '家具', room: 'guest1' } });
-  putKind('cabinet', [1.6, 2.1, 0.55, 'woodWhite', 2], -4.55, -5.05, 0, { info: { name: '衣柜', category: '家具', room: 'guest1' } });
-  putKind('plant', [0.8], -3.45, -4.95);
+  putKind('cabinet', [0.45, 0.5, 0.4, 'woodLight', 1], -7.08, -2.0, 90, { info: { name: '床头柜', category: '家具', room: 'guest1' } });
+  putKind('cabinet', [1.6, 2.1, 0.55, 'woodWhite', 2], -3.38, -3.65, 270, { info: { name: '衣柜', category: '家具', room: 'guest1' } });
+  putKind('plant', [0.8], -6.95, -4.95);
 
   // ----- 设备间（西中，x∈[-7.5,-3.0], z∈[-1.0,0.8]） -----
-  putKind('washer', [], -6.9, -0.52, 0, { info: { name: '洗衣机', category: '家电', room: 'utility' } });
-  putKind('washer', [], -6.9, -0.52, 0, { solid: false, y: 0.87, info: { name: '干衣机（热泵式）', category: '家电 / 节能', room: 'utility' } });
-  putKind('laundrySink', [], -5.85, -0.55, 0, { info: { name: '洗衣池', category: '家具', room: 'utility' } });
+  putKind('washer', [], -6.65, -0.59, 0, { info: { name: '洗衣机', category: '家电', room: 'utility' } });
+  putKind('washer', [], -6.65, -0.59, 0, { solid: false, y: 0.87, info: { name: '干衣机（热泵式）', category: '家电 / 节能', room: 'utility' } });
+  putKind('laundrySink', [], -5.68, -0.60, 0, { info: { name: '洗衣池', category: '家具', room: 'utility' } });
 
   // ----- 门厅玄关（x∈[0.0,3.0], z∈[-1.0,5.5]） -----
   putKind('cabinet', [1.2, 1.0, 0.36, 'woodLight', 2], 2.68, 4.1, 270, { info: { name: '鞋柜 + 换鞋凳', category: '家具 / 适老', func: '南主入户门玄关处可坐下换鞋', room: 'hall1' } });
@@ -192,7 +192,7 @@ export function buildFurniture() {
   putKind('bookshelf', [1.2, 2.0], -3.35, 2.2, 270, { floor: 1, info: { name: '书柜', category: '家具', room: 'study' } });
   putKind('bookshelf', [1.2, 2.0], -3.35, 3.6, 270, { floor: 1, info: { name: '书柜', category: '家具', room: 'study' } });
   putKind('armchair', ['leather'], -6.75, 1.8, 40, { floor: 1, info: { name: '阅读椅', category: '家具', room: 'study' } });
-  wallArt(-7.38, 1.4, 1.8, 90, 1, 0.8, 0.6, 3);
+  wallArt(-7.38, 1.4, 1.55, 90, 1, 0.8, 0.6, 3);
 
   // ----- 家庭起居室（x∈[-3.0,3.0], z∈[0.8,5.5]） -----
   putKind('sofa', [2.6, 'fabricBeige'], -2.35, 3.15, 90, { floor: 1, info: { name: '起居室沙发', category: '家具', room: 'family' } });

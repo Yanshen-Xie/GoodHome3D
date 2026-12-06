@@ -19,6 +19,8 @@ export interface HouseTelevisionConfig {
   readonly floor: number;
   readonly name: string;
   readonly position: readonly [number, number, number];
+  readonly width?: number;
+  readonly height?: number;
   readonly initialOn?: boolean;
 }
 
@@ -29,19 +31,21 @@ export function createHouseTelevision(config: HouseTelevisionConfig): SceneModul
   }
   if (!config.position.every(Number.isFinite)) throw new Error('Television position must be finite: ' + config.id);
 
+  const w = config.width ?? 1.6;
+  const h = config.height ?? 0.9;
   const root = new THREE.Group();
   root.name = config.id;
   root.position.set(...config.position);
-  root.add(box(0.05, 0.9, 1.6, 'blackPlastic'));
+  root.add(box(0.05, h, w, 'blackPlastic'));
   const screenMaterial = new THREE.MeshStandardMaterial({
     color: 0x050608,
     roughness: 0.2,
     emissive: 0xffffff,
     emissiveIntensity: 0,
   });
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.84), screenMaterial);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.08, h - 0.06), screenMaterial);
   screen.rotation.y = -Math.PI / 2;
-  screen.position.set(-0.03, 0.45, 0);
+  screen.position.set(-0.03, h / 2, 0);
   root.add(screen);
 
   const info: ModuleInfo = {

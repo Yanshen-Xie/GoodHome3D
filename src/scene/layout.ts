@@ -89,7 +89,7 @@ export const WALLS = [
   // ===== 一层外墙（x∈[-7.5,7.5], z∈[-5.5,5.5]） =====
   { id: 'n1', floor: 0, x1: -7.5, z1: -5.5, x2: 7.5, z2: -5.5, exterior: '-z', openings: [
     win(-6.1, -4.3, 'w-guest1-n', 'guest1'),
-    win(-2.0, -0.6, 'w-stair1', 'stair1', 1.2, 2.4),
+    win(-2.0, -0.6, 'w-stair1', 'stair1', 1.85, 2.8),
     door(2.2, 3.2, 'door-back', 'dining', 'a', 1, { top: 2.3, exit: true }),
     win(5.5, 6.8, 'w-kitchen-n', 'kitchen', 1.0),
   ] },
@@ -114,9 +114,9 @@ export const WALLS = [
   // 北排南墙（z=-1.0）：客房段、餐厅/厨房隔断（楼梯间与餐厅南向敞开）
   { id: 'f1-n-west', floor: 0, x1: -7.5, z1: -1.0, x2: -3.0, z2: -1.0, openings: [] },
   { id: 'f1-n-east', floor: 0, x1: 3.0, z1: -1.0, x2: 7.5, z2: -1.0, openings: [] },
-  // 客房东墙（x=-3.0，z∈[-5.5,-1.0]），南端开 0.95m 门通楼梯前厅
+  // 客房东墙（x=-3.0，z∈[-5.5,-1.0]），南端开 0.94m 内开门通楼梯前厅
   { id: 'f1-guest1-e', floor: 0, x1: -3.0, z1: -5.5, x2: -3.0, z2: -1.0, openings: [
-    door(-2.15, -1.2, 'door-guest1', 'guest1', 'b', 1),
+    door(-2.02, -1.08, 'door-guest1', 'guest1', 'b', -1),
   ] },
   // 楼梯间东墙（x=1.0，z∈[-5.5,-1.0]），分隔楼梯/电梯与餐厅
   { id: 'f1-stair-e', floor: 0, x1: 1.0, z1: -5.5, x2: 1.0, z2: -1.0, openings: [] },
@@ -126,13 +126,13 @@ export const WALLS = [
   ] },
   // 设备间东墙与南墙（x=-3.0, z∈[-1.0,0.8]；z=0.8, x∈[-7.5,-3.0]）
   { id: 'f1-utility-e', floor: 0, x1: -3.0, z1: -1.0, x2: -3.0, z2: 0.8, openings: [
-    door(-0.2, 0.75, 'door-utility', 'utility', 'a', 1),
+    door(-0.2, 0.75, 'door-utility', 'utility', 'b', -1),
   ] },
   { id: 'f1-utility-s', floor: 0, x1: -7.5, z1: 0.8, x2: -3.0, z2: 0.8, extendStart: false, openings: [] },
   // 东南套房西墙（x=3.0，z∈[-1.0,5.5]）：北段开 1.0m 门进无障碍卫生间，南段开 1.0m 门进老人房
   { id: 'f1-suite-w', floor: 0, x1: 3.0, z1: -1.0, x2: 3.0, z2: 5.5, extendStart: true, openings: [
-    door(0.05, 1.05, 'door-bath1', 'bath1', 'a', -1),
-    door(1.65, 2.65, 'door-elder', 'elder', 'a', -1),
+    door(0.05, 1.05, 'door-bath1', 'bath1', 'a', 1),
+    door(1.65, 2.65, 'door-elder', 'elder', 'a', 1),
   ] },
   // 无障碍卫生间与老人房隔墙（z=1.4，x∈[3.0,7.5]），开 1.0m 套内无障碍直通门
   { id: 'f1-bath1-s', floor: 0, x1: 3.0, z1: 1.4, x2: 7.5, z2: 1.4, openings: [
@@ -172,25 +172,25 @@ export const WALLS = [
   { id: 'i2a', floor: 1, x1: -3.0, z1: -5.5, x2: -3.0, z2: -1.0, openings: [] },
   { id: 'i2b', floor: 1, x1: 1.0, z1: -5.5, x2: 1.0, z2: -1.0, openings: [] },
   { id: 'i2c', floor: 1, x1: 3.3, z1: -5.5, x2: 3.3, z2: -1.0, openings: [] },
-  { id: 'st', floor: 1, x1: -7.5, z1: 0.8, x2: -3.0, z2: 0.8, openings: [door(-4.8, -3.85, 'door-study', 'study', 'a', -1)] },
+  { id: 'st', floor: 1, x1: -7.5, z1: 0.8, x2: -3.0, z2: 0.8, openings: [door(-4.8, -3.85, 'door-study', 'study', 'b', -1)] },
   { id: 'st2', floor: 1, x1: -3.0, z1: 0.8, x2: -3.0, z2: 5.5, extendStart: true, openings: [] },
-  { id: 'gu', floor: 1, x1: 3.0, z1: 0.8, x2: 7.5, z2: 0.8, openings: [door(3.7, 4.65, 'door-guest', 'guest', 'b', -1)] },
+  { id: 'gu', floor: 1, x1: 3.0, z1: 0.8, x2: 7.5, z2: 0.8, openings: [door(3.7, 4.65, 'door-guest', 'guest', 'a', -1)] },
   { id: 'gu2', floor: 1, x1: 3.0, z1: 0.8, x2: 3.0, z2: 5.5, extendStart: true, openings: [] },
 ];
 
 // U 形楼梯：位于中北楼梯间（x∈[-3.0,1.0], z∈[-5.5,-1.0]）西侧
-// 第一跑从 (x=-2.30, z=-1.85) 向北上到休息平台（高 1.6），第二跑从平台向南上到二层（z=-1.85）
+// 第一跑从 (x=-2.30, z=-2.06) 向北上到休息平台（高 1.6），第二跑从平台向南上到二层（z=-2.06）
 export const STAIR = {
   flight1: { x0: -2.85, x1: -1.75 },
   flight2: { x0: -1.65, x1: -0.55 },
-  zLow: -1.85, zHigh: -4.3,          // 梯段两端
-  landing: { z0: -5.4, z1: -4.3 },   // 休息平台
+  zLow: -2.06, zHigh: -4.4,          // 梯段两端（踏步深 0.26m × 9 级 = 2.34m，南端留出客房门口平地）
+  landing: { z0: -5.4, z1: -4.4 },   // 休息平台（净深 1.0m）
   steps: 9,                          // 每跑 9 级台阶
-  hole: { x0: -2.9, x1: -0.5, z0: -5.4, z1: -1.85 }, // 二层楼板开洞
+  hole: { x0: -2.9, x1: -0.5, z0: -5.4, z1: -2.06 }, // 二层楼板开洞
   // 人物上楼时依次经过的三维路点（下楼反过来）
   path: [
-    { x: -2.3, y: 0, z: -1.5 }, { x: -2.3, y: 0, z: -1.85 }, { x: -2.3, y: 1.6, z: -4.3 }, { x: -2.3, y: 1.6, z: -4.85 },
-    { x: -1.1, y: 1.6, z: -4.85 }, { x: -1.1, y: 1.6, z: -4.3 }, { x: -1.1, y: 3.2, z: -1.85 }, { x: -1.1, y: 3.2, z: -1.5 },
+    { x: -2.3, y: 0, z: -1.55 }, { x: -2.3, y: 0, z: -2.06 }, { x: -2.3, y: 1.6, z: -4.4 }, { x: -2.3, y: 1.6, z: -4.9 },
+    { x: -1.1, y: 1.6, z: -4.9 }, { x: -1.1, y: 1.6, z: -4.4 }, { x: -1.1, y: 3.2, z: -2.06 }, { x: -1.1, y: 3.2, z: -1.55 },
   ],
 };
 

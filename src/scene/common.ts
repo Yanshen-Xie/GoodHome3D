@@ -38,7 +38,14 @@ export function worldPlaneUV(geo, w, h, tile = 1) {
 // ---------------- 材质库 ----------------
 // name -> 参数。map 是 textures.js 里的纹理名，它自带 worldSize，用来算 UV 缩放。
 const defs = {
-  wallPaint: { map: 'wallPaint', color: 0xffffff, roughness: 0.92, section: true },
+  wallPaint: { map: 'wallPaint', normal: 0.45, color: 0xffffff, roughness: 0.92, section: true },
+  wallHall: { map: 'wallHall', normal: 0.45, color: 0xffffff, roughness: 0.9, section: true },
+  wallPlaster: { map: 'wallPlaster', normal: 0.65, color: 0xffffff, roughness: 0.88, section: true },
+  wallLinenWarm: { map: 'wallLinenWarm', normal: 0.85, color: 0xffffff, roughness: 0.9, section: true },
+  wallMaster: { map: 'wallMaster', normal: 0.85, color: 0xffffff, roughness: 0.88, section: true },
+  wallStudy: { map: 'wallStudy', normal: 0.85, color: 0xffffff, roughness: 0.9, section: true },
+  wallKid: { map: 'wallKid', normal: 0.65, color: 0xffffff, roughness: 0.88, section: true },
+  wallGuest: { map: 'wallGuest', normal: 0.8, color: 0xffffff, roughness: 0.9, section: true },
   wallExterior: { map: 'exteriorWall', normal: 3, color: 0xffffff, roughness: 0.85, section: true },
   wallRender: { map: 'render', normal: 1.2, color: 0xffffff, roughness: 0.9, section: true },
   plinth: { map: 'granite', normal: 1.5, color: 0xffffff, roughness: 0.6, section: true },

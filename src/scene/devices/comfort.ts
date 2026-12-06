@@ -42,9 +42,10 @@ const HOUSE_LIGHTS: readonly HouseLightConfig[] = [
   { kind: 'light', id: 'light-guest', room: 'guest', name: '客房灯', floor: 1, position: [5.25, 3.15], fixture: 'ceiling' },
 ];
 
-const HOUSE_TELEVISION: HouseTelevisionConfig = {
-  kind: 'television', id: 'tv', room: 'living', floor: 0, name: '客厅智能电视', position: [-3.16, 0.95, 3.1],
-};
+const HOUSE_TELEVISIONS: readonly HouseTelevisionConfig[] = [
+  { kind: 'television', id: 'tv', room: 'living', floor: 0, name: '客厅智能电视', position: [-3.16, 0.95, 3.1] },
+  { kind: 'television', id: 'tv-family', room: 'family', floor: 1, name: '起居室智能电视', position: [2.86, 3.92, 3.15], width: 1.92, height: 1.08 },
+];
 
 const HOUSE_CURTAINS: readonly HouseCurtainConfig[] = [
   { kind: 'curtain', id: 'curtain-elder', room: 'elder', name: '老人房窗帘', floor: 0, wallZ: 5.34, span: [4.2, 6.3] },
@@ -109,9 +110,11 @@ export function buildComfortDevices(context: DeviceAssemblyContext): void {
       type: config.kind, room: config.room, floor: config.floor,
     });
   }
-  registerModule(createHouseTelevision(HOUSE_TELEVISION), {
-    type: 'tv', kind: HOUSE_TELEVISION.kind, room: HOUSE_TELEVISION.room, floor: HOUSE_TELEVISION.floor,
-  });
+  for (const config of HOUSE_TELEVISIONS) {
+    registerModule(createHouseTelevision(config), {
+      type: 'tv', kind: config.kind, room: config.room, floor: config.floor,
+    });
+  }
   const curtainContext = { floorY };
   for (const config of HOUSE_CURTAINS) {
     registerModule(createHouseCurtain(curtainContext, config), {
