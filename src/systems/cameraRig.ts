@@ -14,10 +14,10 @@ export const VIEWPOINTS = [
   { id: 'f2', name: '二层俯视', pos: [0, 20.5, 7.5], target: [0, 3.2, 0.3], view: 1 },
   { id: 'entry', name: '入户视角', pos: [5.5, 2.4, 14.5], target: [1.4, 1.6, 5.5], view: 'all' },
   { id: 'living', name: '客厅', pos: [-3.8, 2.3, 5.1], target: [-6.6, 0.8, 2.6], view: 'all' },
-  { id: 'kitchen', name: '厨房', pos: [2.4, 5.2, 0.8], target: [6.0, 1.0, -3.5], view: 0 },
+  { id: 'kitchen', name: '厨房', pos: [4.55, 5.4, -0.7], target: [6.2, 1.0, -3.5], view: 0 },
   { id: 'elder', name: '老人房', pos: [2.0, 4.8, 7.2], target: [5.3, 0.7, 3.4], view: 0 },
-  { id: 'stair', name: '楼梯电梯', pos: [1.2, 5.0, 0.4], target: [-1.1, 1.6, -3.6], view: 'all' },
-  { id: 'master', name: '主卧', pos: [-3.8, 8.4, 1.0], target: [-5.3, 3.8, -3.5], view: 1 },
+  { id: 'stair', name: '楼梯电梯', pos: [-0.2, 2.0, 1.5], target: [-0.8, 1.8, -3.8], view: 'all' },
+  { id: 'master', name: '主卧', pos: [-3.1, 7.6, -1.2], target: [-5.6, 3.8, -3.7], view: 1 },
   { id: 'family', name: '起居室', pos: [2.2, 5.0, 4.8], target: [-2.0, 3.9, 2.8], view: 'all' },
   { id: 'roof', name: '屋顶光伏', pos: [16, 14, 17], target: [0, 6, 0], view: 'all' },
 ] as const;

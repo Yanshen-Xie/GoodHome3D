@@ -25,11 +25,21 @@ run typecheck npm run -s typecheck
 run build npx vite build
 run offline node tools/offline_check.mjs dist/index.html
 
+SERVER=""
+cleanup_server() {
+  if [ -n "$SERVER" ]; then
+    pkill -P "$SERVER" 2>/dev/null || true
+    kill "$SERVER" 2>/dev/null || true
+    wait "$SERVER" 2>/dev/null || true
+    SERVER=""
+  fi
+}
+trap cleanup_server EXIT INT TERM
+
 if curl -s -o /dev/null "$URL"; then
   echo "端口 $PORT 上已有服务，直接使用它"
-  SERVER=""
 else
-  npx vite --port "$PORT" > "$OUT/vite.log" 2>&1 &
+  ./node_modules/.bin/vite --port "$PORT" > "$OUT/vite.log" 2>&1 &
   SERVER=$!
   for _ in $(seq 60); do curl -s -o /dev/null "$URL" && break; sleep 1; done
 fi
@@ -48,7 +58,7 @@ if [ "${QUICK:-0}" != 1 ]; then
   run soak node tools/soak.mjs "$URL" 3
 fi
 
-[ -n "$SERVER" ] && kill "$SERVER" 2>/dev/null
+cleanup_server
 
 echo
 echo "========== 汇总 =========="

@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MODULE_CAPABILITY } from './contracts';
 import type { AnimationCapability, ModuleFactoryContext, ModuleInfo, ModulePose, SceneModuleDefinition } from './contracts';
 import { SceneModule, disposeObjectResources } from './runtime';
+
+/** 批量加载阶段按模型地址复用已解析的 GLTF 模板，避免同款模型重复解析与贴图翻倍 */
+export type ExternalModelCache = Map<string, Promise<GLTF>>;
 
 export interface ExternalModelConfig {
   id: string;
@@ -12,6 +16,8 @@ export interface ExternalModelConfig {
   position?: readonly [number, number, number];
   rotation?: readonly [number, number, number];
   scale?: number | readonly [number, number, number];
+  /** 可选缓存：同一次整屋加载内同一 asset 只下载解析一次，后续实例克隆共享几何体与贴图 */
+  cache?: ExternalModelCache;
 }
 
 // 导入模型的取消与失败清理：
@@ -85,14 +91,37 @@ function moduleFromGltf(gltf: GLTF, id: string, info: ModuleInfo, pose?: ModuleP
   }
 }
 
+/** 判断场景子树是否包含蒙皮网格，决定克隆策略 */
+function hasSkinnedMesh(root: THREE.Object3D): boolean {
+  let skinned = false;
+  root.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = true; });
+  return skinned;
+}
+
 /** Loads a Blender-exported glTF/GLB as a regular scene module. GLB is best for self-contained assets. */
 export async function createExternalModelModule(
   context: ModuleFactoryContext,
   config: ExternalModelConfig,
 ): Promise<SceneModule> {
   if (!config.id?.trim() || !config.asset?.trim()) throw new Error('导入模型需要 id 和 asset');
-  const gltf = await loadGltf(config.asset, context.signal);
-  return moduleFromGltf(gltf, config.id, config.info, { position: config.position, rotation: config.rotation, scale: config.scale });
+  if (!config.cache) {
+    const gltf = await loadGltf(config.asset, context.signal);
+    return moduleFromGltf(gltf, config.id, config.info, { position: config.position, rotation: config.rotation, scale: config.scale });
+  }
+  let pending = config.cache.get(config.asset);
+  if (!pending) {
+    pending = loadGltf(config.asset, context.signal).catch((error) => {
+      config.cache?.delete(config.asset);
+      throw error;
+    });
+    config.cache.set(config.asset, pending);
+  }
+  const template = await pending;
+  throwIfAborted(context.signal);
+  // 克隆场景节点但共享 BufferGeometry、Material 与 Texture，显著减少显存纹理数量与解析耗时
+  const clonedScene = (hasSkinnedMesh(template.scene) ? SkeletonUtils.clone(template.scene) : template.scene.clone(true)) as THREE.Group;
+  const clonedGltf: GLTF = { ...template, scene: clonedScene };
+  return moduleFromGltf(clonedGltf, config.id, config.info, { position: config.position, rotation: config.rotation, scale: config.scale });
 }
 
 /** Load a self-contained GLB selected by the user without copying it into the source tree. */

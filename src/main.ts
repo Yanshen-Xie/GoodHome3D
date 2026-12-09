@@ -283,6 +283,14 @@ export async function startApp() {
   for (const f of imported.failed) app.log('err', `导入模型 ${f.id} 加载失败：${f.error}`);
 
   progress(90, '编译着色器…'); await nextFrame();
+  // 同时预热夜景（sun.castShadow=false）与白天两套着色器变体，避免首次入侵切夜卡顿 ~0.5s
+  const initHour = clock.hour;
+  clock.setTime(22);
+  smart.windowGlow();
+  renderer.compile(scene, camera);
+  renderer.render(scene, camera);
+  clock.setTime(initHour);
+  smart.windowGlow();
   renderer.compile(scene, camera);
   renderer.render(scene, camera);
   document.getElementById('loading')?.remove();
@@ -319,12 +327,14 @@ export async function startApp() {
     const raw = timer.getDelta();
     const dt = Math.min(raw, 0.05); // 动画步长最多 0.05 秒，卡顿后物体不会一下跳太远
     scheduler.tick(dt);
-    // 被剖切掉的楼层上的标签也隐藏；功能页已移出场景的标签顺手从列表里删掉，列表不会越积越长
+    // 被剖切掉的楼层标签（以及只看二层时的一层标签）隐藏；已移出场景的标签顺手从列表里清理
     const cut = sectionPlane.constant;
+    const hideLower = app.view === 1 && app.manualCut === null;
     let kept = 0;
     for (const l of app.labels) {
       if (!l.parent) continue;
-      l.element.style.opacity = l.position.y > cut + 0.3 ? '0' : '';
+      const hidden = l.position.y > cut + 0.3 || (hideLower && l.position.y < FLOORS[1].y - 0.1);
+      l.element.style.opacity = hidden ? '0' : '';
       app.labels[kept++] = l;
     }
     app.labels.length = kept;
