@@ -4,7 +4,7 @@
 //  3. 普通方案与绿色方案对比：用电量、电费、碳排放
 import * as THREE from 'three';
 import { sunDirection, WEATHER } from '../scene/environment.js';
-import { section, stats, chart, chartBase, toggle, button, hint, el, toast } from '../ui/ui.js';
+import { section, subTabs, stats, chart, chartBase, toggle, button, hint, el, toast } from '../ui/ui.js';
 import { Emitter } from '../systems/particles.js';
 import { RAIN_TANK, EXT, EAVE_Y } from '../scene/layout.js';
 import type { EnergyReadout, GreenServices } from './services.js';
@@ -342,9 +342,8 @@ export class GreenFeature implements EnergyReadout {
       button('充电桩', () => app.selection.selectDevice('ev-charger')),
       button('光伏板', () => app.selection.selectDevice('pv', false)),
     ));
-    this.dayChart = chart(200);
+    this.dayChart = chart(190);
     s1.append(this.dayChart);
-    root.append(s1);
 
     const s2 = section('节能控制', '开启节能模式后：空调设定温度自动提高 1℃并以节能档运行，无人房间自动关灯。');
     s2.append(toggle('节能模式', () => this.ecoMode, (v) => {
@@ -357,7 +356,6 @@ export class GreenFeature implements EnergyReadout {
     }));
     s2.append(hint('空气源热泵热水机（COP≈4）比电热水器节电约 75%；外墙保温、Low-E 玻璃减少空调负荷；全屋 LED 照明与人体感应控制。点击场景中的设备可查看工作原理。'));
     s2.append(el('div', { class: 'btns', style: 'margin-top:6px' }, button('空气源热泵', () => app.selection.selectDevice('heatpump')), button('储能电池', () => app.selection.selectDevice('battery')), button('智能配电箱', () => app.selection.selectDevice('distribution'))));
-    root.append(s2);
 
     const sr = section('雨水收集回用', '屋面雨水 → 檐沟 → 落水管 → 初期弃流过滤器 → 地下蓄水池（8 m³）→ 提升泵 → 庭院喷灌、冲厕。下雨时蓝色流线显示雨水流向，剖切地面可看到蓄水池水位变化。');
     this.rainStats = stats([
@@ -378,24 +376,29 @@ export class GreenFeature implements EnergyReadout {
     ));
     sr.append(toggle('地下蓄水池剖切显示', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([15.0, 3.6, 12.2], [10.8, -0.8, 6.8], 0.8); }));
     sr.append(toggle('庭院喷灌（使用雨水）', () => this.rain.irrigating, (v) => { this.setIrrigation(v); if (v) app.flyTo([12.5, 4.8, 13.8], [6.5, 0.4, 6.5], 0.8); }));
-    root.append(sr);
 
     const s3 = section('普通方案 vs 绿色方案');
-    this.cmpChart = chart(210);
+    this.cmpChart = chart(200);
     s3.append(this.cmpChart);
     this.cmpText = hint('');
     s3.append(this.cmpText);
-    root.append(s3);
 
-    app.onTimeChanged(() => { if (app.activeTab === 'green') { const n = performance.now(); if (n - (this.lastDraw ?? 0) > 500) { this.lastDraw = n; this.drawDayChart(); } } });
+    root.append(subTabs([
+      { id: 'pv', label: '屋顶光伏', content: s1, onShow: () => this.drawDayChart() },
+      { id: 'eco', label: '节能控制', content: s2 },
+      { id: 'rain', label: '雨水回用', content: sr },
+      { id: 'compare', label: '方案对比', content: s3, onShow: () => this.drawCompare() },
+    ], 'pv'));
+
+    app.onTimeChanged(() => { if (app.activeTab === 'green' && this.dayChart.offsetWidth > 0) { const n = performance.now(); if (n - (this.lastDraw ?? 0) > 500) { this.lastDraw = n; this.drawDayChart(); } } });
   }
 
   enter() {
     this.setFlowsVisible(true);
     this.app.viewFloor('all');
     this.app.flyTo([14.5, 9.5, 13.5], [2.5, 2.4, 0.5], 0.9);
-    this.drawDayChart();
-    this.drawCompare();
+    if (this.dayChart.offsetWidth > 0) this.drawDayChart();
+    if (this.cmpChart.offsetWidth > 0) this.drawCompare();
   }
 
   leave() { this.setFlowsVisible(false); }

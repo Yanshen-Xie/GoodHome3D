@@ -134,7 +134,7 @@ export class Selection {
       p.append(c);
       this.controlsBox = c;
     }
-    p.append(el('p', { style: 'color:#8a96a6;font-size:11px;margin-top:10px' }, '提示：双击物体可将镜头对准它'));
+    p.append(el('p', { class: 'info-tip' }, '提示：双击物体可将镜头对准它'));
     p.classList.add('show');
   }
 

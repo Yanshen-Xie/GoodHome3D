@@ -9,7 +9,7 @@ import { INDOOR_ROOMS as ROOMS, roomById, FLOORS } from '../scene/layout.js';
 import { STATUS_COLOR, STATUS_TEXT } from '../scene/devices.js';
 import { Emitter } from '../systems/particles.js';
 import { StatusPins } from '../systems/statusPins.js';
-import { section, button, buttonGroup, logBox, chart, chartBase, hint, el, toast, toggle } from '../ui/ui.js';
+import { section, subTabs, collapsibleLog, button, buttonGroup, logBox, chart, chartBase, hint, el, toast, toggle } from '../ui/ui.js';
 import type { SmartServices } from './services.js';
 
 const MODES = [
@@ -566,15 +566,13 @@ export class SmartFeature {
       button('一层俯视', () => { app.viewFloor(0); app.flyTo([0, 24, 10], [0, 0, 0.5]); }),
       button('二层俯视', () => { app.viewFloor(1); app.flyTo([0, 27, 10], [0, 3.2, 0.5]); }),
     ));
-    root.append(s1);
 
-    const s2 = section('设备列表', '点击设备可在右侧查看实时数据并直接控制（开关、亮度、色温、温度等）。');
+    const s2 = section('全屋设备列表', '点击设备可在右侧查看实时数据并直接控制（开关、亮度、色温、温度等）。');
     this.devList = el('div', { class: 'dev-list' });
     s2.append(this.devList);
-    root.append(s2);
     this.renderDevList();
 
-    const s3 = section('联动演示');
+    const s3 = section('传感联动演示');
     s3.append(el('div', { class: 'btns' },
       button('⚠ 模拟燃气泄漏', () => this.startGasLeak(), 'danger'),
       button('复位燃气', () => this.stopGasLeak()),
@@ -590,18 +588,37 @@ export class SmartFeature {
     s3.append(toggle('下雨自动关窗（雨量传感器 + 窗磁）', () => this.autoRainClose, (v) => { this.autoRainClose = v; }));
     this.gasChart = chart(150);
     s3.append(this.gasChart);
-    root.append(s3);
 
     const s4 = section('数字孪生运维', '将设备运行数据映射到三维模型：绿色 = 正常，黄色 = 预警，红色 = 故障。模拟设备异常时，系统自动定位故障设备，并把其他构件透明化。');
     this.twinToggle = toggle('运维视图（建筑透明化 + 状态标记）', () => this.twin, (v) => this.setTwin(v));
     s4.append(this.twinToggle);
     s4.append(el('div', { class: 'btns' }, button('模拟设备故障', () => this.simulateFault(), 'danger'), button('派单维修', () => this.repair())));
-    root.append(s4);
 
-    const s5 = section('运行日志');
+    root.append(subTabs([
+      { id: 'modes', label: '场景模式', content: s1 },
+      { id: 'devices', label: '设备列表', content: s2 },
+      { id: 'linkage', label: '联动演示', content: s3, onShow: () => this.drawGasChart() },
+      { id: 'twin', label: '数字孪生', content: s4 },
+    ], 'modes'));
+
     this.logBox = logBox();
-    s5.append(this.logBox);
-    root.append(s5);
+    root.append(collapsibleLog('运行日志', this.logBox));
+  }
+
+  drawGasChart() {
+    if (!this.gasChart || this.gasChart.offsetWidth === 0 || !this.gasHistory.length) return;
+    this.gasChart.getChart().setOption({
+      ...chartBase,
+      title: { text: '厨房燃气浓度（%LEL）', textStyle: { fontSize: 12 }, left: 0, top: 0 },
+      legend: { show: false },
+      grid: { left: 36, right: 12, top: 30, bottom: 22 },
+      xAxis: { type: 'value', name: '秒', nameTextStyle: { fontSize: 10 } },
+      yAxis: { type: 'value', max: 40 },
+      series: [{ type: 'line', data: this.gasHistory.filter((_, i) => i % 3 === 0), showSymbol: false, smooth: true, lineStyle: { color: '#d4a000' }, areaStyle: { color: 'rgba(212,160,0,0.2)' },
+        markLine: { symbol: 'none', data: [{ yAxis: 10, label: { formatter: '预警 10' } }, { yAxis: 20, label: { formatter: '报警 20' } }], lineStyle: { color: '#d64541', type: 'dashed' } } }],
+      animation: false,
+    });
+    this.gasChart.getChart().resize();
   }
 
   renderDevList() {
@@ -676,18 +693,6 @@ export class SmartFeature {
     });
     if (!active) return;
     this.renderDevList();
-    if (this.gasHistory.length) {
-      this.gasChart.getChart().setOption({
-        ...chartBase,
-        title: { text: '厨房燃气浓度（%LEL）', textStyle: { fontSize: 12 }, left: 0, top: 0 },
-        legend: { show: false },
-        grid: { left: 36, right: 12, top: 30, bottom: 22 },
-        xAxis: { type: 'value', name: '秒', nameTextStyle: { fontSize: 10 } },
-        yAxis: { type: 'value', max: 40 },
-        series: [{ type: 'line', data: this.gasHistory.filter((_, i) => i % 3 === 0), showSymbol: false, smooth: true, lineStyle: { color: '#d4a000' }, areaStyle: { color: 'rgba(212,160,0,0.2)' },
-          markLine: { symbol: 'none', data: [{ yAxis: 10, label: { formatter: '预警 10' } }, { yAxis: 20, label: { formatter: '报警 20' } }], lineStyle: { color: '#d64541', type: 'dashed' } } }],
-        animation: false,
-      });
-    }
+    this.drawGasChart();
   }
 }

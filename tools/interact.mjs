@@ -48,6 +48,8 @@ await page.click('#tabs button:has-text("智慧便捷")');
 await page.click('button:has-text("观影")');
 await page.waitForTimeout(500);
 ok('观影模式：电视开启、客厅灯调暗', await page.evaluate(() => app.home.tvOn && app.devices.registry.getLighting('light-living').getBrightness() < 0.3));
+await page.click('.panel-smart .subtab:has-text("设备列表")');
+await page.waitForTimeout(200);
 await page.click('.dev-item[data-id="light-kid"]');
 await page.waitForTimeout(400);
 ok('设备列表点击选中儿童房灯', (await page.textContent('#info h2')) === '儿童房吸顶灯');

@@ -10,7 +10,7 @@ import type { Room } from '../scene/layout.js';
 import { box, cylinder, mat } from '../scene/common.js';
 import { sunDirection } from '../scene/environment.js';
 import { FloorPath } from '../systems/pathViz.js';
-import { section, toggle, button, buttonGroup, stats, chart, chartBase, hint, el, toast } from '../ui/ui.js';
+import { section, subTabs, toggle, button, buttonGroup, stats, chart, chartBase, hint, el, toast } from '../ui/ui.js';
 import type { OpeningHandle } from '../modules/contracts';
 import type { NavPoint, XZ } from '../systems/nav.js';
 import type { ComfortServices } from './services.js';
@@ -448,7 +448,6 @@ export class ComfortFeature {
     s1.append(this.sunButton);
     s1.append(this.sunChart);
     s1.append(el('div', { class: 'btns' }, button('客厅采光视角', () => { app.flyTo([-3.8, 2.3, 5.1], [-6.5, 0.8, 2.3]); app.viewFloor('all'); }), button('起居室采光视角', () => { app.flyTo([2.2, 5.0, 4.8], [-2.2, 3.9, 2.8]); app.viewFloor('all'); })));
-    root.append(s1);
 
     const s2 = section('自然通风与新风', '夏季东南风：南、东侧开窗进风，北、西侧开窗出风，形成穿堂风。蓝色粒子为室外自然风，绿色粒子为新风系统送出的过滤新风。');
     this.winToggle = toggle('打开所有窗户（自然通风）', () => app.openings.list('window').some((w) => w.isOpen()), (v) => this.setAllWindows(v));
@@ -468,7 +467,6 @@ export class ComfortFeature {
     s2.append(this.airStats);
     this.airChart = chart(170);
     s2.append(this.airChart);
-    root.append(s2);
 
     const s3 = section('温湿度与空气质量分布', '在地面上以颜色显示各房间的环境参数（红→黄→蓝表示从高到低），并标注数值；可对比开窗、空调、新风前后的变化。');
     this.metricBtns = buttonGroup([
@@ -481,7 +479,6 @@ export class ComfortFeature {
       button('打开全部空调', () => app.devices.registry.byType('ac').forEach((d) => { const c = app.devices.registry.getClimate(d.id); c?.setSetpoint(25); c?.setOn(true); })),
       button('关闭全部空调', () => app.devices.registry.byType('ac').forEach((d) => app.devices.registry.getClimate(d.id)?.setOn(false))),
     ));
-    root.append(s3);
 
     const s4 = section('适老无障碍检查', '轮椅沿“老人房 → 卫生间 → 客厅”的路线移动，逐点测量通道净宽（绿色 ≥ 0.95m，黄色 0.8~0.95m，红色 < 0.8m 过窄），并检查各房间是否有直径 1.5m 的轮椅回转空间（蓝色圆圈）。');
     s4.append(el('div', { class: 'btns' }, button('开始无障碍检查', () => this.runAccessibility(), 'primary'), button('清除', () => { this.clearAccess(); this.accessResult.innerHTML = '点击“开始无障碍检查”。'; })));
@@ -492,9 +489,15 @@ export class ComfortFeature {
       button('查看卫生间适老设施', () => { app.viewFloor(0); app.flyTo([1.8, 4.6, 2.8], [5.4, 0.7, 0.2], 0.8); }), button('查看家用电梯', () => { app.viewFloor(0); app.flyTo([1.8, 4.4, 0.2], [0.2, 1.3, -4.4], 0.8); }),
       button('夜间感应灯', () => { const n = app.devices.registry.getPower('night-light'); if (!n) return; n.setOn(!n.isOn()); toast(n.isOn() ? '夜间感应地脚灯已点亮' : '夜间感应地脚灯已关闭'); }),
     ));
-    root.append(s4);
 
-    app.onTimeChanged(() => { if (app.activeTab === 'comfort') this.drawSunCurveThrottled(); });
+    root.append(subTabs([
+      { id: 'sun', label: '采光日照', content: s1, onShow: () => this.drawSunCurve() },
+      { id: 'air', label: '通风新风', content: s2, onShow: () => this.drawAirChart() },
+      { id: 'env', label: '环境分布', content: s3 },
+      { id: 'access', label: '无障碍', content: s4 },
+    ], 'sun'));
+
+    app.onTimeChanged(() => { if (app.activeTab === 'comfort' && this.curveChart.offsetWidth > 0) this.drawSunCurveThrottled(); });
   }
 
   drawSunCurveThrottled() {
@@ -519,8 +522,27 @@ export class ComfortFeature {
   }
 
   enter() {
-    this.drawSunCurve();
+    if (this.curveChart.offsetWidth > 0) this.drawSunCurve();
     this.rebuildAirflow();
+    if (this.airChart.offsetWidth > 0) this.drawAirChart();
+  }
+
+  drawAirChart() {
+    if (!this.airChart || this.airChart.offsetWidth === 0) return;
+    const h = this.history;
+    this.airChart.getChart().setOption({
+      ...chartBase,
+      title: { text: '客厅空气质量变化', textStyle: { fontSize: 12 }, left: 0, top: 0 },
+      legend: { ...chartBase.legend, right: 0, left: 'auto' },
+      grid: { left: 40, right: 44, top: 36, bottom: 22 },
+      xAxis: { type: 'category', data: h.t.map((_, i) => i), show: false },
+      yAxis: [{ type: 'value' }, { type: 'value', splitLine: { show: false } }],
+      series: [
+        { name: 'PM2.5', type: 'line', data: h.living, showSymbol: false, smooth: true, lineStyle: { color: '#e08a1f' }, itemStyle: { color: '#e08a1f' } },
+        { name: 'CO₂', type: 'line', yAxisIndex: 1, data: h.co2, showSymbol: false, smooth: true, lineStyle: { color: '#3f7fd6' }, itemStyle: { color: '#3f7fd6' } },
+      ],
+      animation: false,
+    });
     this.airChart.getChart().resize();
   }
 
@@ -564,18 +586,6 @@ export class ComfortFeature {
     if (key !== this.airKey) { this.airKey = key; this.rebuildAirflow(); this.winToggle?.refresh(); this.freshToggle?.refresh(); }
     if (!active) return;
     this.airStats.refresh();
-    this.airChart.getChart().setOption({
-      ...chartBase,
-      title: { text: '客厅空气质量变化', textStyle: { fontSize: 12 }, left: 0, top: 0 },
-      legend: { ...chartBase.legend, right: 0, left: 'auto' },
-      grid: { left: 40, right: 44, top: 36, bottom: 22 },
-      xAxis: { type: 'category', data: h.t.map((_, i) => i), show: false },
-      yAxis: [{ type: 'value' }, { type: 'value', splitLine: { show: false } }],
-      series: [
-        { name: 'PM2.5', type: 'line', data: h.living, showSymbol: false, smooth: true, lineStyle: { color: '#e08a1f' }, itemStyle: { color: '#e08a1f' } },
-        { name: 'CO₂', type: 'line', yAxisIndex: 1, data: h.co2, showSymbol: false, smooth: true, lineStyle: { color: '#3f7fd6' }, itemStyle: { color: '#3f7fd6' } },
-      ],
-      animation: false,
-    });
+    this.drawAirChart();
   }
 }

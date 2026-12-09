@@ -1,4 +1,4 @@
-// 界面辅助函数：用少量代码创建按钮、滑块、开关、数值卡片、图表容器等。
+// 界面辅助函数：用少量代码创建按钮、滑块、开关、数值卡片、子页签、折叠日志、图表容器等。
 import * as echarts from 'echarts';
 
 type Refreshable<T extends HTMLElement = HTMLElement> = T & { refresh(): void };
@@ -6,6 +6,18 @@ type ChartContainer = HTMLDivElement & { getChart(): echarts.ECharts; _chart?: e
 type LogContainer = HTMLDivElement & {
   add(time: string, text: string, cls?: string): void;
   clear(): void;
+  _onAdd?: (time: string, text: string, cls: string) => void;
+  _onClear?: () => void;
+};
+export interface SubTabItem {
+  id: string;
+  label: string;
+  content: HTMLElement | HTMLElement[];
+  onShow?: () => void;
+}
+export type SubTabsContainer = HTMLDivElement & {
+  activate(id: string): void;
+  getActive(): string;
 };
 
 /** 创建 DOM 元素：el('div', {class:'x'}, 子元素或文字...) */
@@ -23,10 +35,142 @@ export function el(tag: string, attrs: Record<string, any> = {}, ...children: an
   return e;
 }
 
-export function section(title, desc = '') {
-  const s = el('div', { class: 'sec' }, el('h3', {}, title));
-  if (desc) s.append(el('p', { class: 'desc' }, desc));
+/** 分区容器：长说明默认收进标题右侧的“? 说明”折叠按钮，平时只露出核心操作与关键指标 */
+export function section(title: string, desc = '') {
+  const s = el('div', { class: 'sec' });
+  const head = el('div', { class: 'sec-head' }, el('h3', {}, title));
+  s.append(head);
+  if (desc) {
+    const p = el('p', { class: 'desc collapsed' }, desc);
+    const infoBtn = el('button', {
+      type: 'button',
+      class: 'info-toggle',
+      title: '展开或收起原理说明',
+      'aria-expanded': 'false',
+      onclick: () => {
+        const open = p.classList.toggle('collapsed') === false;
+        infoBtn.classList.toggle('on', open);
+        infoBtn.setAttribute('aria-expanded', String(open));
+      },
+    }, '? 说明');
+    head.append(infoBtn);
+    s.append(p);
+  }
   return s;
+}
+
+/** 板块内紧凑子页签：切换子模块时自动触发新展示页签内的 ECharts 尺寸重算 */
+export function subTabs(items: SubTabItem[], defaultId?: string): SubTabsContainer {
+  const wrap = el('div', { class: 'subtabs-wrap' }) as SubTabsContainer;
+  const bar = el('div', { class: 'subtabs', role: 'tablist' });
+  const body = el('div', { class: 'subtab-body' });
+  const btns = new Map<string, HTMLButtonElement>();
+  const panes = new Map<string, HTMLDivElement>();
+  const callbacks = new Map<string, (() => void) | undefined>();
+  let activeId = '';
+
+  const activate = (id: string) => {
+    if (!panes.has(id)) return;
+    activeId = id;
+    for (const [k, b] of btns) {
+      const on = k === id;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+    }
+    for (const [k, p] of panes) {
+      const on = k === id;
+      p.style.display = on ? '' : 'none';
+      p.classList.toggle('active', on);
+    }
+    const pane = panes.get(id)!;
+    const cb = callbacks.get(id);
+    requestAnimationFrame(() => {
+      resizeChartsIn(pane);
+      cb?.();
+      resizeChartsIn(pane);
+    });
+  };
+
+  for (const item of items) {
+    const b = el('button', {
+      type: 'button',
+      class: 'subtab',
+      role: 'tab',
+      'data-subtab': item.id,
+      onclick: () => activate(item.id),
+    }, item.label) as HTMLButtonElement;
+    bar.append(b);
+    btns.set(item.id, b);
+
+    const pane = el('div', { class: 'subtab-pane', 'data-subtab': item.id, style: 'display:none' });
+    const nodes = Array.isArray(item.content) ? item.content : [item.content];
+    for (const n of nodes) pane.append(n);
+    body.append(pane);
+    panes.set(item.id, pane);
+    callbacks.set(item.id, item.onShow);
+  }
+
+  wrap.append(bar, body);
+  wrap.activate = activate;
+  wrap.getActive = () => activeId;
+  if (items.length) activate(defaultId ?? items[0].id);
+  return wrap;
+}
+
+/** 底部可展开日志条：常态只占一行显示最新事件与未读徽章，点击展开查看完整记录 */
+export function collapsibleLog(title: string, box: LogContainer) {
+  const drawer = el('div', { class: 'log-drawer' });
+  const dot = el('span', { class: 'log-dot' });
+  const preview = el('span', { class: 'log-preview' }, '等待事件…');
+  const badge = el('span', { class: 'log-badge', style: 'display:none' }, '0');
+  const arrow = el('span', { class: 'log-arrow' }, '▾');
+  const body = el('div', { class: 'log-drawer-body' }, box);
+  let open = false;
+  let unread = 0;
+
+  const setOpen = (v: boolean) => {
+    open = v;
+    drawer.classList.toggle('open', open);
+    head.setAttribute('aria-expanded', String(open));
+    if (open) {
+      unread = 0;
+      badge.style.display = 'none';
+      dot.classList.remove('alert', 'warn');
+      box.scrollTop = box.scrollHeight;
+    }
+  };
+
+  const head = el('button', {
+    type: 'button',
+    class: 'log-drawer-head',
+    'aria-expanded': 'false',
+    onclick: () => setOpen(!open),
+  },
+    el('span', { class: 'log-drawer-title' }, dot, title),
+    preview,
+    badge,
+    arrow,
+  );
+
+  box._onAdd = (time, text, cls) => {
+    preview.textContent = text;
+    if (!open && time !== '--:--') {
+      unread++;
+      badge.textContent = unread > 99 ? '99+' : String(unread);
+      badge.style.display = '';
+      if (cls === 'err') { dot.classList.add('alert'); dot.classList.remove('warn'); }
+      else if (cls === 'warn' && !dot.classList.contains('alert')) dot.classList.add('warn');
+    }
+  };
+  box._onClear = () => {
+    unread = 0;
+    badge.style.display = 'none';
+    dot.classList.remove('alert', 'warn');
+    preview.textContent = '等待事件…';
+  };
+
+  drawer.append(head, body);
+  return drawer;
 }
 
 export function button(label, onClick, cls = '') {
@@ -98,6 +242,22 @@ export function initChart(container: HTMLElement): echarts.ECharts {
   return instance;
 }
 
+/** 重新调整某个容器内已创建且可见的图表尺寸 */
+export function resizeChartsIn(root: HTMLElement) {
+  for (const node of root.querySelectorAll('.chart')) {
+    const c = (node as ChartContainer)._chart;
+    if (c && (node as HTMLElement).offsetWidth > 0 && (node as HTMLElement).offsetHeight > 0) c.resize();
+  }
+}
+
+/** 窗口拉伸时刷新所有可见的 ECharts 图表 */
+export function resizeAllCharts() {
+  for (const instance of liveCharts) {
+    const dom = instance.getDom() as HTMLElement | null;
+    if (dom && dom.offsetWidth > 0 && dom.offsetHeight > 0) instance.resize();
+  }
+}
+
 /** 释放全部 ECharts 实例，返回释放的数量 */
 export function disposeAllCharts(): number {
   const count = liveCharts.size;
@@ -120,8 +280,12 @@ export function logBox() {
   box.add = (time, text, cls = '') => {
     box.append(el('div', { class: cls }, el('span', { class: 't' }, time), text));
     box.scrollTop = box.scrollHeight;
+    box._onAdd?.(time, text, cls);
   };
-  box.clear = () => { box.innerHTML = ''; };
+  box.clear = () => {
+    box.innerHTML = '';
+    box._onClear?.();
+  };
   return box;
 }
 
@@ -140,8 +304,13 @@ export function toast(text, cls = '', ms = 2600) {
 
 /** 图表通用样式 */
 export const chartBase = {
-  grid: { left: 42, right: 14, top: 30, bottom: 26 },
-  textStyle: { fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif', fontSize: 11 },
-  tooltip: { trigger: 'axis' },
-  legend: { top: 0, itemWidth: 12, itemHeight: 8, textStyle: { fontSize: 11 } },
+  grid: { left: 40, right: 12, top: 28, bottom: 24 },
+  textStyle: { fontFamily: 'PingFang SC, Microsoft YaHei, sans-serif', fontSize: 11, color: '#475569' },
+  tooltip: {
+    trigger: 'axis',
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderColor: 'rgba(15, 23, 42, 0.1)',
+    textStyle: { color: '#0f172a', fontSize: 12 },
+  },
+  legend: { top: 0, itemWidth: 10, itemHeight: 6, textStyle: { fontSize: 11, color: '#475569' } },
 };

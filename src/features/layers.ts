@@ -4,7 +4,7 @@ import { INDOOR_ROOMS, roomCenter, roomAt, floorOfY, FLOORS } from '../scene/lay
 import { sectionPlane } from '../scene/common.js';
 import { METRICS } from '../systems/envModel.js';
 import { colorMap } from '../systems/heatmap.js';
-import { section, toggle, slider, buttonGroup, button, el } from '../ui/ui.js';
+import { section, subTabs, toggle, slider, buttonGroup, button, el } from '../ui/ui.js';
 import type { HeatmapControl, HeatmapMetric, LayersServices } from './services.js';
 
 // “三口之家 + 老人”一天的典型作息：[成员, 楼层, 地点(x,z), 小时, 是否睡眠]
@@ -168,15 +168,17 @@ export class LayersFeature implements HeatmapControl {
     s1.append(layer('智能设备与设施', layers.devices));
     s1.append(layer('室外环境', layers.outdoor));
     s1.append(toggle('地下雨水蓄水池剖切', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([16, 4, 15], [11, -1, 7]); }));
-    root.append(s1);
 
-    const s2 = section('环境参数分布', '各房间温度、湿度、PM2.5 等来自室内环境模拟（与门窗、空调、新风、日照、人员联动），按“红→黄→蓝”由高到低着色。先选参数，再用上面的按钮切换一层 / 二层。');
+    const s2 = section('环境参数分布', '各房间温度、湿度、PM2.5 等来自室内环境模拟（与门窗、空调、新风、日照、人员联动），按“红→黄→蓝”由高到低着色。先选参数，再选择查看一层 / 二层。');
     this.groupBtns = buttonGroup([
       { label: '关闭', value: 'none' }, { label: '温度', value: 'temp' }, { label: '湿度', value: 'rh' },
       { label: 'PM2.5', value: 'pm' }, { label: 'CO₂', value: 'co2' }, { label: '噪声', value: 'noise' }, { label: '活动热力', value: 'activity' },
     ], () => this.metric, (v) => this.setHeatmap(v));
     s2.append(this.groupBtns);
-    root.append(s2);
+    s2.append(el('div', { class: 'btns', style: 'margin-top:6px' },
+      button('查看一层', () => this.setHeatmap(this.metric === 'none' ? 'temp' : this.metric, 0)),
+      button('查看二层', () => this.setHeatmap(this.metric === 'none' ? 'temp' : this.metric, 1)),
+    ));
 
     const s3 = section('活动热力图（三口之家 + 老人）', '按一家四口一天的典型作息（停留地点与时长、房间和楼层之间的走动路线）累积生成，并实时叠加三位居民的走动轨迹。');
     this.suggest = el('div', { class: 'hint' });
@@ -186,8 +188,13 @@ export class LayersFeature implements HeatmapControl {
       button('二层活动热力', () => this.setHeatmap('activity', 1), 'primary'),
       button('重新生成', () => { this.buildFamilyActivity(); this.redraw(); this.updateSuggest(); }),
     ));
-    root.append(s3);
     this.updateSuggest();
+
+    root.append(subTabs([
+      { id: 'cut', label: '楼层剖切', content: s1 },
+      { id: 'heatmap', label: '环境热力', content: s2 },
+      { id: 'activity', label: '活动轨迹', content: s3 },
+    ], 'cut'));
   }
 
   // 两层合计的活动占比 → 布局建议
