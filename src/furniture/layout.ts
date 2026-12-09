@@ -188,7 +188,7 @@ export function buildFurniture() {
   // ----- 书房（x∈[-7.5,-3.0], z∈[0.8,5.5]） -----
   putKind('table', [1.4, 0.65, 0.75, 'woodDark', 'darkMetal'], -5.6, 4.95, 0, { floor: 1, info: { name: '书桌', category: '家具', func: '朝南靠窗，白天以自然光为主', room: 'study' } });
   putKind('deskLamp', [], -5.1, 5.0, 0, { floor: 1, y: 0.75, solid: false });
-  putKind('officeChair', [], -5.6, 4.3, 180, { floor: 1, solid: false });
+  putKind('officeChair', [], -5.6, 4.3, 0, { floor: 1, solid: false });
   putKind('bookshelf', [1.2, 2.0], -3.35, 2.2, 270, { floor: 1, info: { name: '书柜', category: '家具', room: 'study' } });
   putKind('bookshelf', [1.2, 2.0], -3.35, 3.6, 270, { floor: 1, info: { name: '书柜', category: '家具', room: 'study' } });
   putKind('armchair', ['leather'], -6.75, 1.8, 40, { floor: 1, info: { name: '阅读椅', category: '家具', room: 'study' } });
