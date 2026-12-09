@@ -88,9 +88,9 @@ export class OverviewFeature {
 
     const sCredits = section(
       '素材来源与许可致谢',
-      '本系统人物动作源自 Mixamo（经 Three.js 官方示例）；程序化家具与 OBJ 餐椅/坐便器/花盆及全屋分房壁纸纹理为自建。以下外部三维资产均按 CC-BY-4.0 / CC0 许可接入并经 Blender 规范化处理：<br>' +
-      '<b>CC-BY-4.0 署名</b>：Modern Sofa（3dimentionalben）、Ikea idanas single bed（ditovirnantio）、Modern double bed（Jack John）、Chelsea bed with storage（BertO）、Single Bed（demagdev）、TV Stand（Blaž Mraz），均来自 Sketchfab。<br>' +
-      '<b>CC0 公共领域（Poly Haven）</b>：Coffee Table Round 01（Ulan Cabanilla）、Modern Arm Chair 01（Vibrant Nordic）、Dining Table（Aron Łyczek）、Wooden Table 02（Serhii Khromov）、Wooden Display Shelves 01 & Hanging Picture Frame 02（James Ray Cock）、Book Encyclopedia Set 01（John Malcolm）、Potted Plant 01 & 02（Rico Cilliers）、Fancy Picture Frame 01 & 02（Rob Tuytel & Rico Cilliers）。',
+      '本系统人物动作源自 Mixamo（经 Three.js 官方示例）；程序化建筑构件、OBJ 坐便器（toilet.obj）、全屋分房壁纸纹理以及厨房双开门冰箱、一二层悬空适老洗手台、防滑浴缸、滚筒洗烘机为 Blender 自建。以下外部三维资产均按 CC-BY-4.0 / CC0 许可接入并经 Blender 规范化与 WebP 压缩处理：<br>' +
+      '<b>CC-BY-4.0 署名（Sketchfab）</b>：Modern Sofa（3dimentionalben）、Ikea idanas single bed（ditovirnantio）、Modern double bed（Jack John）、Chelsea bed with storage（BertO）、Single Bed（demagdev）、TV Stand（Blaž Mraz）。<br>' +
+      '<b>CC0 公共领域（Poly Haven）</b>：Coffee Table Round 01（Ulan Cabanilla）、Modern Arm Chair 01（Vibrant Nordic）、Dining Table（Aron Łyczek）、Wooden Table 02（Serhii Khromov）、Wooden Display Shelves 01 & Hanging Picture Frame 02 & Dining Chair 02（James Ray Cock）、Book Encyclopedia Set 01（John Malcolm）、Potted Plant 01 & 02（Rico Cilliers）、Fancy Picture Frame 01 & 02（Rob Tuytel & Rico Cilliers）、Modern Wooden Cabinet（Patrik Pangerl）、Pot Enamel 01（Kuutti Siitonen）、Tea Set 01（James Ray Cock, Rico Cilliers & Jurita Burger）。',
     );
     sCredits.querySelector('.desc')!.innerHTML = sCredits.querySelector('.desc')!.textContent!;
     sCredits.style.marginTop = '10px';

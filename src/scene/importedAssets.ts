@@ -30,6 +30,14 @@ import plant02Url from '../assets/models/plant_02.glb?url';
 import wallArt01Url from '../assets/models/wall_art_01.glb?url';
 import wallArt02Url from '../assets/models/wall_art_02.glb?url';
 import wallArt03Url from '../assets/models/wall_art_03.glb?url';
+import diningChairUrl from '../assets/models/dining_chair.glb?url';
+import sideboardUrl from '../assets/models/sideboard.glb?url';
+import kitchenPotUrl from '../assets/models/kitchen_pot.glb?url';
+import teaSetUrl from '../assets/models/tea_set.glb?url';
+import fridgeModernUrl from '../assets/models/fridge_modern.glb?url';
+import vanityModernUrl from '../assets/models/vanity_modern.glb?url';
+import bathtubModernUrl from '../assets/models/bathtub_modern.glb?url';
+import washerModernUrl from '../assets/models/washer_modern.glb?url';
 
 export interface ImportedAssetPlacement {
   /** 模块 ID，整屋内唯一，建议用英文小写和连字符，如 'blender-sofa-living' */
@@ -227,6 +235,70 @@ export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
     id: 'blender-art-hall2', asset: wallArt02Url, floor: 1, x: -5.65, y: 1.28, z: -0.896, rotationDeg: 0, scale: 0.95, solid: false,
     info: { name: '二层走廊装饰画', category: '家具 / 软装', room: 'hall2', func: '走廊墙面实木装裱风景挂画，丰富过渡空间层次' },
     replaces: ['装饰画-6'],
+  },
+  // ===== 第四批：餐厅写实餐椅/餐边柜/茶具，以及厨房、卫浴、设备间核心写实资产（保留坐便器 OBJ） =====
+  {
+    id: 'blender-dining-chair-1', asset: diningChairUrl, floor: 0, x: 2.35, z: -3.86, rotationDeg: 0, solid: false,
+    info: { name: '实木餐椅（西北）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
+    replaces: ['餐椅-obj-模型-1'],
+  },
+  {
+    id: 'blender-dining-chair-2', asset: diningChairUrl, floor: 0, x: 3.15, z: -3.86, rotationDeg: 0, solid: false,
+    info: { name: '实木餐椅（东北）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
+    replaces: ['餐椅-obj-模型-2'],
+  },
+  {
+    id: 'blender-dining-chair-3', asset: diningChairUrl, floor: 0, x: 2.35, z: -2.34, rotationDeg: 180, solid: false,
+    info: { name: '实木餐椅（西南）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
+    replaces: ['餐椅-obj-模型-3'],
+  },
+  {
+    id: 'blender-dining-chair-4', asset: diningChairUrl, floor: 0, x: 3.15, z: -2.34, rotationDeg: 180, solid: false,
+    info: { name: '实木餐椅（东南）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
+    replaces: ['餐椅-obj-模型-4'],
+  },
+  {
+    id: 'blender-dining-sideboard', asset: sideboardUrl, floor: 0, x: 1.35, z: -3.1, rotationDeg: 90, solid: true,
+    info: { name: '现代木质餐边柜', category: '家具', room: 'dining', func: '餐具收纳与备餐台，统一客餐厅实木质感' },
+    replaces: ['餐边柜-1'],
+  },
+  {
+    id: 'blender-dining-teaset', asset: teaSetUrl, floor: 0, x: 2.75, y: 0.75, z: -3.10, rotationDeg: 0, solid: false,
+    info: { name: '陶瓷茶具', category: '家具 / 软装', room: 'dining', func: '餐桌生活陈设，提升就餐区真实居住氛围' },
+  },
+  {
+    id: 'blender-kitchen-fridge', asset: fridgeModernUrl, floor: 0, x: 5.02, z: -5.02, rotationDeg: 0, solid: true,
+    info: { name: '一级能效冰箱', category: '家电 / 节能', room: 'kitchen', func: '法式双开门变频冰箱，带温显面板，日耗电约 0.8 kWh' },
+    replaces: ['一级能效冰箱-1'],
+  },
+  {
+    id: 'blender-kitchen-pot', asset: kitchenPotUrl, floor: 0, x: 6.12, y: 0.86, z: -5.05, rotationDeg: 25, solid: false,
+    info: { name: '搪瓷汤锅', category: '厨房用品', room: 'kitchen', func: '厨房北侧备餐台炊具细节' },
+  },
+  {
+    id: 'blender-bath1-vanity', asset: vanityModernUrl, floor: 0, x: 5.2, z: -0.62, rotationDeg: 0, solid: true,
+    info: { name: '适老悬空洗手台', category: '卫浴 / 适老', room: 'bath1', func: '半悬空容膝设计，轮椅可直接接近；暖木栅格柜配圆润陶瓷台上盆' },
+    replaces: ['洗手台-1'],
+  },
+  {
+    id: 'blender-bath2-vanity', asset: vanityModernUrl, floor: 1, x: 1.38, z: -2.5, rotationDeg: 90, solid: true,
+    info: { name: '现代浴室洗手台', category: '卫浴', room: 'bath2', func: '暖木栅格悬空柜配岩板台面、陶瓷台上盆与镀铬鹅颈龙头' },
+    replaces: ['洗手台-2'],
+  },
+  {
+    id: 'blender-bath2-bathtub', asset: bathtubModernUrl, floor: 1, x: 2.15, z: -4.98, rotationDeg: 0, solid: true,
+    info: { name: '现代防滑浴缸', category: '卫浴', room: 'bath2', func: '圆润弧形独立式亚克力浴缸，配侧边防滑扶手与镀铬龙头' },
+    replaces: ['浴缸-1'],
+  },
+  {
+    id: 'blender-utility-washer', asset: washerModernUrl, floor: 0, x: -6.65, z: -0.57, rotationDeg: 0, solid: true,
+    info: { name: '滚筒洗衣机', category: '家电', room: 'utility', func: '一级能效变频滚筒洗衣机，配深色透视门窗与旋钮控制条' },
+    replaces: ['洗衣机-1'],
+  },
+  {
+    id: 'blender-utility-dryer', asset: washerModernUrl, floor: 0, x: -6.65, y: 0.85, z: -0.57, rotationDeg: 0, solid: false,
+    info: { name: '热泵干衣机', category: '家电 / 节能', room: 'utility', func: '洗烘叠放热泵式干衣机，低温护衣且能耗更低' },
+    replaces: ['干衣机-热泵式-1'],
   },
 ];
 
