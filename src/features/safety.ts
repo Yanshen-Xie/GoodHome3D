@@ -175,7 +175,7 @@ export class SafetyFeature {
     this.log('厨房灶台油锅起火（模拟）', 'err');
     app.setCut(null);
     app.viewFloor(0);
-    app.flyTo([2.4, 5.2, 0.8], [6.0, 1.1, -3.5], 0.8);
+    app.flyTo([4.55, 5.4, -0.7], [6.2, 1.1, -3.5], 0.8);
     for (const p of this.athome()) if (p.mode !== 'fallen') p.mode = 'stop';
   }
 
@@ -517,7 +517,7 @@ export class SafetyFeature {
     s1.append(el('div', { class: 'btns' },
       button('🔥 模拟厨房起火', () => this.startFire(), 'danger'),
       button('扑灭 / 复位', () => this.resetFire()),
-      button('查看厨房', () => { app.setCut(null); app.viewFloor(0); app.flyTo([2.4, 5.2, 0.8], [6.0, 1.0, -3.5], 0.8); }),
+      button('查看厨房', () => { app.setCut(null); app.viewFloor(0); app.flyTo([4.55, 5.4, -0.7], [6.2, 1.0, -3.5], 0.8); }),
     ));
     this.fireStats = stats([
       { k: '报警响应', v: () => (this.fireActive && this.t >= 1.5 ? '1.5' : '—'), unit: 's' },

@@ -9,6 +9,7 @@
 //     旧家具的模块 ID 可以在「原子模块预览 → 整屋实时模块」里查到，如 '三人布艺沙发-1'。
 import * as THREE from 'three';
 import { createExternalModelModule } from '../modules/externalModel.js';
+import type { ExternalModelCache } from '../modules/externalModel.js';
 import type { ModuleInfo, SceneModuleContract } from '../modules/contracts';
 import type { SceneModuleHost } from '../modules/host.js';
 import { FLOORS } from './layout.js';
@@ -235,6 +236,7 @@ export async function placeImportedAsset(
   host: SceneModuleHost,
   parent: THREE.Object3D,
   signal?: AbortSignal,
+  cache?: ExternalModelCache,
 ): Promise<SceneModuleContract> {
   if (placement.floor !== 0 && placement.floor !== 1) throw new Error(`导入模型 ${placement.id} 的楼层只能是 0 或 1`);
   if (host.has(placement.id)) throw new Error(`导入模型 ID 重复：${placement.id}`);
@@ -249,6 +251,7 @@ export async function placeImportedAsset(
     position: [placement.x, FLOORS[placement.floor].y + (placement.y ?? 0), placement.z],
     rotation: [0, THREE.MathUtils.degToRad(placement.rotationDeg ?? 0), 0],
     scale: placement.scale ?? 1,
+    cache,
   });
   const root = module.root;
   setInfo(root, info); // 点选时沿父节点找 userData.info
@@ -268,7 +271,7 @@ export async function placeImportedAsset(
   return module;
 }
 
-/** 启动时装入清单里的全部模型；某一件失败只记录错误，不影响其他模型和整屋运行 */
+/** 启动时装入清单里的全部模型；同款模型共享几何体与贴图模板，某一件失败只记录错误不影响整屋运行 */
 export async function placeImportedAssets(
   host: SceneModuleHost,
   parent: THREE.Object3D,
@@ -276,9 +279,10 @@ export async function placeImportedAssets(
 ): Promise<{ placed: SceneModuleContract[]; failed: { id: string; error: string }[] }> {
   const placed: SceneModuleContract[] = [];
   const failed: { id: string; error: string }[] = [];
+  const cache: ExternalModelCache = new Map();
   for (const placement of placements) {
     try {
-      placed.push(await placeImportedAsset(placement, host, parent));
+      placed.push(await placeImportedAsset(placement, host, parent, undefined, cache));
     } catch (error) {
       console.error('导入模型加载失败：' + placement.id, error);
       failed.push({ id: placement.id, error: String((error as Error)?.message ?? error) });
