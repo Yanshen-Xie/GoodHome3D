@@ -11,7 +11,7 @@ import { EXITS, roomById, FLOORS } from '../scene/layout.js';
 import { Emitter } from '../systems/particles.js';
 import { FloorPath } from '../systems/pathViz.js';
 import { StatusPins } from '../systems/statusPins.js';
-import { section, button, stats, logBox, toggle, el, toast } from '../ui/ui.js';
+import { section, subTabs, collapsibleLog, button, stats, logBox, toggle, el, toast } from '../ui/ui.js';
 import type { SafetyServices } from './services.js';
 import type { NavPoint } from '../systems/nav.js';
 
@@ -526,9 +526,8 @@ export class SafetyFeature {
       { k: '厨房温度', v: () => app.envModel.rooms.kitchen.temp.toFixed(0), unit: '℃' },
     ]);
     s1.append(this.fireStats);
-    root.append(s1);
 
-    const s2 = section('适老安全：一键呼叫与跌倒检测', '老人按下床头或卫生间的呼叫按钮（或拉绳），系统立即报警并通知家属；毫米波雷达检测到老人倒地且长时间不动，也会自动报警。家属会从所在位置（可能在二楼）赶来。');
+    const s2 = section('一键呼叫与跌倒检测', '老人按下床头或卫生间的呼叫按钮（或拉绳），系统立即报警并通知家属；毫米波雷达检测到老人倒地且长时间不动，也会自动报警。家属会从所在位置（可能在二楼）赶来。');
     s2.append(el('div', { class: 'btns' },
       button('🆘 老人房床头呼叫', () => this.triggerSOS('sos-elder'), 'danger'),
       button('🆘 卫生间呼叫', () => this.triggerSOS('sos-bath'), 'danger'),
@@ -538,23 +537,34 @@ export class SafetyFeature {
       button('⚠ 模拟老人跌倒', () => this.triggerFall(), 'danger'),
       button('扶起 / 解除', () => this.resolveFall()),
     ));
-    root.append(s2);
 
-    const s3 = section('入侵检测（离家布防）', '离家后系统自动布防：围栏红外对射、AI 摄像头、门窗磁。陌生人翻越围栏时，摄像头识别人形并联动投光灯、声光报警，推送业主和物业。');
-    s3.append(el('div', { class: 'btns' }, button('🚨 模拟夜间入侵', () => { app.setTime(22); this.triggerIntrusion(); }, 'danger'), button('结束演示', () => this.resetIntrusion())));
-    root.append(s3);
-
-    const s4 = section('处置过程记录');
-    this.logBox = logBox();
-    this.logBox.add('--:--', '等待事件…');
-    s4.append(this.logBox);
-    root.append(s4);
+    const s3 = section('离家入侵布防', '离家后系统自动布防：围栏红外对射、AI 摄像头、门窗磁。陌生人翻越围栏时，摄像头识别人形并联动投光灯、声光报警，推送业主和物业。');
+    s3.append(el('div', { class: 'btns' },
+      button('🚨 模拟夜间入侵', () => { app.setTime(22); this.triggerIntrusion(); }, 'danger'),
+      button('结束演示', () => this.resetIntrusion()),
+    ));
 
     const s5 = section('安全设施巡检', '房屋主体、门窗、楼梯护栏、阳台栏杆、电梯、燃气、电气与消防设施均设置安全状态与维护信息；状态视图中：绿色 = 正常，黄色 = 预警，红色 = 故障。');
     this.pinToggle = toggle('显示安全状态视图', () => this.pins.visible, (v) => { this.pins.visible = v; });
     s5.append(this.pinToggle);
-    s5.append(el('div', { class: 'btns' }, button('一键安全巡检', () => this.inspect(), 'primary'), button('燃气阀门', () => app.selection.selectDevice('gas-valve')), button('电梯', () => app.selection.selectDevice('elevator')), button('配电箱', () => app.selection.selectDevice('distribution'))));
-    root.append(s5);
+    s5.append(el('div', { class: 'btns' },
+      button('一键安全巡检', () => this.inspect(), 'primary'),
+      button('燃气阀门', () => app.selection.selectDevice('gas-valve')),
+      button('电梯', () => app.selection.selectDevice('elevator')),
+      button('配电箱', () => app.selection.selectDevice('distribution')),
+    ));
+
+    root.append(subTabs([
+      { id: 'fire', label: '火灾疏散', content: s1 },
+      { id: 'elder', label: '适老安全', content: s2 },
+      { id: 'intrusion', label: '入侵布防', content: s3 },
+      { id: 'inspect', label: '设施巡检', content: s5 },
+    ], 'fire'));
+
+    this.logBox = logBox();
+    const drawer = collapsibleLog('处置过程记录', this.logBox);
+    this.logBox.add('--:--', '等待事件…');
+    root.append(drawer);
   }
 
   onSelect(obj) {

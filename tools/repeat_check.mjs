@@ -89,7 +89,14 @@ function diff(a, b, prefix = '', list = []) {
   return list;
 }
 
-const tab = async (name) => { await page.locator('#tabs button', { hasText: name }).first().click(); await page.waitForTimeout(600); };
+const tab = async (name, subtab) => {
+  await page.locator('#tabs button', { hasText: name }).first().click();
+  await page.waitForTimeout(400);
+  if (subtab) {
+    const sub = page.locator('#left > div:not([style*="none"]) .subtab', { hasText: subtab }).first();
+    if (await sub.count()) { await sub.click(); await page.waitForTimeout(250); }
+  }
+};
 const click = async (text, scope = '#left button:visible') => {
   const b = page.locator(scope, { hasText: text }).first();
   if (!(await b.count())) throw new Error('找不到按钮：' + text);
@@ -97,18 +104,18 @@ const click = async (text, scope = '#left button:visible') => {
 };
 
 const SCENARIOS = [
-  { tab: '安全耐久', name: '厨房火灾', trigger: '模拟厨房起火', wait: 12000, reset: '扑灭 / 复位' },
-  { tab: '安全耐久', name: '一键呼叫', trigger: '老人房床头呼叫', wait: 8000, reset: '取消呼叫' },
-  { tab: '安全耐久', name: '跌倒检测', trigger: '模拟老人跌倒', wait: 10000, reset: '扶起 / 解除' },
-  { tab: '安全耐久', name: '夜间入侵', trigger: '模拟夜间入侵', wait: 20000, reset: '结束演示' },
-  { tab: '健康舒适', name: '通风方案', trigger: '方案B：开窗通风', wait: 4000, reset: '方案A：关窗、无新风' },
-  { tab: '健康舒适', name: '无障碍检查', trigger: '开始无障碍检查', wait: 10000, reset: '清除' },
-  { tab: '绿色低碳', name: '下雨集水', trigger: '下雨集水演示', wait: 8000, reset: '雨停' },
-  { tab: '智慧便捷', name: '观影模式', trigger: '观影', wait: 4000, reset: '自动感应' },
-  { tab: '智慧便捷', name: '燃气泄漏', trigger: '模拟燃气泄漏', wait: 12000, reset: '复位燃气' },
-  { tab: '智慧便捷', name: '室外雾霾', trigger: '模拟室外雾霾', wait: 5000, reset: '雾霾消散' },
-  { tab: '智慧便捷', name: '卫生间漏水', trigger: '模拟卫生间漏水', wait: 8000, reset: '修复漏水' },
-  { tab: '智慧便捷', name: '设备故障', trigger: '模拟设备故障', wait: 5000, reset: '派单维修' },
+  { tab: '安全耐久', subtab: '火灾疏散', name: '厨房火灾', trigger: '模拟厨房起火', wait: 12000, reset: '扑灭 / 复位' },
+  { tab: '安全耐久', subtab: '适老安全', name: '一键呼叫', trigger: '老人房床头呼叫', wait: 8000, reset: '取消呼叫' },
+  { tab: '安全耐久', subtab: '适老安全', name: '跌倒检测', trigger: '模拟老人跌倒', wait: 10000, reset: '扶起 / 解除' },
+  { tab: '安全耐久', subtab: '入侵布防', name: '夜间入侵', trigger: '模拟夜间入侵', wait: 20000, reset: '结束演示' },
+  { tab: '健康舒适', subtab: '通风新风', name: '通风方案', trigger: '方案B：开窗通风', wait: 4000, reset: '方案A：关窗、无新风' },
+  { tab: '健康舒适', subtab: '无障碍', name: '无障碍检查', trigger: '开始无障碍检查', wait: 10000, reset: '清除' },
+  { tab: '绿色低碳', subtab: '雨水回用', name: '下雨集水', trigger: '下雨集水演示', wait: 8000, reset: '雨停' },
+  { tab: '智慧便捷', subtab: '场景模式', name: '观影模式', trigger: '观影', wait: 4000, reset: '自动感应' },
+  { tab: '智慧便捷', subtab: '联动演示', name: '燃气泄漏', trigger: '模拟燃气泄漏', wait: 12000, reset: '复位燃气' },
+  { tab: '智慧便捷', subtab: '联动演示', name: '室外雾霾', trigger: '模拟室外雾霾', wait: 5000, reset: '雾霾消散' },
+  { tab: '智慧便捷', subtab: '联动演示', name: '卫生间漏水', trigger: '模拟卫生间漏水', wait: 8000, reset: '修复漏水' },
+  { tab: '智慧便捷', subtab: '数字孪生', name: '设备故障', trigger: '模拟设备故障', wait: 5000, reset: '派单维修' },
 ];
 
 const base = await snap();
@@ -119,7 +126,7 @@ for (let round = 1; round <= rounds; round++) {
     const before = errors.length;
     let note = '';
     try {
-      await tab(s.tab);
+      await tab(s.tab, s.subtab);
       await click(s.trigger);
       await page.waitForTimeout(s.wait);
       await click(s.reset);

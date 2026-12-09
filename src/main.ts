@@ -24,7 +24,7 @@ import { FrameScheduler } from './systems/scheduler.js';
 import { FootprintService } from './systems/nav.js';
 import { SceneModuleHost } from './modules/host.js';
 import { mergeStatic } from './systems/optimize.js';
-import { el, toast, disposeAllCharts } from './ui/ui.js';
+import { el, toast, disposeAllCharts, resizeAllCharts, resizeChartsIn } from './ui/ui.js';
 import { Disposer } from './systems/disposer.js';
 import { captureInitialState, restoreInitialState } from './systems/demoReset.js';
 import type { InitialState } from './systems/demoReset.js';
@@ -266,16 +266,16 @@ export async function startApp() {
   green = new GreenFeature(services);
   smart = new SmartFeature(services);
   const tabs: { id: string; name: string; color: string; feature: Feature }[] = [
-    { id: 'overview', name: '总览', color: '#1f7ae0', feature: new OverviewFeature(services) },
-    { id: 'safety', name: '安全耐久', color: '#d64541', feature: safety },
-    { id: 'comfort', name: '健康舒适', color: '#e08a1f', feature: comfort },
-    { id: 'green', name: '绿色低碳', color: '#2e9d57', feature: green },
-    { id: 'smart', name: '智慧便捷', color: '#6c5ce7', feature: smart },
-    { id: 'layers', name: '分层查看', color: '#34495e', feature: layers },
+    { id: 'overview', name: '总览', color: '#2563eb', feature: new OverviewFeature(services) },
+    { id: 'safety', name: '安全耐久', color: '#dc2626', feature: safety },
+    { id: 'comfort', name: '健康舒适', color: '#d97706', feature: comfort },
+    { id: 'green', name: '绿色低碳', color: '#16a34a', feature: green },
+    { id: 'smart', name: '智慧便捷', color: '#7c3aed', feature: smart },
+    { id: 'layers', name: '分层查看', color: '#0284c7', feature: layers },
   ];
   app.features = Object.fromEntries(tabs.map((t) => [t.id, t.feature]));
   dashboard = new Dashboard(app);
-  const ui = buildUI(app, tabs);
+  const ui = buildUI(app, tabs, lifetime);
   activateTab = ui.activate;
   clock.setTime(clock.hour);
   app.log('ok', '系统启动，全屋设备在线');
@@ -353,6 +353,7 @@ export async function startApp() {
     renderer.setSize(window.innerWidth, window.innerHeight);
     labelRenderer.setSize(window.innerWidth, window.innerHeight);
     app.dashboard.resize();
+    resizeAllCharts();
   });
 
   // ---------- 完整销毁 ----------
@@ -377,6 +378,8 @@ export async function startApp() {
     labelRenderer.domElement.remove();
     for (const id of ['tabs', 'left', 'views', 'timebar', 'info', 'toast']) byId(id).replaceChildren();
     for (const element of ui.topbarItems) element.remove();
+    ui.cleanup();
+    document.body.classList.remove('panel-collapsed', 'dash-on');
     for (const id of ['info', 'legend', 'walkHelp', 'crosshair']) byId(id).classList.remove('show');
     sectionPlane.constant = 100;
     if ((window as any).app === app) delete (window as any).app;
@@ -434,12 +437,38 @@ function stepEnvironment(app, dt) {
 }
 
 // ---------------- 界面 ----------------
-/** 生成标签页、楼层切换、视点和时间栏，返回切换标签页的函数 */
-function buildUI(app, tabs): { activate: (id: string) => void; topbarItems: HTMLElement[] } {
+/** 生成标签页、楼层切换、视点和时间栏，返回切换标签页的函数与清理钩子 */
+function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => void; topbarItems: HTMLElement[]; cleanup: () => void } {
   const { clock } = app;
   const tabBox = byId('tabs');
   const left = byId('left');
   const panels: Record<string, HTMLElement> = {};
+  const extraEls: HTMLElement[] = [];
+
+  // 左侧面板收起/展开控制（header 用语义标签而非 div，避免影响 #left > div 面板选择器）
+  const panelTitleEl = el('span', { class: 'left-title-text' }, '');
+  const setCollapsed = (collapsed: boolean) => {
+    document.body.classList.toggle('panel-collapsed', collapsed);
+    if (!collapsed && app.activeTab && panels[app.activeTab]) {
+      requestAnimationFrame(() => resizeChartsIn(panels[app.activeTab]));
+    }
+  };
+  const leftHead = el('header', { class: 'left-head' },
+    el('div', { class: 'left-title' }, el('span', { class: 'left-dot' }), panelTitleEl),
+    el('button', { type: 'button', class: 'left-collapse-btn', title: '收起控制面板以最大化 3D 视野', onclick: () => setCollapsed(true) }, '收起 ◂'),
+  );
+  left.append(leftHead);
+
+  const expandBtn = el('button', {
+    id: 'left-toggle',
+    type: 'button',
+    title: '展开控制面板',
+    onclick: () => setCollapsed(false),
+  }, el('span', { class: 'left-dot' }), el('span', { class: 'toggle-label' }, '面板'), el('span', { class: 'toggle-arrow' }, '▸'));
+  document.body.append(expandBtn);
+  extraEls.push(expandBtn);
+  document.body.classList.remove('panel-collapsed');
+
   for (const t of tabs) {
     const b = el('button', { onclick: () => activate(t.id) }, t.name);
     b.dataset.id = t.id;
@@ -451,16 +480,21 @@ function buildUI(app, tabs): { activate: (id: string) => void; topbarItems: HTML
     panels[t.id] = panel;
   }
   function activate(id) {
+    setCollapsed(false);
     const prev = app.activeTab;
     if (prev === id) return;
     if (prev) tabs.find((t) => t.id === prev).feature.leave?.();
     app.activeTab = id;
     const t = tabs.find((x) => x.id === id);
     document.documentElement.style.setProperty('--tab-color', t.color);
+    panelTitleEl.textContent = t.name;
+    const lbl = expandBtn.querySelector('.toggle-label');
+    if (lbl) lbl.textContent = t.name;
     for (const b of Array.from(tabBox.children) as HTMLElement[]) b.classList.toggle('active', b.dataset.id === id);
     for (const [k, p] of Object.entries(panels)) p.style.display = k === id ? '' : 'none';
     left.scrollTop = 0;
     t.feature.enter?.();
+    requestAnimationFrame(() => resizeChartsIn(panels[id]));
   }
 
   // 右上角：楼层切换 + 数据大屏
@@ -482,7 +516,7 @@ function buildUI(app, tabs): { activate: (id: string) => void; topbarItems: HTML
       target: '_blank',
       rel: 'opener', // 预览页通过 window.opener 读取整屋运行时的实时模块
       title: '打开家具和设备的独立模块预览页',
-    }, '🧩 原子模块预览')
+    }, '🧩 原子模块')
     : null;
   const topbarItems: HTMLElement[] = [
     floorBox,
@@ -492,11 +526,49 @@ function buildUI(app, tabs): { activate: (id: string) => void; topbarItems: HTML
   ];
   right.prepend(...topbarItems);
 
-  // 视点按钮
+  // 视点按钮：常用 4 个常驻单行，其余收纳进「更多视角」弹出菜单，旁边突出「第一人称漫游」
   const views = byId('views');
-  for (const v of VIEWPOINTS) views.append(el('button', { onclick: () => { app.rig.flyTo(v.pos, v.target); app.viewFloor(v.view); } }, v.name));
-  const walkBtn = el('button', { class: 'walk', onclick: () => app.rig.setMode(app.rig.mode === 'walk' ? 'orbit' : 'walk') }, '第一人称漫游');
+  const QUICK_VIEW_IDS = new Set(['overview', 'f1', 'f2', 'living']);
+  const quickViews = VIEWPOINTS.filter((v) => QUICK_VIEW_IDS.has(v.id));
+  const moreViews = VIEWPOINTS.filter((v) => !QUICK_VIEW_IDS.has(v.id));
+  const flyView = (v: (typeof VIEWPOINTS)[number]) => {
+    app.rig.flyTo(v.pos, v.target);
+    app.viewFloor(v.view);
+  };
+  for (const v of quickViews) {
+    views.append(el('button', { class: 'view-btn', 'data-view': v.id, onclick: () => flyView(v) }, v.name));
+  }
+  const morePopover = el('div', { id: 'views-popover', class: 'views-popover' });
+  const setMoreOpen = (open: boolean) => {
+    morePopover.classList.toggle('show', open);
+    moreBtn.classList.toggle('on', open);
+    moreBtn.setAttribute('aria-expanded', String(open));
+  };
+  for (const v of moreViews) {
+    morePopover.append(el('button', {
+      type: 'button',
+      class: 'view-btn',
+      'data-view': v.id,
+      onclick: () => { flyView(v); setMoreOpen(false); },
+    }, v.name));
+  }
+  const moreBtn = el('button', {
+    type: 'button',
+    class: 'view-more-btn',
+    'aria-expanded': 'false',
+    onclick: (e: Event) => { e.stopPropagation(); setMoreOpen(!morePopover.classList.contains('show')); },
+  }, '更多视角 ▾');
+  views.append(moreBtn);
+  const walkBtn = el('button', { class: 'walk', onclick: () => { setMoreOpen(false); app.rig.setMode(app.rig.mode === 'walk' ? 'orbit' : 'walk'); } }, '第一人称漫游');
   views.append(walkBtn);
+  byId('bottom-dock').append(morePopover);
+  extraEls.push(morePopover);
+  lifetime.listen(window, 'pointerdown', (e) => {
+    const target = e.target as Node | null;
+    if (morePopover.classList.contains('show') && target && !morePopover.contains(target) && target !== moreBtn) {
+      setMoreOpen(false);
+    }
+  });
   app.rig.onModeChange = (m) => {
     walkBtn.textContent = m === 'walk' ? '退出漫游' : '第一人称漫游';
     byId('walkHelp').classList.toggle('show', m === 'walk');
@@ -504,26 +576,27 @@ function buildUI(app, tabs): { activate: (id: string) => void; topbarItems: HTML
     if (m === 'walk') { app.viewFloor('all'); toast('漫游模式：W/A/S/D 移动，鼠标拖动转向，走到楼梯可以上下楼，Esc 退出'); }
   };
 
-  // 时间栏
+  // 时间栏：紧凑悬浮胶囊
   const tb = byId('timebar');
   const clockEl = el('span', { class: 'clock' });
   const sunEl = el('span', { class: 'sun' });
   const range = el('input', { type: 'range', min: 0, max: 23.99, step: 0.05 });
   range.addEventListener('input', () => clock.setTime(+range.value));
-  const playBtn = el('button', { class: 'btn', onclick: () => clock.setPlaying(!clock.playing) });
-  const speedSel = el('select', {}, ...[[60, '1 分钟/秒'], [300, '5 分钟/秒'], [1200, '20 分钟/秒']].map(([v, l]) => el('option', { value: v }, l)));
+  const playBtn = el('button', { class: 'btn time-play-btn', onclick: () => clock.setPlaying(!clock.playing) });
+  const speedSel = el('select', { class: 'time-speed', title: '时间推进速度' }, ...[[60, '1分/秒'], [300, '5分/秒'], [1200, '20分/秒']].map(([v, l]) => el('option', { value: v }, l)));
   speedSel.addEventListener('change', () => clock.setPlaying(clock.playing, +speedSel.value));
-  const daySel = el('select', {}, ...[[172, '夏至（6月21日）'], [80, '春分（3月21日）'], [266, '秋分（9月23日）'], [355, '冬至（12月21日）']].map(([v, l]) => el('option', { value: v }, l)));
+  const daySel = el('select', { class: 'time-day', title: '节气与太阳赤纬' }, ...[[172, '夏至'], [80, '春分'], [266, '秋分'], [355, '冬至']].map(([v, l]) => el('option', { value: v }, l)));
   daySel.addEventListener('change', () => clock.setDay(+daySel.value));
-  const weatherSel = el('select', {}, ...Object.entries(WEATHER).map(([k, w]) => el('option', { value: k }, w.name)));
+  const weatherSel = el('select', { class: 'time-weather', title: '当前天气' }, ...Object.entries(WEATHER).map(([k, w]) => el('option', { value: k }, w.name)));
   weatherSel.addEventListener('change', () => clock.setWeather(weatherSel.value as Weather));
   tb.append(clockEl, range, playBtn, speedSel, daySel, weatherSel, sunEl);
   function syncTime() {
     clockEl.textContent = clock.format();
     if (document.activeElement !== range) range.value = clock.hour;
-    playBtn.textContent = clock.playing ? '⏸ 暂停' : '▶ 播放';
+    playBtn.textContent = clock.playing ? '⏸' : '▶';
+    playBtn.title = clock.playing ? '暂停时间' : '播放时间';
     const s = clock.sun;
-    sunEl.textContent = s.elevation > 0 ? `太阳高度角 ${s.elevation.toFixed(1)}°  方位 ${s.azimuth >= 0 ? '偏西' : '偏东'}${Math.abs(s.azimuth).toFixed(0)}°` : '夜间（太阳在地平线以下）';
+    sunEl.textContent = s.elevation > 0 ? `☀ ${s.elevation.toFixed(0)}° ${s.azimuth >= 0 ? '西' : '东'}${Math.abs(s.azimuth).toFixed(0)}°` : '🌙 夜间';
     weatherSel.value = clock.weather;
     daySel.value = clock.day;
     speedSel.value = String(clock.speed);
@@ -532,7 +605,13 @@ function buildUI(app, tabs): { activate: (id: string) => void; topbarItems: HTML
 
   app.selection.onSelect = (obj) => { for (const t of tabs) t.feature.onSelect?.(obj); };
   activate('overview');
-  return { activate, topbarItems };
+  return {
+    activate,
+    topbarItems,
+    cleanup: () => {
+      for (const node of extraEls) node.remove();
+    },
+  };
 }
 
 (window as any).startApp = startApp;
