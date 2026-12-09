@@ -10,6 +10,7 @@ export class OverviewFeature {
   declare roomLabels: any;
   declare showLabels: any;
   declare stats: any;
+  declare walkToggle: any;
 
   constructor(app: OverviewServices) {
     this.app = app;
@@ -74,7 +75,8 @@ export class OverviewFeature {
     ));
     this.labelToggle = toggle('显示房间名称', () => this.showLabels, (v) => this.setLabels(v));
     s3.append(this.labelToggle);
-    s3.append(toggle('人物走动', () => !app.people.paused, (v) => { app.people.paused = !v; }));
+    this.walkToggle = toggle('人物走动', () => !app.people.paused, (v) => { app.people.paused = !v; });
+    s3.append(this.walkToggle);
     s3.append(toggle('高画质（软阴影、高分辨率）', () => app.highQuality, (v) => app.setQuality(v)));
 
     // 3. 操作指南与素材致谢子页签
@@ -102,6 +104,18 @@ export class OverviewFeature {
     ], 'summary'));
   }
 
-  enter() {}
+  enter() {
+    this.labelToggle?.refresh();
+    this.walkToggle?.refresh();
+  }
+
+  /** 一键复位：关闭房间名称标注、恢复人物走动并同步开关显示 */
+  reset() {
+    if (this.showLabels) this.setLabels(false);
+    this.app.people.paused = false;
+    this.labelToggle?.refresh();
+    this.walkToggle?.refresh();
+  }
+
   slowUpdate(dt, active) { if (active) this.stats.refresh(); }
 }

@@ -138,7 +138,9 @@ export class ComfortFeature {
   declare airKey: any;
   declare airStats: any;
   declare airSummary: any;
+  declare airVisToggle: any;
   declare app: ComfortServices;
+  declare curtainToggle: any;
   declare curveChart: any;
   declare freshToggle: any;
   declare history: any;
@@ -147,6 +149,7 @@ export class ComfortFeature {
   declare metricBtns: any;
   declare shading: any;
   declare shadingOn: any;
+  declare shadingToggle: any;
   declare showAir: any;
   declare sunChart: any;
   declare sunBusy: boolean;
@@ -336,6 +339,7 @@ export class ComfortFeature {
   dayName() { return { 172: '夏至', 80: '春分', 266: '秋分', 355: '冬至' }[this.app.clock.day] ?? ''; }
 
   drawSunCurve() {
+    if (!this.curveChart || this.curveChart.offsetWidth === 0) return;
     const day = this.app.clock.day;
     const hours: number[] = [], elev: number[] = [];
     for (let h = 4; h <= 20; h += 0.25) { hours.push(h); elev.push(+Math.max(0, sunDirection(h, day).elevation).toFixed(1)); }
@@ -439,8 +443,9 @@ export class ComfortFeature {
       button('上午 9 点', () => this.setHour(9)), button('正午', () => this.setHour(12)), button('下午 4 点', () => this.setHour(16)), button('傍晚 6 点', () => this.setHour(18)),
       button('播放一天', () => { app.setPlaying(true); this.setHour(6); }, 'primary'),
     ));
-    s1.append(toggle('南向外遮阳（遮阳板格栅）', () => this.shadingOn, (v) => this.setShading(v)));
-    s1.append(toggle('窗帘全部打开', () => (app.devices.registry.getCurtain('curtain-living')?.getOpenRatio() ?? 0) > 0.5, (v) => app.devices.registry.byType('curtain').forEach((d) => app.devices.registry.setCurtain(d.id, v ? 1 : 0))));
+    this.shadingToggle = toggle('南向外遮阳（遮阳板格栅）', () => this.shadingOn, (v) => this.setShading(v));
+    this.curtainToggle = toggle('窗帘全部打开', () => (app.devices.registry.getCurtain('curtain-living')?.getOpenRatio() ?? 0) > 0.5, (v) => app.devices.registry.byType('curtain').forEach((d) => app.devices.registry.setCurtain(d.id, v ? 1 : 0)));
+    s1.append(this.shadingToggle, this.curtainToggle);
     this.curveChart = chart(160);
     s1.append(this.curveChart);
     this.sunChart = chart(200);
@@ -454,7 +459,8 @@ export class ComfortFeature {
     s2.append(this.winToggle);
     this.freshToggle = toggle('新风系统', () => app.devices.registry.getVentilation('fresh-air')?.isOn() ?? false, (v) => { app.devices.registry.getVentilation('fresh-air')?.setOn(v); this.rebuildAirflow(); });
     s2.append(this.freshToggle);
-    s2.append(toggle('显示气流粒子', () => this.showAir, (v) => { this.showAir = v; this.rebuildAirflow(); }));
+    this.airVisToggle = toggle('显示气流粒子', () => this.showAir, (v) => { this.showAir = v; this.rebuildAirflow(); });
+    s2.append(this.airVisToggle);
     s2.append(el('div', { class: 'btns' },
       button('方案A：关窗、无新风', () => this.scheme('A')), button('方案B：开窗通风', () => this.scheme('B')), button('方案C：关窗 + 新风', () => this.scheme('C')),
     ));
@@ -522,6 +528,11 @@ export class ComfortFeature {
   }
 
   enter() {
+    this.shadingToggle?.refresh();
+    this.curtainToggle?.refresh();
+    this.winToggle?.refresh();
+    this.freshToggle?.refresh();
+    this.airVisToggle?.refresh();
     if (this.curveChart.offsetWidth > 0) this.drawSunCurve();
     this.rebuildAirflow();
     if (this.airChart.offsetWidth > 0) this.drawAirChart();
@@ -555,6 +566,11 @@ export class ComfortFeature {
     if (this.shadingOn) this.setShading(false);
     this.showAir = true;
     this.rebuildAirflow();
+    this.shadingToggle?.refresh();
+    this.curtainToggle?.refresh();
+    this.winToggle?.refresh();
+    this.freshToggle?.refresh();
+    this.airVisToggle?.refresh();
   }
 
   update(dt, active) {

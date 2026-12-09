@@ -69,7 +69,7 @@ const HOUSE_AIR_CONDITIONERS: readonly HouseAirConditionerConfig[] = [
 ];
 
 const HOUSE_FLOOR_LAMP: HouseFloorLampConfig = {
-  kind: 'light', id: 'lamp-floor', room: 'living', floor: 0, name: '落地灯', position: [-7.0, 0, 1.55],
+  kind: 'light', id: 'lamp-floor', room: 'living', floor: 0, name: '落地灯', position: [-7.16, 0, 1.62],
 };
 
 const HOUSE_NIGHT_LIGHT: HouseNightLightConfig = {

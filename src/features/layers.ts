@@ -24,6 +24,7 @@ export class LayersFeature implements HeatmapControl {
   declare app: LayersServices;
   declare cutSlider: any;
   declare groupBtns: any;
+  declare layerToggles: (HTMLDivElement & { refresh(): void })[];
   declare legend: any;
   declare metric: HeatmapMetric;
   private readonly metricListeners: (() => void)[] = [];
@@ -122,13 +123,13 @@ export class LayersFeature implements HeatmapControl {
     const fire = app.home.fireActive;
     if (fire || app.people.list.some((p) => p.activity.includes('做饭'))) {
       const v = { temp: fire ? 60 : env.rooms.kitchen.temp + 4, rh: env.rooms.kitchen.rh + 10, pm: fire ? 500 : env.rooms.kitchen.pm + 60, co2: 1400, noise: 55 }[metric];
-      add(7.3, 1.6, 0, fire ? 3.5 : 1.6, v);
+      add(7.08, -4.15, 0, fire ? 3.5 : 1.6, v);
     }
     if (metric === 'co2' || metric === 'noise') for (const p of app.people.list) if (p.room && p.object.visible && env.rooms[p.room]) add(p.x, p.z, p.floor, 1.4, metric === 'co2' ? env.rooms[p.room].co2 + 350 : env.rooms[p.room].noise + 8);
     const ventilation = registry.getVentilation('fresh-air');
     if (metric === 'pm' && ventilation?.isOn()) for (const v of ventilation.getOutlets?.() ?? []) add(v.x, v.z, v.floor, 1.3, 3);
     if (metric === 'temp' && app.sun.elevation > 5 && app.clock.weather !== 'rainy' && !app.home.shadingOn) {
-      for (const [x, room, f] of [[-4.6, 'living', 0], [1.3, 'dining', 0], [5.6, 'kitchen', 0], [-6.0, 'study', 1], [-0.6, 'family', 1], [5.6, 'guest', 1]]) add(x, 4.2, f, 1.6, env.rooms[room].temp + 2.5 * app.sunFactor);
+      for (const [x, room, f] of [[-4.6, 'living', 0], [1.4, 'hall1', 0], [5.25, 'elder', 0], [-5.3, 'study', 1], [-0.2, 'family', 1], [5.3, 'guest', 1]]) add(x, 4.3, f, 1.6, env.rooms[room].temp + 2.5 * app.sunFactor);
     }
     return out;
   }
@@ -162,12 +163,15 @@ export class LayersFeature implements HeatmapControl {
     s1.append(this.cutSlider);
     const layer = (label, obj) => toggle(label, () => obj.visible, (v) => { obj.visible = v; });
     const layers = app.sceneLayers;
-    s1.append(layer('墙体', layers.walls));
-    s1.append(layer('门窗', layers.openings));
-    s1.append(layer('家具', layers.furniture));
-    s1.append(layer('智能设备与设施', layers.devices));
-    s1.append(layer('室外环境', layers.outdoor));
-    s1.append(toggle('地下雨水蓄水池剖切', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([16, 4, 15], [11, -1, 7]); }));
+    this.layerToggles = [
+      layer('墙体', layers.walls),
+      layer('门窗', layers.openings),
+      layer('家具', layers.furniture),
+      layer('智能设备与设施', layers.devices),
+      layer('室外环境', layers.outdoor),
+      toggle('地下雨水蓄水池剖切', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([16, 4, 15], [11, -1, 7]); }),
+    ];
+    s1.append(...this.layerToggles);
 
     const s2 = section('环境参数分布', '各房间温度、湿度、PM2.5 等来自室内环境模拟（与门窗、空调、新风、日照、人员联动），按“红→黄→蓝”由高到低着色。先选参数，再选择查看一层 / 二层。');
     this.groupBtns = buttonGroup([
@@ -212,7 +216,21 @@ export class LayersFeature implements HeatmapControl {
       `建议：低频空间可兼作储藏、健身或多功能房。`;
   }
 
-  enter() {}
+  enter() {
+    this.cutSlider?.refresh();
+    this.layerToggles?.forEach((t) => t.refresh());
+  }
+
+  /** 一键复位：恢复全部建筑与场景图层可见性、关闭地下蓄水池剖切并同步面板开关 */
+  reset() {
+    const layers = this.app.sceneLayers;
+    for (const obj of [layers.house, layers.walls, layers.openings, layers.furniture, layers.devices, layers.outdoor]) {
+      obj.visible = true;
+    }
+    this.app.outdoor.showTankSection(false);
+    this.cutSlider?.refresh();
+    this.layerToggles?.forEach((t) => t.refresh());
+  }
 
   slowUpdate() {
     for (const p of this.app.people.list) if (p.room && p.object.visible) this.heatmaps[p.floor].addActivity(p.x, p.z, 0.02, 0.4);

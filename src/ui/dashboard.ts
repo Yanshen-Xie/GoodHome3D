@@ -122,7 +122,7 @@ export class Dashboard {
       radar: {
         indicator: Object.keys(sc).map((k) => ({ name: k, max: 100 })),
         radius: '64%',
-        splitNumber: 4,
+        splitNumber: 5,
         axisName: { color: '#cbd5e1', fontSize: 11 },
         splitLine: { lineStyle: { color: 'rgba(148, 163, 184, 0.18)' } },
         splitArea: { areaStyle: { color: ['rgba(56, 189, 248, 0.06)', 'rgba(15, 23, 42, 0.02)'] } },

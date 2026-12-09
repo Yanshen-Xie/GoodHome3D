@@ -47,6 +47,7 @@ export class SmartFeature {
   declare pins: any;
   declare presence: any;
   declare puddle: any;
+  declare rainCloseToggle: any;
   declare time: any;
   declare tvCanvas: any;
   declare tvFamilyCanvas: any;
@@ -166,7 +167,6 @@ export class SmartFeature {
       livingLight?.setBrightness(0.18); livingLight?.setColorTemperature(2700); livingLight?.setOn(true);
       registry.setPower('lamp-floor', true);
       registry.setCurtain('curtain-living', 0);
-      registry.setCurtain('curtain-dining', 0);
       const movieClimate = registry.getClimate('ac-living');
       movieClimate?.setSetpoint(25); movieClimate?.setOn(true);
       this.setTV(true);
@@ -481,7 +481,7 @@ export class SmartFeature {
   }
 
   // ================= 数字孪生运维 =================
-  setTwin(on) {
+  setTwin(on: boolean, silent = false) {
     const app = this.app;
     this.twin = on;
     this.pins.visible = on;
@@ -491,15 +491,23 @@ export class SmartFeature {
       // 室外环境（树、草地）也用到了一些相同的材质，这些材质不做透明化，否则树冠会一起"消失"
       app.sceneLayers.outdoor.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => outdoor.add(m)); });
       for (const root of [app.sceneLayers.house, app.sceneLayers.furniture]) root.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => { if (!outdoor.has(m)) set.add(m); }); });
-      this.fadeMats = [...set].map((m) => ({ m, transparent: m.transparent, opacity: m.opacity, depthWrite: m.depthWrite }));
+      this.fadeMats = [...set].map((m) => ({
+        m,
+        transparent: m.transparent,
+        opacity: m.opacity,
+        depthWrite: m.depthWrite,
+        forceSinglePass: m.forceSinglePass,
+      }));
     }
     for (const f of this.fadeMats) {
       f.m.transparent = on ? true : f.transparent;
       f.m.opacity = on ? Math.min(f.opacity, 0.12) : f.opacity;
       f.m.depthWrite = on ? false : f.depthWrite;
+      // DoubleSide 建筑材质切半透明时开启单遍渲染，避免 Three.js 每帧拆成 BackSide/FrontSide 双遍重编译导致 ~800ms 卡顿与帧率腰斩
+      f.m.forceSinglePass = on ? true : f.forceSinglePass;
       f.m.needsUpdate = true;
     }
-    if (on) { app.viewFloor(1); app.flyTo([11.5, 10.5, 13.5], [1.0, 1.8, -0.5], 0.8); }
+    if (on && !silent) { app.viewFloor(1); app.flyTo([11.5, 10.5, 13.5], [1.0, 1.8, -0.5], 0.8); }
     this.twinToggle?.refresh();
   }
 
@@ -585,7 +593,8 @@ export class SmartFeature {
       button('🌧 开窗后下雨', () => { for (const w of app.openings.list('window')) w.setOpen(true); this.app.later(() => app.setWeather('rainy'), 2500); app.viewFloor('all'); app.flyTo([20, 9, 22], [0, 3, 0]); }),
     ));
     this.autoRainClose = true;
-    s3.append(toggle('下雨自动关窗（雨量传感器 + 窗磁）', () => this.autoRainClose, (v) => { this.autoRainClose = v; }));
+    this.rainCloseToggle = toggle('下雨自动关窗（雨量传感器 + 窗磁）', () => this.autoRainClose, (v) => { this.autoRainClose = v; });
+    s3.append(this.rainCloseToggle);
     this.gasChart = chart(150);
     s3.append(this.gasChart);
 
@@ -615,7 +624,7 @@ export class SmartFeature {
       xAxis: { type: 'value', name: '秒', nameTextStyle: { fontSize: 10 } },
       yAxis: { type: 'value', max: 40 },
       series: [{ type: 'line', data: this.gasHistory.filter((_, i) => i % 3 === 0), showSymbol: false, smooth: true, lineStyle: { color: '#d4a000' }, areaStyle: { color: 'rgba(212,160,0,0.2)' },
-        markLine: { symbol: 'none', data: [{ yAxis: 10, label: { formatter: '预警 10' } }, { yAxis: 20, label: { formatter: '报警 20' } }], lineStyle: { color: '#d64541', type: 'dashed' } } }],
+        markLine: { symbol: 'none', data: [{ yAxis: 10, label: { formatter: '预警 10', position: 'insideEndTop' } }, { yAxis: 20, label: { formatter: '报警 20', position: 'insideEndTop' } }], lineStyle: { color: '#d64541', type: 'dashed' } } }],
       animation: false,
     });
     this.gasChart.getChart().resize();
@@ -654,6 +663,8 @@ export class SmartFeature {
     if (this.faultId) this.repair();
     if (this.twin) this.setTwin(false);
     this.setTV(false);
+    this.autoRainClose = true;
+    this.rainCloseToggle?.refresh();
     this.mode = 'auto';
     this.modeBtns?.refresh();
     this.logBox.clear();

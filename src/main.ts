@@ -68,6 +68,7 @@ interface Feature {
 export async function startApp() {
   const container = byId('app');
   const lifetime = new Disposer(); // 本次运行的定时器和窗口监听
+  let demoTimers = new Disposer(); // 演示级延时回调：恢复初始状态或销毁应用时统一取消
   // ---------- 渲染器 ----------
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
@@ -217,8 +218,8 @@ export async function startApp() {
     setWeather: (weather: Weather) => clock.setWeather(weather),
     setPlaying: (playing: boolean, speed?: number) => clock.setPlaying(playing, speed),
     onTimeChanged: (listener: (hour: number) => void) => clock.onTimeChanged(listener),
-    /** 统一的事件记录（数据大屏的告警列表显示） */
-    later: (fn: () => void, ms: number) => lifetime.later(fn, ms),
+    /** 演示级延时操作（恢复初始状态或销毁应用时自动取消，防止旧回调篡改复位后状态） */
+    later: (fn: () => void, ms: number) => { if (!lifetime.isDisposed) demoTimers.later(fn, ms); },
     dispose: () => {},
     log(level: LogLevel, text: string) {
       app.events.unshift({ time: clock.format(), level, text });
@@ -231,6 +232,8 @@ export async function startApp() {
     toggleDashboard: () => app.dashboard.toggle(),
     /** 恢复初始状态：结束所有演示，设备、门窗、时间天气、人物和视角回到启动时的样子 */
     resetDemo() {
+      demoTimers.dispose();
+      demoTimers = new Disposer();
       for (const t of tabs) t.feature.reset?.();
       restoreInitialState(app, initialState);
       layers.setHeatmap('none');
@@ -283,7 +286,7 @@ export async function startApp() {
   for (const f of imported.failed) app.log('err', `导入模型 ${f.id} 加载失败：${f.error}`);
 
   progress(90, '编译着色器…'); await nextFrame();
-  // 同时预热夜景（sun.castShadow=false）与白天两套着色器变体，避免首次入侵切夜卡顿 ~0.5s
+  // 同时预热夜景（sun.castShadow=false）、数字孪生半透明与白天着色器变体，消除运行期首次切夜与首次开数字孪生卡顿
   const initHour = clock.hour;
   clock.setTime(22);
   smart.windowGlow();
@@ -291,6 +294,10 @@ export async function startApp() {
   renderer.render(scene, camera);
   clock.setTime(initHour);
   smart.windowGlow();
+  smart.setTwin(true, true);
+  renderer.compile(scene, camera);
+  renderer.render(scene, camera);
+  smart.setTwin(false, true);
   renderer.compile(scene, camera);
   renderer.render(scene, camera);
   document.getElementById('loading')?.remove();
@@ -371,6 +378,7 @@ export async function startApp() {
   app.dispose = () => {
     if (lifetime.isDisposed) return;
     cancelAnimationFrame(rafId);
+    demoTimers.dispose();
     lifetime.dispose();
     scheduler.clear();
     selection.dispose();

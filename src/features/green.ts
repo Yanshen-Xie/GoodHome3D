@@ -94,9 +94,12 @@ export class GreenFeature implements EnergyReadout {
   declare dayChart: any;
   declare daySum: any;
   declare ecoMode: any;
+  declare ecoToggle: any;
+  declare flowToggle: any;
   declare flows: any;
   declare flowsOn: any;
   declare gridInfo: any;
+  declare irrigateToggle: any;
   declare lastDraw: any;
   declare lastHour: any;
   declare lbl: any;
@@ -107,6 +110,7 @@ export class GreenFeature implements EnergyReadout {
   declare spray: any;
   declare state: any;
   declare stats: any;
+  declare tankToggle: any;
 
   constructor(app: GreenServices) {
     this.app = app;
@@ -200,7 +204,7 @@ export class GreenFeature implements EnergyReadout {
     let vol = Math.min(TANK_M3, Math.max(0, before + (inflow - outflow) * dtHours));
     r.collected += Math.max(0, inflow * dtHours);
     r.reused += Math.min(before, outflow * dtHours);
-    if (vol <= 0.05 && r.irrigating) { r.irrigating = false; toast('蓄水池水量不足，喷灌已自动停止'); }
+    if (vol <= 0.05 && r.irrigating) { this.setIrrigation(false); this.irrigateToggle?.refresh(); toast('蓄水池水量不足，喷灌已自动停止'); }
     r.level = vol / TANK_M3;
     r.inflow = inflow; r.outflow = outflow;
     app.outdoor.setTankLevel(r.level);
@@ -264,6 +268,7 @@ export class GreenFeature implements EnergyReadout {
 
   // 24 小时曲线：光伏发电与家庭用电（绿色方案 / 普通方案）
   drawDayChart() {
+    if (!this.dayChart || this.dayChart.offsetWidth === 0) return;
     const { day, weather, hour } = this.app.clock;
     const hs: number[] = [], pv: number[] = [], lg: number[] = [], ln: number[] = [];
     for (let h = 0; h <= 24; h += 0.5) { hs.push(h); pv.push(+pvPower(h, day, weather).toFixed(2)); lg.push(+typicalLoad(h, true).toFixed(2)); ln.push(+typicalLoad(h, false).toFixed(2)); }
@@ -287,6 +292,7 @@ export class GreenFeature implements EnergyReadout {
 
   // 全年对比（估算）：普通方案无光伏、普通电器；绿色方案有保温、热泵、LED、光伏 + 储能
   drawCompare() {
+    if (!this.cmpChart || this.cmpChart.offsetWidth === 0) return;
     // 全年光伏发电量：用春分、夏至、秋分、冬至四天的晴天发电量近似，再乘阴雨天气折减系数 0.45（广州年日照约 1600 小时）
     let yearPV = 0;
     for (const d of [80, 172, 266, 355]) for (let h = 0; h < 24; h += 0.25) yearPV += pvPower(h, d, 'sunny') * 0.25 * 91.25 * 0.45;
@@ -319,7 +325,8 @@ export class GreenFeature implements EnergyReadout {
   buildPanel(root) {
     const app = this.app;
     const s1 = section('屋顶光伏与能量流动', '光伏板顺南坡屋面朝南倾斜 25°，发电功率由太阳高度角、入射角和天气实时计算。发光管线表示能量流向：黄色 = 光伏发电，绿色 = 储能充放电，橙色 = 家庭用电，蓝色 = 与电网交换；流动越快表示功率越大。');
-    s1.append(toggle('显示能量流动', () => this.flowsOn, (v) => this.setFlowsVisible(v)));
+    this.flowToggle = toggle('显示能量流动', () => this.flowsOn, (v) => this.setFlowsVisible(v));
+    s1.append(this.flowToggle);
     this.stats = stats([
       { k: '光伏发电', v: () => this.state.pv.toFixed(2), unit: 'kW' },
       { k: '家庭用电', v: () => this.state.load.toFixed(2), unit: 'kW' },
@@ -346,14 +353,15 @@ export class GreenFeature implements EnergyReadout {
     s1.append(this.dayChart);
 
     const s2 = section('节能控制', '开启节能模式后：空调设定温度自动提高 1℃并以节能档运行，无人房间自动关灯。');
-    s2.append(toggle('节能模式', () => this.ecoMode, (v) => {
+    this.ecoToggle = toggle('节能模式', () => this.ecoMode, (v) => {
       this.ecoMode = v;
       for (const d of app.devices.registry.byType('ac')) {
         const climate = app.devices.registry.getClimate(d.id);
         if (climate?.isOn()) climate.setSetpoint(climate.getSetpoint() + (v ? 1 : -1));
       }
       toast(v ? '节能模式已开启' : '节能模式已关闭');
-    }));
+    });
+    s2.append(this.ecoToggle);
     s2.append(hint('空气源热泵热水机（COP≈4）比电热水器节电约 75%；外墙保温、Low-E 玻璃减少空调负荷；全屋 LED 照明与人体感应控制。点击场景中的设备可查看工作原理。'));
     s2.append(el('div', { class: 'btns', style: 'margin-top:6px' }, button('空气源热泵', () => app.selection.selectDevice('heatpump')), button('储能电池', () => app.selection.selectDevice('battery')), button('智能配电箱', () => app.selection.selectDevice('distribution'))));
 
@@ -374,8 +382,9 @@ export class GreenFeature implements EnergyReadout {
       }, 'primary'),
       button('雨停', () => { app.setPlaying(false); app.setWeather('sunny'); }),
     ));
-    sr.append(toggle('地下蓄水池剖切显示', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([15.0, 3.6, 12.2], [10.8, -0.8, 6.8], 0.8); }));
-    sr.append(toggle('庭院喷灌（使用雨水）', () => this.rain.irrigating, (v) => { this.setIrrigation(v); if (v) app.flyTo([12.5, 4.8, 13.8], [6.5, 0.4, 6.5], 0.8); }));
+    this.tankToggle = toggle('地下蓄水池剖切显示', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([15.0, 3.6, 12.2], [10.8, -0.8, 6.8], 0.8); });
+    this.irrigateToggle = toggle('庭院喷灌（使用雨水）', () => this.rain.irrigating, (v) => { this.setIrrigation(v); if (v) app.flyTo([12.5, 4.8, 13.8], [6.5, 0.4, 6.5], 0.8); });
+    sr.append(this.tankToggle, this.irrigateToggle);
 
     const s3 = section('普通方案 vs 绿色方案');
     this.cmpChart = chart(200);
@@ -395,6 +404,10 @@ export class GreenFeature implements EnergyReadout {
 
   enter() {
     this.setFlowsVisible(true);
+    this.flowToggle?.refresh();
+    this.ecoToggle?.refresh();
+    this.tankToggle?.refresh();
+    this.irrigateToggle?.refresh();
     this.app.viewFloor('all');
     this.app.flyTo([14.5, 9.5, 13.5], [2.5, 2.4, 0.5], 0.9);
     if (this.dayChart.offsetWidth > 0) this.drawDayChart();
@@ -403,9 +416,21 @@ export class GreenFeature implements EnergyReadout {
 
   leave() { this.setFlowsVisible(false); }
 
-  /** 一键复位：停止喷灌（天气、时间、蓄水池水位由主程序统一恢复） */
+  /** 一键复位：停止喷灌，还原节能模式、储能电量与雨水回用累计统计 */
   reset() {
     if (this.rain.irrigating) this.setIrrigation(false);
+    this.ecoMode = false;
+    this.state.soc = 55;
+    this.state.battery = 0;
+    this.rain.level = 0.35;
+    this.rain.collected = 0;
+    this.rain.reused = 0;
+    this.rain.inflow = 0;
+    this.rain.outflow = 0;
+    this.lastHour = this.app.clock.hour;
+    this.ecoToggle?.refresh();
+    this.tankToggle?.refresh();
+    this.irrigateToggle?.refresh();
   }
 
   update(dt) {
