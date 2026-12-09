@@ -136,7 +136,7 @@ export function buildFurniture() {
 
   // ----- 无障碍卫生间（x∈[3.0,7.5], z∈[-1.0,1.4]） -----
   const toilet = models().toilet;
-  putKind('toilet', [], 7.0, 0.9, 270, { info: { name: '坐便器（OBJ 模型）', category: '卫浴', func: '由自写 OBJ/MTL 解析器加载：toilet.obj', room: 'bath1', data: { 顶点数: toilet.userData.stats.vertices, 三角形数: toilet.userData.stats.triangles } } });
+  putKind('toilet', [], 7.0, 0.9, 270, { info: { name: '坐便器（OBJ 模型）', category: '卫浴', func: '由自写 OBJ/MTL 解析器加载：toilet.obj，含顶点、纹理坐标、法线和材质', room: 'bath1', data: { 顶点数: toilet.userData.stats.vertices, 三角形数: toilet.userData.stats.triangles, 材质数: toilet.userData.stats.materials } } });
   putKind('grabBar', [0.7], 6.9, 1.24, 0, { y: 0.75, info: { name: '马桶安全抓杆', category: '适老无障碍', func: '承重 ≥ 100kg，辅助如厕起身', room: 'bath1' } });
   putKind('showerZone', [], 6.65, -0.25, 180, { solid: false, info: { name: '无障碍淋浴区', category: '适老无障碍', func: '无挡水条、折叠淋浴座椅、L 形安全抓杆、防滑地砖', room: 'bath1' } });
   navFootprints.push({ moduleId: 'shower-clearance', floor: 0, bounds: { x0: 6.0, x1: 7.35, z0: -0.9, z1: 0.38 } });
@@ -171,7 +171,7 @@ export function buildFurniture() {
 
   // ----- 二层卫生间（x∈[1.0,3.3], z∈[-5.5,-1.0]） -----
   putKind('bathtub', [], 2.15, -4.95, 0, { floor: 1, info: { name: '浴缸', category: '卫浴', func: '防滑底面，侧边设扶手', room: 'bath2' } });
-  putKind('toilet', [], 1.55, -3.7, 90, { floor: 1, info: { name: '坐便器（OBJ 模型）', category: '卫浴', room: 'bath2' } });
+  putKind('toilet', [], 1.55, -3.7, 90, { floor: 1, info: { name: '坐便器（OBJ 模型）', category: '卫浴', func: '由自写 OBJ/MTL 解析器加载：toilet.obj，含顶点、纹理坐标、法线和材质', room: 'bath2', data: { 顶点数: toilet.userData.stats.vertices, 三角形数: toilet.userData.stats.triangles, 材质数: toilet.userData.stats.materials } } });
   putKind('bathroomVanity', [], 1.45, -2.5, 90, { floor: 1, info: { name: '洗手台', category: '卫浴', room: 'bath2' } });
   putKind('wallMirror', [], 1.12, -2.5, 0, { floor: 1, y: 1.2, solid: false, info: { name: '二层卫生间镜子', category: '家具 / 卫浴', room: 'bath2' } });
 

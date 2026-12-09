@@ -18,6 +18,8 @@ interface DeviceSnapshot {
   status?: DeviceStatus;
   indicator?: number;
   irrigating?: boolean;
+  infoData?: Record<string, unknown>;
+  maintain?: string;
 }
 
 interface PersonSnapshot { x: number; z: number; floor: number; visible: boolean; mode: string }
@@ -57,6 +59,10 @@ export function captureInitialState(app: ResettableApp): InitialState {
     const indicator = r.getIndicator(d.id); if (indicator) s.indicator = indicator.getIntensity();
     const irrigation = r.getIrrigation(d.id); if (irrigation?.isRunning) s.irrigating = irrigation.isRunning();
     s.status = r.getStatus(d.id);
+    if (d.module) {
+      s.infoData = d.module.info.data ? { ...d.module.info.data } : undefined;
+      s.maintain = d.module.info.maintain;
+    }
     devices.set(d.id, s);
   }
   const openings = new Map<string, boolean>();
@@ -75,6 +81,12 @@ export function captureInitialState(app: ResettableApp): InitialState {
 export function restoreInitialState(app: ResettableApp, state: InitialState): void {
   const r = app.devices.registry;
   for (const [id, s] of state.devices) {
+    const mod = r.getModule(id);
+    if (mod) {
+      mod.info.data = s.infoData ? { ...s.infoData } : undefined;
+      mod.info.maintain = s.maintain;
+      mod.root.userData.info = mod.info;
+    }
     // 报警类设备先关掉
     r.getSos(id)?.deactivate();
     r.getFireAlarm(id)?.deactivate();

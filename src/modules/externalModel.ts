@@ -68,8 +68,59 @@ async function loadGltf(asset: string, signal?: AbortSignal): Promise<GLTF> {
   return parseGltf(data, url.slice(0, url.lastIndexOf('/') + 1), signal);
 }
 
+/** 缓存模板共享几何体与贴图的活跃引用计数：单个克隆模块卸载时不误删兄弟实例仍在使用的底层资源，全部实例销毁后完整释放 */
+const sharedTemplateRefs = new WeakMap<THREE.BufferGeometry | THREE.Texture, number>();
+
+function collectTemplateResources(root: THREE.Object3D): Set<THREE.BufferGeometry | THREE.Texture> {
+  const resources = new Set<THREE.BufferGeometry | THREE.Texture>();
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry) resources.add(mesh.geometry);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (!m) continue;
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) resources.add(v);
+    }
+  });
+  return resources;
+}
+
+function retainTemplateResources(resources: ReadonlySet<THREE.BufferGeometry | THREE.Texture>): void {
+  for (const res of resources) sharedTemplateRefs.set(res, (sharedTemplateRefs.get(res) ?? 0) + 1);
+}
+
+function releaseClonedSceneResources(root: THREE.Object3D, shared: ReadonlySet<THREE.BufferGeometry | THREE.Texture>): void {
+  const localGeos = new Set<THREE.BufferGeometry>();
+  const localMats = new Set<THREE.Material>();
+  const localTexs = new Set<THREE.Texture>();
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.geometry && !shared.has(mesh.geometry)) localGeos.add(mesh.geometry);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      if (!m) continue;
+      localMats.add(m);
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture && !shared.has(v)) localTexs.add(v);
+    }
+  });
+  localGeos.forEach((g) => g.dispose());
+  localMats.forEach((m) => m.dispose());
+  localTexs.forEach((t) => t.dispose());
+  for (const res of shared) {
+    const next = (sharedTemplateRefs.get(res) ?? 1) - 1;
+    if (next <= 0) {
+      sharedTemplateRefs.delete(res);
+      res.dispose();
+    } else {
+      sharedTemplateRefs.set(res, next);
+    }
+  }
+}
+
 /** 把解析好的 glTF 包装成模块；任何一步出错都先释放已解析的资源 */
-function moduleFromGltf(gltf: GLTF, id: string, info: ModuleInfo, pose?: ModulePose): SceneModule {
+function moduleFromGltf(gltf: GLTF, id: string, info: ModuleInfo, pose?: ModulePose, customDisposeResources?: () => void): SceneModule {
   try {
     const mixer = new THREE.AnimationMixer(gltf.scene);
     const module = new SceneModule({
@@ -78,15 +129,20 @@ function moduleFromGltf(gltf: GLTF, id: string, info: ModuleInfo, pose?: ModuleP
       root: gltf.scene,
       info,
       update: (dt) => mixer.update(dt),
-      dispose: () => { mixer.stopAllAction(); mixer.uncacheRoot(gltf.scene); },
-      disposeResources: true,
+      dispose: () => {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(gltf.scene);
+        customDisposeResources?.();
+      },
+      disposeResources: !customDisposeResources,
     });
     if (pose) module.place(pose);
     module.setCapability(MODULE_CAPABILITY.animation, makeAnimationCapability(gltf.animations, mixer));
     module.setCapability('animationClips', gltf.animations);
     return module;
   } catch (error) {
-    disposeObjectResources(gltf.scene);
+    if (customDisposeResources) customDisposeResources();
+    else disposeObjectResources(gltf.scene);
     throw error;
   }
 }
@@ -118,10 +174,29 @@ export async function createExternalModelModule(
   }
   const template = await pending;
   throwIfAborted(context.signal);
-  // 克隆场景节点但共享 BufferGeometry、Material 与 Texture，显著减少显存纹理数量与解析耗时
+  // 克隆场景节点与材质外壳，但共享底层 BufferGeometry 与 Texture（按引用计数保护释放），兼顾单实例独立改色/卸载与显存去重
+  const sharedResources = collectTemplateResources(template.scene);
   const clonedScene = (hasSkinnedMesh(template.scene) ? SkeletonUtils.clone(template.scene) : template.scene.clone(true)) as THREE.Group;
+  const matClones = new Map<THREE.Material, THREE.Material>();
+  clonedScene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const cloneMat = (m: THREE.Material) => {
+      let c = matClones.get(m);
+      if (!c) { c = m.clone(); matClones.set(m, c); }
+      return c;
+    };
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMat) : cloneMat(mesh.material);
+  });
+  retainTemplateResources(sharedResources);
   const clonedGltf: GLTF = { ...template, scene: clonedScene };
-  return moduleFromGltf(clonedGltf, config.id, config.info, { position: config.position, rotation: config.rotation, scale: config.scale });
+  return moduleFromGltf(
+    clonedGltf,
+    config.id,
+    config.info,
+    { position: config.position, rotation: config.rotation, scale: config.scale },
+    () => releaseClonedSceneResources(clonedScene, sharedResources),
+  );
 }
 
 /** Load a self-contained GLB selected by the user without copying it into the source tree. */

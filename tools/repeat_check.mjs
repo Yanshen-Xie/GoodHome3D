@@ -135,7 +135,15 @@ for (let round = 1; round <= rounds; round++) {
       note = String(e.message ?? e);
       result.failures.push(`第 ${round} 轮 ${s.name}：${note}`);
     }
-    const now = await snap();
+    let now = base;
+    try {
+      await page.waitForFunction(() => window.app?.devices?.registry && !document.getElementById('loading'), null, { timeout: 30000 });
+      now = await snap();
+    } catch (e) {
+      const snapErr = '快照读取异常：' + String(e.message ?? e);
+      note = note ? `${note}；${snapErr}` : snapErr;
+      result.failures.push(`第 ${round} 轮 ${s.name}：${snapErr}`);
+    }
     const residue = diff(base.strict, now.strict);
     demos.push({ name: s.name, note, residueAfterOwnReset: residue, newErrors: errors.slice(before) });
     console.log(`第 ${round} 轮 ${s.name}：本页复位后与初始不同 ${residue.length} 项${note ? '，' + note : ''}`);
