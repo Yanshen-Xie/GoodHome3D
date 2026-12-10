@@ -1,8 +1,10 @@
 // “好房子”三维可视化系统 操作说明（Typst 源文件）
 // 生成 PDF：/data0/xieyanshen/tools/typst/typst compile --root . --pdf-standard a-2b docs/操作说明.typ release/操作说明.pdf
 
-#let serif = ("Noto Serif CJK SC",)
-#let sans = ("Noto Sans CJK SC",)
+// 字体按平台回退：Linux/macOS 优先 Noto CJK，macOS 退到 PingFang/Songti，Windows 退到微软雅黑/宋体。
+// Typst 会使用列表里第一个存在的字体，缺失时不会报错也不会出现方块字。
+#let serif = ("Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", "Noto Serif SC")
+#let sans = ("Noto Sans CJK SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans SC")
 
 #set document(title: "“好房子”三维可视化系统 操作说明")
 #set text(font: serif, size: 10.5pt, lang: "zh", region: "cn")
@@ -143,6 +145,27 @@
 + 用各图层开关单独隐藏墙体、门窗、家具、设备或室外环境；打开 #b[地下雨水蓄水池剖切] 查看地下蓄水池。
 + 点击 #b[温度]、#b[湿度] 等按钮查看环境参数分布；点击 #b[一层活动热力]、#b[二层活动热力] 查看一家四口一天的活动热力图，左侧给出高频、低频活动区和布局建议。
 
+== 人物与居住动作
+
+系统里住着一家三口和一位演示用的“陌生人”，全部是写实真人角色模型，每人一套独立模型与配色：
+
+#table(
+  columns: (22%, 30%, 48%),
+  table.header[人物][外观][活动范围与特点],
+  [妈妈], [粉色运动外套、黑色长裤], [覆盖两层，会去厨房备餐、去餐厅坐着吃饭、去客厅看电视、去设备间洗衣服、上楼办公休息],
+  [女儿], [浅色短袖、牛仔裤，体型最小], [主要在二层儿童房、起居室和阳台活动，也会下楼去餐厅坐着吃饭],
+  [奶奶], [白色衬衫、深色长裤，行动较慢], [只在一层活动，是适老设计的主要服务对象；安全页的跌倒演示由她完成],
+  [陌生人], [深色上衣的高个男性], [只在“模拟夜间入侵”演示中出现],
+)
+
++ #b[观察作息]：不操作时，三人会按自己的作息表在房间和楼层之间走动（上下楼梯会自动放慢），到达目的地后切换为站立或坐下。把鼠标移到人身上点一下，信息卡片会显示“当前位置”和“当前活动”。
++ #b[坐下动作]：妈妈、女儿、奶奶到餐厅吃饭时会真的坐到四把餐椅的其中一把上，面朝餐桌；其余地点为站立待机。
++ #b[跌倒与扶起]：在“安全耐久”页点击 #b[模拟老人跌倒]，奶奶会播放真实的跌倒动画倒地不起；约 3 秒后毫米波雷达判定跌倒并报警，家人从所在位置赶来后播放起身动画把老人扶起。
++ #b[火灾疏散]：点 #b[模拟厨房起火] 后，三人会跑向最近的安全出口，疏散人数在左侧面板实时更新。
++ #b[夜间入侵]：点 #b[模拟夜间入侵]，陌生人从室外进入，触发入侵布防演示。
+
+> 说明：Mixamo 的角色库里没有专门的儿童与老人模型，因此女儿与奶奶是用成年角色按比例缩放（0.72 / 0.92）配合服装区分来表现；动作库也没有烹饪类动作，所以“做饭”以“在厨房备餐”的站立姿态呈现。这一点在报告与素材来源里如实记录。
+
 = 常见问题
 
 #table(
@@ -158,12 +181,12 @@
 
 = 素材来源与许可声明
 
-本系统建筑主体、分房间壁纸与艺术漆程序化纹理、OBJ 坐便器（`toilet.obj`，由自写 OBJ/MTL 解析器加载）以及厨房双开门冰箱、一二层适老悬空洗手台、防滑浴缸、滚筒洗烘机均为自建资产；人物骨骼与动作源自 Mixamo（经 Three.js 官方示例转换）。其余写实三维家具均按 CC-BY-4.0 与 CC0 许可接入，并经 Blender 规范化校准尺寸与 WebP 压缩处理：
+本系统建筑主体、分房间壁纸与艺术漆程序化纹理、OBJ 坐便器（`toilet.obj`，由自写 OBJ/MTL 解析器加载）以及厨房双开门冰箱、一二层适老悬空洗手台、防滑浴缸、滚筒洗烘机均为自建资产；四位人物的写实角色模型与站立/行走/跑步/坐下/跌倒/起身六段动作来自 Mixamo（Adobe 免费动作库），经 Blender 统一骨骼名、转 GLB 并做 `meshopt` 压缩。其余写实三维家具均按 CC-BY-4.0 与 CC0 许可接入，并经 Blender 规范化校准尺寸与 WebP 压缩处理：
 
 #table(
   columns: (28%, 46%, 26%),
   table.header[许可类型][模型名称与原作者][来源平台],
   [CC-BY-4.0（署名）], [Modern Sofa（3dimentionalben）、Ikea idanas single bed（ditovirnantio）、Modern double bed（Jack John）、Chelsea bed with storage（BertO）、Single Bed（demagdev）、TV Stand（Blaž Mraz）], [Sketchfab],
   [CC0（公共领域）], [Coffee Table Round 01（Ulan Cabanilla）、Modern Arm Chair 01（Vibrant Nordic）、Dining Table（Aron Łyczek）、Wooden Table 02（Serhii Khromov）、Wooden Display Shelves 01 / Hanging Picture Frame 02 / Dining Chair 02（James Ray Cock）、Book Encyclopedia Set 01（John Malcolm）、Potted Plant 01 & 02（Rico Cilliers）、Fancy Picture Frame 01 & 02（Rob Tuytel & Rico Cilliers）、Modern Wooden Cabinet（Patrik Pangerl）、Pot Enamel 01（Kuutti Siitonen）、Tea Set 01（James Ray Cock, Rico Cilliers & Jurita Burger）], [Poly Haven],
-  [Mixamo 使用条款], [Michelle.glb、Soldier.glb（人物模型与行走/跑步/站立基础动作）], [Three.js 官方示例 / Mixamo],
+  [Mixamo 使用条款], [写实角色 mom / girl / grandma / intruder，动作 Standing Idle、Walking、Running、Sitting Idle、Falling Down、Standing Up（Adobe Mixamo，经 Blender 转 GLB、统一骨骼名与 meshopt 压缩）], [Mixamo（Adobe）],
 )

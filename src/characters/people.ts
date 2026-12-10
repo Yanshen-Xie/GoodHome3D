@@ -1,18 +1,43 @@
-// 居民（真人角色模型）：加载 Michelle.glb，套用重定向后的行走 / 跑步 / 站立动画，
-// 沿 A* 路径在房间和楼层之间走动（上下楼梯），按各自作息切换活动地点；疏散时改为跑向安全出口。
+// 居民（真人角色模型）：每个角色各自一套写实 GLB 模型，动作统一从 Mixamo 动作库重定向而来
+// （站立 / 行走 / 跑步 / 坐下 / 跌倒 / 起身），沿 A* 路径在房间和楼层之间走动（上下楼梯），
+// 按各自作息切换活动地点；疏散时改为跑向安全出口。
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { retargetClip } from './retarget.js';
 import { roomAt, floorOfY } from '../scene/layout.js';
 import { setInfo, sectionPlane } from '../scene/common.js';
-import michelleUrl from '../assets/models/Michelle.glb?url';
-import soldierUrl from '../assets/models/Soldier.glb?url';
+import intruderUrl from '../assets/models/intruder.glb?url';
+import momUrl from '../assets/models/mom.glb?url';
+import girlUrl from '../assets/models/girl.glb?url';
+import grandmaUrl from '../assets/models/grandma.glb?url';
+import animIdleUrl from '../assets/models/anim_idle.glb?url';
+import animWalkUrl from '../assets/models/anim_walk.glb?url';
+import animRunUrl from '../assets/models/anim_run.glb?url';
+import animSitUrl from '../assets/models/anim_sit.glb?url';
+import animFallUrl from '../assets/models/anim_fall.glb?url';
+import animStandUpUrl from '../assets/models/anim_standup.glb?url';
+
+/**
+ * 重定向时的朝向修正（绕 Y 轴，弧度）。
+ * 四个角色（妈妈 Ch37、女儿 Ch22、奶奶 Ch13、陌生人 Ch31）都来自同一套 Mixamo 导出流程，
+ * 模型正面都朝 +z，与源骨架（妈妈）一致，所以全部填 0。
+ * 以后换模型如果出现「人物倒着走」，改这一个数字即可（0 或 Math.PI）。
+ */
+const YAW = { girl: 0, grandma: 0, intruder: 0 };
+
+// 每段动作在 GLB 里的动画名（由 Blender 转换脚本按文件名命名）
+const ANIM_URLS = {
+  idle: animIdleUrl, walk: animWalkUrl, run: animRunUrl,
+  sit: animSitUrl, fall: animFallUrl, standUp: animStandUpUrl,
+};
 
 // 各人的日常活动地点：楼层、位置、活动内容、停留时间（秒）
 const MOM = [
-  { f: 0, x: 6.2, z: -2.45, act: '在厨房做饭', stay: 12 }, { f: 0, x: 6.0, z: -4.1, act: '在厨房准备食材', stay: 6 },
-  { f: 0, x: 2.75, z: -1.9, act: '在餐厅吃饭', stay: 8 }, { f: 0, x: -6.0, z: 3.1, act: '在客厅看电视', stay: 10 },
+  { f: 0, x: 6.2, z: -2.45, act: '在厨房备餐', stay: 12 }, { f: 0, x: 6.0, z: -4.1, act: '在厨房准备食材', stay: 6 },
+  { f: 0, x: 2.35, z: -3.86, act: '在餐厅吃饭', stay: 14, sit: true, yaw: 0 },
+  { f: 0, x: -6.0, z: 3.1, act: '在客厅看电视', stay: 10 },
   { f: 0, x: -5.8, z: 0.25, act: '在设备间洗衣服', stay: 6 }, { f: 1, x: -5.3, z: -2.6, act: '在主卧休息', stay: 8 },
   { f: 1, x: 0.4, z: 2.3, act: '在起居室看书', stay: 8 }, { f: 1, x: -5.6, z: 3.6, act: '在书房办公', stay: 10 },
   { f: 0, x: 4.5, z: 3.5, act: '在老人房陪伴老人', stay: 6 },
@@ -20,20 +45,30 @@ const MOM = [
 const GIRL = [
   { f: 1, x: 5.8, z: -3.6, act: '在儿童房学习', stay: 12 }, { f: 1, x: 5.0, z: -2.8, act: '在儿童房玩耍', stay: 6 },
   { f: 1, x: 0.4, z: 3.2, act: '在起居室看电视', stay: 8 }, { f: 1, x: 0.0, z: 6.2, act: '在阳台晒太阳', stay: 6 },
-  { f: 1, x: 2.3, z: -2.5, act: '在二层卫生间洗漱', stay: 5 }, { f: 0, x: 2.3, z: -1.9, act: '在餐厅吃饭', stay: 8 },
+  { f: 1, x: 2.3, z: -2.5, act: '在二层卫生间洗漱', stay: 5 },
+  { f: 0, x: 3.15, z: -3.86, act: '在餐厅吃饭', stay: 12, sit: true, yaw: 0 },
   { f: 0, x: -1.6, z: 3.4, act: '在客厅玩耍', stay: 6 },
 ];
 const GRANDMA = [
   { f: 0, x: 4.4, z: 3.5, act: '在老人房休息', stay: 14 }, { f: 0, x: -6.0, z: 3.6, act: '在客厅看电视', stay: 12 },
-  { f: 0, x: 3.2, z: -1.9, act: '在餐厅吃饭', stay: 8 }, { f: 0, x: 4.6, z: 0.4, act: '在卫生间', stay: 5 },
+  { f: 0, x: 2.35, z: -2.34, act: '在餐厅吃饭', stay: 16, sit: true, yaw: Math.PI },
+  { f: 0, x: 4.6, z: 0.4, act: '在卫生间', stay: 5 },
   { f: 0, x: 1.4, z: 1.6, act: '在门厅散步', stay: 4 },
 ];
 
 /** 换色参数：色相范围 fromHue 内的像素换成 toHue，亮度乘 light */
 interface Tint { readonly fromHue: readonly [number, number]; readonly toHue: number; readonly light?: number }
 
-/** 作息表的一项：去第 f 层 (x, z) 做 act，停留 stay 秒 */
-interface ScheduleItem { readonly f: number; readonly x: number; readonly z: number; readonly act: string; readonly stay: number }
+/**
+ * 作息表的一项：去第 f 层 (x, z) 做 act，停留 stay 秒。
+ * sit=true 时到了地方改播坐姿动作（必须把 x/z 放在真实椅子坐标上，否则会坐在空气里）；
+ * yaw 指定到达后的朝向（弧度），不写则沿用走路时的朝向。
+ */
+interface ScheduleItem {
+  readonly f: number; readonly x: number; readonly z: number;
+  readonly act: string; readonly stay: number;
+  readonly sit?: boolean; readonly yaw?: number;
+}
 
 interface PersonOptions {
   scale?: number;
@@ -84,8 +119,9 @@ class Person {
   declare activity: any;
   declare body: any;
   declare current: any;
-  declare fallT: any;
+  declare fallSettled: any;
   declare fallTarget: any;
+  declare fallT: any;
   declare floor: any;
   declare idleStop: any;
   declare lastIndex: any;
@@ -96,6 +132,7 @@ class Person {
   declare object: any;
   declare onArrive: any;
   declare path: any;
+  declare pose: any;
   declare room: any;
   declare running: any;
   declare schedule: any;
@@ -108,7 +145,7 @@ class Person {
     this.nav = nav;
     this.schedule = schedule;
     this.walkSpeed = speed;
-    // object：负责位置和朝向；body：模型本体（跌倒时绕脚部旋转它）
+    // object：负责位置和朝向；body：模型本体
     this.object = new THREE.Group();
     this.body = SkeletonUtils.clone(model);
     this.body.scale.setScalar(scale);
@@ -124,8 +161,14 @@ class Person {
       }
     });
     this.mixer = new THREE.AnimationMixer(this.body);
-    this.actions = { idle: this.mixer.clipAction(clips.idle), walk: this.mixer.clipAction(clips.walk), run: this.mixer.clipAction(clips.run) };
+    // 按可用动作动态建表：缺哪段就跳过，不会因为动画缺失整页崩掉
+    this.actions = {};
+    for (const key of Object.keys(clips)) {
+      const c = clips[key];
+      if (c) this.actions[key] = this.mixer.clipAction(c);
+    }
     this.current = null;
+    this.pose = 'idle';
     this.play('idle');
     this.path = [];
     this.mode = 'routine'; // routine 日常 | evacuate 疏散 | stop 停止 | fallen 跌倒
@@ -135,17 +178,17 @@ class Person {
     this.room = null;
     this.lastIndex = -1;
     this.onArrive = null;
-    this.fallT = 0; this.fallTarget = 0;
+    this.fallT = 0; this.fallTarget = 0; this.fallSettled = false;
     setInfo(this.object, {
       name: '居民：' + name, category: '人物（真人角色模型）',
-      func: (role ? role + '。' : '') + '真人角色骨骼动画（行走、跑步、站立由动画重定向生成），按日常作息在房间和楼层间移动；位置用于人体感应灯光、活动热力图、跌倒检测与疏散模拟',
+      func: (role ? role + '。' : '') + '真人角色骨骼动画（站立、行走、跑步、坐下、跌倒、起身均由 Mixamo 动作重定向生成），按日常作息在房间和楼层间移动；位置用于人体感应灯光、活动热力图、跌倒检测与疏散模拟',
       data: { 当前位置: '—', 当前活动: '—' },
     });
   }
 
   play(name, fade = 0.3) {
     const next = this.actions[name];
-    if (this.current === next) return;
+    if (!next || this.current === next) return;
     next.reset().play();
     if (this.current) next.crossFadeFrom(this.current, fade, false);
     this.current = next;
@@ -165,27 +208,68 @@ class Person {
     this.path = p.slice(1);
     this.running = run;
     this.onArrive = onArrive;
+    this.pose = 'idle';
     return true;
   }
 
-  /** 跌倒 / 起身（绕脚部旋转成躺倒姿势，并冻结动画） */
-  fall() { this.mode = 'fallen'; this.path = []; this.fallTarget = 1; this.activity = '跌倒！'; }
+  /** 跌倒：播放真实跌倒动画（播完停在最后一帧），没有该动作时退回绕脚旋转的旧表现 */
+  fall() {
+    this.mode = 'fallen';
+    this.path = [];
+    this.activity = '跌倒！';
+    this.fallSettled = false;
+    const a = this.actions.fall;
+    if (a) {
+      a.reset();
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+      a.play();
+      if (this.current && this.current !== a) this.current.crossFadeTo(a, 0.2, false);
+      this.current = a;
+    } else {
+      this.fallTarget = 1;
+    }
+  }
+
+  /** 起身：播放起身动画，播完后回到日常 */
   standUp() {
-    this.fallTarget = 0; this.activity = '已被扶起';
+    this.activity = '已被扶起';
     clearTimeout(this.standTimer);
-    this.standTimer = setTimeout(() => { if (this.mode === 'fallen') { this.mode = 'routine'; this.waitTimer = 3; } }, 1500);
+    const a = this.actions.standUp;
+    if (a) {
+      a.reset();
+      a.setLoop(THREE.LoopOnce, 1);
+      a.clampWhenFinished = true;
+      a.play();
+      this.current = a;
+      const dur = a.getClip().duration;
+      this.standTimer = setTimeout(() => this.finishStandUp(), Math.max(1200, dur * 1000));
+    } else {
+      this.fallTarget = 0;
+      this.standTimer = setTimeout(() => this.finishStandUp(), 1500);
+    }
+  }
+
+  finishStandUp() {
+    if (this.mode !== 'fallen') return;
+    this.mode = 'routine';
+    this.waitTimer = 3;
+    this.fallSettled = false;
+    this.play('idle');
   }
 
   /** 一键复位用：立即回到指定位置，取消跌倒、路线和待执行的回调，恢复为给定的状态 */
   resetTo(x: number, z: number, floor: number, { visible = true, mode = 'routine' }: { visible?: boolean; mode?: string } = {}) {
     clearTimeout(this.standTimer);
-    this.fallT = 0; this.fallTarget = 0;
+    this.fallT = 0; this.fallTarget = 0; this.fallSettled = false;
     this.body.rotation.x = 0; this.body.position.y = 0;
     this.path = []; this.onArrive = null; this.running = false; this.waitTimer = 0;
     this.mode = mode;
+    this.pose = 'idle';
     this.activity = '待命';
     this.object.visible = visible;
     this.setPosition(x, z, floor, undefined);
+    this.play('idle', 0);
   }
 
   /** 停止动画和待执行的起身计时，从场景移除 */
@@ -198,13 +282,17 @@ class Person {
   }
 
   update(dt) {
-    // 跌倒动画：身体绕 x 轴倒下，同时略微抬高避免陷进地面
+    // 跌倒：真实跌倒动画自然播到躺倒姿势；没有动画时退回绕 x 轴倒下
     if (this.fallTarget !== this.fallT) {
       this.fallT += Math.sign(this.fallTarget - this.fallT) * Math.min(Math.abs(this.fallTarget - this.fallT), dt * 2.2);
       this.body.rotation.x = -Math.PI / 2 * this.fallT * 0.95;
       this.body.position.y = 0.12 * this.fallT;
     }
-    if (this.mode === 'fallen') { this.mixer.update(0); this.updateInfo(); return; }
+    if (this.mode === 'fallen') {
+      this.mixer.update(dt);
+      this.updateInfo();
+      return;
+    }
     this.mixer.update(dt);
     this.updateInfo();
     if (this.path.length) {
@@ -231,13 +319,13 @@ class Person {
       }
       this.play(this.running ? 'run' : 'walk');
       if (!this.path.length) {
-        this.play('idle');
+        this.play(this.pose === 'sit' ? 'sit' : 'idle');
         const cb = this.onArrive; this.onArrive = null;
         cb?.();
       }
       return;
     }
-    this.play('idle');
+    this.play(this.pose);
     if (this.mode === 'routine') {
       this.waitTimer -= dt;
       if (this.waitTimer <= 0) this.nextActivity();
@@ -267,7 +355,14 @@ class Person {
     const m = a.act.match(/^在(.+?(房|厅|间|室|台|廊|卫生间))(.*)$/);
     const place = m ? m[1] : a.act.replace(/^在/, ''), what = m && m[3] ? `（${m[3]}）` : '';
     this.activity = '前往' + (a.f !== this.floor ? (a.f ? '二楼' : '一楼') : '') + place + what;
-    const ok = this.goTo(a.x, a.z, { floor: a.f, onArrive: () => { this.activity = a.act; this.waitTimer = a.stay * (0.7 + Math.random() * 0.6); } });
+    this.pose = 'idle';
+    const ok = this.goTo(a.x, a.z, { floor: a.f, onArrive: () => {
+      this.activity = a.act;
+      if (a.yaw !== undefined) this.object.rotation.y = a.yaw;
+      this.pose = a.sit && this.actions.sit ? 'sit' : 'idle';
+      this.play(this.pose);
+      this.waitTimer = a.stay * (0.7 + Math.random() * 0.6);
+    } });
     if (!ok) this.waitTimer = 1;
   }
 }
@@ -292,20 +387,69 @@ export class People {
   }
 
   async load() {
-    const loader = new GLTFLoader();
-    const [mic, sol] = await Promise.all([loader.loadAsync(michelleUrl), loader.loadAsync(soldierUrl)]);
-    const clip = (g, name) => g.animations.find((a) => a.name === name);
-    const tposeSrc = clip(sol, 'TPose'), tposeTgt = clip(mic, 'TPose');
-    // 源模型（Soldier）朝 -z，目标模型（Michelle）朝 +z，相差 180°
-    const clips = {
-      walk: retargetClip(sol.scene, clip(sol, 'Walk'), tposeSrc, mic.scene, tposeTgt, Math.PI),
-      run: retargetClip(sol.scene, clip(sol, 'Run'), tposeSrc, mic.scene, tposeTgt, Math.PI),
-      idle: retargetClip(sol.scene, clip(sol, 'Idle'), tposeSrc, mic.scene, tposeTgt, Math.PI),
+    const tLoad = performance.now();
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const clipOf = (g, name) => g.animations.find((a) => a.name === name);
+
+    // 角色模型 + 动作 GLB 一起加载（动作 GLB 只有骨骼，没有网格）
+    const [momG, girlG, grandmaG, intruderG] = await Promise.all(
+      [momUrl, girlUrl, grandmaUrl, intruderUrl].map((u) => loader.loadAsync(u)),
+    );
+    const animGlbs = await Promise.all(Object.values(ANIM_URLS).map((u) => loader.loadAsync(u)));
+    const tDecoded = performance.now();
+    console.debug('[people] 模型与动作解码耗时', Math.round(tDecoded - tLoad), 'ms');
+
+    // 动作名 → 动画片段
+    const srcClips: Record<string, any> = {};
+    for (const g of animGlbs) {
+      for (const c of g.animations) srcClips[c.name] = c;
+    }
+    if (!srcClips.Walk) throw new Error('动作 GLB 未按预期命名（需要 Idle/Walk/Run/Sit/Fall/StandUp）');
+
+    /**
+     * 重定向的源骨架必须和动作「同一套骨架坐标」。
+     * Mixamo 导出的 FBX 里髋部平移是「厘米 + 特定轴向」的局部坐标（例如 hips 的 z ≈ -93.8）。
+     * 这批动作是从「妈妈」这个角色上下的，所以用妈妈模型当源骨架最准确；
+     * 妈妈自己也就不必再重定向，直接绑原始动作。
+     * （曾经用 three.js 示例的 Soldier.glb 当源，它的轴向正好相反 z ≈ +106.1，
+     *   髋部会被算到地下 0.8 m，整个人沉进地板——所以源骨架和动作必须是同一次导出。）
+     */
+    const srcRoot = momG.scene;
+    const srcT = clipOf(momG, 'TPose');
+    if (!srcT) throw new Error('妈妈的模型缺少 TPose 动画，重定向无法进行');
+
+    const animKeyToName = (key: string) => (key === 'standUp' ? 'StandUp' : key.charAt(0).toUpperCase() + key.slice(1));
+
+    // 妈妈：动作原始就属于这套骨架，直接绑定，精度最高
+    const momClips = {};
+    for (const key of Object.keys(ANIM_URLS)) {
+      const src = srcClips[animKeyToName(key)];
+      if (src) momClips[key] = src;
+    }
+
+    /** 把 6 段动作重定向到其他角色模型上，得到该角色自己的一套动作 */
+    const retargetFor = (gltf, yaw) => {
+      const tgtT = clipOf(gltf, 'TPose');
+      if (!tgtT) throw new Error('角色模型缺少 TPose 动画，重定向无法进行');
+      const out = {};
+      for (const key of Object.keys(ANIM_URLS)) {
+        const src = srcClips[animKeyToName(key)];
+        if (src) out[key] = retargetClip(srcRoot, src, srcT, gltf.scene, tgtT, yaw);
+      }
+      return out;
     };
-    this.mom = new Person('妈妈', mic.scene, clips, this.nav, { schedule: MOM, role: '家庭主要成员，活动范围覆盖两层' });
-    this.girl = new Person('女儿', mic.scene, clips, this.nav, { scale: 0.84, tint: { fromHue: [35, 75], toHue: 205 }, schedule: GIRL, role: '主要在二层儿童房、起居室活动' });
-    this.grandma = new Person('奶奶', mic.scene, clips, this.nav, { scale: 0.95, speed: 0.7, tint: { fromHue: [35, 75], toHue: 285, light: 0.7 }, schedule: GRANDMA, role: '行动较慢，只在一层活动（适老设计的主要服务对象）' });
-    this.intruder = new Person('陌生人', mic.scene, clips, this.nav, { scale: 1.02, tint: { fromHue: [35, 75], toHue: 220, light: 0.35 }, schedule: [], role: '入侵检测演示用的陌生人' });
+
+    // 妈妈与源骨架一致、直接绑原始动作；其余三个角色按 YAW 表重定向
+    const girlClips = retargetFor(girlG, YAW.girl);
+    const grandmaClips = retargetFor(grandmaG, YAW.grandma);
+    const intruderClips = retargetFor(intruderG, YAW.intruder);
+    const tRetarget = performance.now();
+    console.debug('[people] 动作重定向耗时', Math.round(tRetarget - tDecoded), 'ms（共 18 段）');
+
+    this.mom = new Person('妈妈', momG.scene, momClips, this.nav, { schedule: MOM, role: '家庭主要成员，活动范围覆盖两层' });
+    this.girl = new Person('女儿', girlG.scene, girlClips, this.nav, { scale: 0.72, schedule: GIRL, role: '主要在二层儿童房、起居室活动' });
+    this.grandma = new Person('奶奶', grandmaG.scene, grandmaClips, this.nav, { scale: 0.92, speed: 0.7, schedule: GRANDMA, role: '行动较慢，只在一层活动（适老设计的主要服务对象）' });
+    this.intruder = new Person('陌生人', intruderG.scene, intruderClips, this.nav, { scale: 1.02, schedule: [], role: '入侵检测演示用的陌生人' });
     this.mom.setPosition(-6.0, 3.1, 0);
     this.girl.setPosition(5.8, -3.6, 1);
     this.grandma.setPosition(4.4, 3.5, 0);
