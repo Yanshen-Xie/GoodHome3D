@@ -70,14 +70,18 @@ export function retargetClip(src, srcClip, srcTPose, tgt, tgtTPose, yawOffset = 
   const Rinv = R.clone().invert();
 
   // 2. 逐帧计算
-  const frames = Math.max(2, Math.round(srcClip.duration * fps) + 1);
+  // 不能在 t = duration 处采样：three 的 LoopRepeat 会把 t = duration 回绕到 0，
+  // 于是重定向结果的最后一帧被写成「起始姿势」。这对 Walk / Idle 这类循环动作无害，
+  // 但会让 Fall / StandUp 这种单次动作在结尾弹回站立（表现为老人跌倒后又自己站好）。
+  const frames = Math.max(2, Math.round(srcClip.duration * fps));
   const times: number[] = [];
   const quatValues = new Map<string, number[]>(order.map((b) => [b.name, []]));
   const hipsPos: number[] = [];
   const newWorld = new Map<string, THREE.Quaternion>();
+  const lastTime = srcClip.duration - 1e-3;
 
   for (let f = 0; f < frames; f++) {
-    const t = Math.min(srcClip.duration, f / fps);
+    const t = Math.min(lastTime, f / fps);
     times.push(t);
     applyPose(src, srcClip, t);
     newWorld.clear();
