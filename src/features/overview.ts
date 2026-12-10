@@ -90,7 +90,7 @@ export class OverviewFeature {
 
     const sCredits = section(
       '素材来源与许可致谢',
-      '本系统四位人物的写实角色模型（妈妈、女儿、奶奶、陌生人）与站立 / 行走 / 跑步 / 坐下 / 跌倒 / 起身六段动作均来自 Mixamo（Adobe 免费动作库，Mixamo 使用条款），经 Blender 统一骨骼名、转 GLB 并做 meshopt 压缩；程序化建筑构件、OBJ 坐便器（toilet.obj）、全屋分房壁纸纹理以及厨房双开门冰箱、一二层悬空适老洗手台、防滑浴缸、滚筒洗烘机为 Blender 自建。以下外部三维资产均按 CC-BY-4.0 / CC0 许可接入并经 Blender 规范化与 WebP 压缩处理：<br>' +
+      '本系统四位人物的写实角色模型（妈妈、女儿、奶奶、陌生人）与站立 / 行走 / 跑步 / 坐下 / 跌倒 / 起身六段动作均来自 <a href="https://www.mixamo.com/" target="_blank" rel="noopener noreferrer">Mixamo</a>（Adobe 免费动作库，Mixamo 使用条款），经 Blender 统一骨骼名、转 GLB 并做 meshopt 压缩；程序化建筑构件、OBJ 坐便器（toilet.obj）、全屋分房壁纸纹理以及厨房双开门冰箱、一二层悬空适老洗手台、防滑浴缸、滚筒洗烘机为 Blender 自建。以下外部三维资产均按 CC-BY-4.0 / CC0 许可接入并经 Blender 规范化与 WebP 压缩处理：<br>' +
       '<b>CC-BY-4.0 署名（Sketchfab）</b>：Modern Sofa（3dimentionalben）、Ikea idanas single bed（ditovirnantio）、Modern double bed（Jack John）、Chelsea bed with storage（BertO）、Single Bed（demagdev）、TV Stand（Blaž Mraz）。<br>' +
       '<b>CC0 公共领域（Poly Haven）</b>：Coffee Table Round 01（Ulan Cabanilla）、Modern Arm Chair 01（Vibrant Nordic）、Dining Table（Aron Łyczek）、Wooden Table 02（Serhii Khromov）、Wooden Display Shelves 01 & Hanging Picture Frame 02 & Dining Chair 02（James Ray Cock）、Book Encyclopedia Set 01（John Malcolm）、Potted Plant 01 & 02（Rico Cilliers）、Fancy Picture Frame 01 & 02（Rob Tuytel & Rico Cilliers）、Modern Wooden Cabinet（Patrik Pangerl）、Pot Enamel 01（Kuutti Siitonen）、Tea Set 01（James Ray Cock, Rico Cilliers & Jurita Burger）。',
     );

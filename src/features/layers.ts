@@ -169,7 +169,7 @@ export class LayersFeature implements HeatmapControl {
       layer('家具', layers.furniture),
       layer('智能设备与设施', layers.devices),
       layer('室外环境', layers.outdoor),
-      toggle('地下雨水蓄水池剖切', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([16, 4, 15], [11, -1, 7]); }),
+      toggle('地下雨水蓄水池剖切', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([13.2, 6.3, 4.4], [10.5, -0.7, 7.4]); }),
     ];
     s1.append(...this.layerToggles);
 

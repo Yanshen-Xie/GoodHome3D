@@ -41,18 +41,18 @@
 
 ### 2. 演示电脑上的帧率验收（教程 4.1）
 
-- [x] 户型、资产、人物都接入后，本机（Windows 11 / i9-13900HX + RTX 4060 Laptop、无头 Chromium、1600×900、高画质）跑 `tools/tour.mjs`：整段平均 **58.4 FPS**、卡顿帧（>100 ms）**2 个**、最慢 152 ms。现场演示电脑按组长意见不再单独复测（单文件已压到 13.32 MB，帧率余量充足）。
+- [x] 本机无头 Chromium、1600 × 900 视口完成 34 步演示，平均 59.1 FPS，超过 100 ms 的帧为 0，最慢 79 ms。组内沿用本机验收口径，现场投影设备未复测。
 - [x] 电脑型号、显卡、浏览器、分辨率和这几个数字已写进 README 第五节。
-- [x] 处理已知卡顿：首次切夜（PR #5 加载阶段预编译夜景与白天着色器）与数字孪生首次透明化（PR #8 启用 `forceSinglePass` 并预编译透明变体）均已消除，当前 `tools/tour.mjs` 34 步实测卡顿帧（>100 ms）`0` 个、最慢 `83 ms`；接入新写实人物后需再跑 `tour.mjs` 确认卡顿帧保持个位数。
+- [x] 首次切夜与数字孪生透明视图已在加载阶段预热着色器；本轮包含新人物及全部压缩家具的 34 步结果见 README 第五节。
 
 完成标准：整段演示平均帧率不低于 25 FPS，卡顿帧（超过 100 ms）只有个位数。
 
 ### 3. 打包、操作说明与汇报（教程 4.6）
 
 - [x] 写实人物定稿后已重拍替换 `docs/screenshots/` 下 6 张场景截图（文件名保持不变），并在 `docs/操作说明.typ` 中补充新写实人物与居住动作说明（「↺ 恢复初始状态」、新版 UI/大屏/双电视及末尾完整素材许可页此前已在 PR #7 完成）。
-- [x] 已实测干净环境重建：解压 `release/HouseSystem-源代码.zip` 到全新目录后 `npm install` 与 `npm run build` 一次通过；`tools/offline_check.mjs` 通过（0 联网 0 报错）；单文件 HTML 已用真实 Edge 打开验证渲染正常（本机未装 Chrome）。
+- [x] 标准 ZIP 在空目录中解压后，使用本机 npm 缓存执行 npm ci --offline、类型检查和构建成功；HTML 与发布版逐字节一致，操作说明 PDF 可重建。发布 HTML 在 Chrome 和 Edge 的离线模式中均通过检查。
 - [x] 已执行 `bash scripts/package.sh` 生成 `release/` 下的单文件 HTML、操作说明 PDF 和源码 zip，三个文件均非空。
-- [ ] 准备汇报 PPT 和现场演示流程（按组长安排暂缓，另做）。
+- [x] [课程答辩汇报](docs/答辩汇报.pptx)含 7 页，演讲者备注附四类功能的操作顺序、复位步骤与 11 分 25 秒的演示安排；现场彩排由汇报小组进行。
 
 完成标准：完整 `bash scripts/check_all.sh` 全部通过。
 
@@ -78,7 +78,7 @@
 - [x] 登记进 `src/scene/importedAssets.ts`，用 `replaces` 替换原来的程序生成家具，统一材质和光照。
 - [x] 每件素材在 `docs/素材来源.md` 记录名称、作者、链接和许可。
 - [x] 检查新资产的尺度、摆放、点选和导航占地，确认无明显穿插、悬空或纹理错位（纹理错位要在画面里人工看）。
-- [x] 全量模型终极压缩（`meshopt` + 单文件瘦身 + 人物减面，已在第 6 项写实人物与动画定稿后执行：`dist/index.html` 25.97 MB → 15.68 MB → 减面后 **13.32 MB**；角色 10.52 → 4.56 MB → 减面后 **2.88 MB**（面数 20.7 万 → 11.9 万，单角色 2.8～3.2 万面，贴图 1024 → 768）、动作 1.89 → 0.47 MB；家具侧因 `KHR_mesh_quantization` 会让 `asset_check` 的包围盒校验误判而回退，详见 README 第五节）：统一用 `gltf-transform optimize --compress meshopt`（人物加 `--palette false --resample false`，减面加 `--simplify true --simplify-ratio 0.4 --weld true`，严禁使用需外部解码器的 Draco）并在 `externalModel.ts`、`people.ts` 接入内嵌 `MeshoptDecoder`，压缩前后体积与断网启动用时记入 README 第五节并经人工逐视角/逐动作确认。
+- [x] 24 款家具、4 个角色、6 段动作都使用 meshopt。家具保持原顶点、索引、纹理与节点结构，按原始字节验证解码结果；此前角色的减面和 768 贴图沿用组长确认的版本。完整实测见 README 第五节。
 
 完成标准：`asset_check`、`overlap_check`、`float_check`、`points_check` 全部通过，导入模型总面数不超过 40 万；重点视角截图。
 

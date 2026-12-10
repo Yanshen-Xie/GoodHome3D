@@ -377,12 +377,13 @@ export class GreenFeature implements EnergyReadout {
       button('🌧 下雨集水演示', () => {
         app.setPlaying(true, 1200); app.setWeather('rainy');
         app.outdoor.showTankSection(true);
+        this.tankToggle.refresh();
         app.viewFloor('all');
-        app.flyTo([15.5, 5.2, 13.5], [9.5, 0.2, 5.5], 0.8);
+        app.flyTo([13.2, 6.3, 4.4], [10.5, -0.7, 7.4], 0.8);
       }, 'primary'),
       button('雨停', () => { app.setPlaying(false); app.setWeather('sunny'); }),
     ));
-    this.tankToggle = toggle('地下蓄水池剖切显示', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([15.0, 3.6, 12.2], [10.8, -0.8, 6.8], 0.8); });
+    this.tankToggle = toggle('地下蓄水池剖切显示', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([13.2, 6.3, 4.4], [10.5, -0.7, 7.4], 0.8); });
     this.irrigateToggle = toggle('庭院喷灌（使用雨水）', () => this.rain.irrigating, (v) => { this.setIrrigation(v); if (v) app.flyTo([12.5, 4.8, 13.8], [6.5, 0.4, 6.5], 0.8); });
     sr.append(this.tankToggle, this.irrigateToggle);
 

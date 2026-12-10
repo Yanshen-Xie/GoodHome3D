@@ -139,6 +139,7 @@ export class Environment {
     // 洞口上的"盖板"草皮：平时盖住，剖切时隐藏
     this.pitCover = new THREE.Mesh(new THREE.PlaneGeometry(pit.x1 - pit.x0, pit.z1 - pit.z0).rotateX(-Math.PI / 2), mat('grass'));
     this.pitCover.position.set(T.x, -0.02, T.z);
+    this.pitCover.userData.dynamic = true; // 剖切时单独移除草皮，不能烘入静态草地。
     this.pitCover.receiveShadow = true;
     g.add(this.pitCover);
 
@@ -207,7 +208,7 @@ export class Environment {
     tank.add(box(0.3, 0.35, 0.3, 'red', T.x + 0.4, -0.3 - T.depth, T.z + 0.4));
     tank.visible = false;
     this.group.add(tank);
-    this.rainTank = { group: tank, water, level: 0.35 };
+    this.rainTank = { group: tank, water, lid, level: 0.35 };
     this.setTankLevel(0.35);
   }
 
@@ -226,6 +227,7 @@ export class Environment {
   showTankSection(on) {
     this.rainTank.group.visible = on;
     this.pitCover.visible = !on;
+    this.rainTank.lid.visible = !on;
   }
 
   isTankSectionVisible() { return this.rainTank.group.visible; }
