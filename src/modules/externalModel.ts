@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MODULE_CAPABILITY } from './contracts';
@@ -35,7 +36,7 @@ function throwIfAborted(signal?: AbortSignal): void {
 
 /** 解析 glTF / GLB；解析期间被取消时释放结果 */
 async function parseGltf(data: ArrayBuffer, resourcePath: string, signal?: AbortSignal): Promise<GLTF> {
-  const gltf = await new GLTFLoader().parseAsync(data, resourcePath);
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(data, resourcePath);
   if (signal?.aborted) {
     disposeObjectResources(gltf.scene);
     throw abortError();

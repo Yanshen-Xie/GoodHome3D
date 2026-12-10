@@ -3,6 +3,7 @@
 // 按各自作息切换活动地点；疏散时改为跑向安全出口。
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { retargetClip } from './retarget.js';
 import { roomAt, floorOfY } from '../scene/layout.js';
@@ -386,7 +387,8 @@ export class People {
   }
 
   async load() {
-    const loader = new GLTFLoader();
+    const tLoad = performance.now();
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const clipOf = (g, name) => g.animations.find((a) => a.name === name);
 
     // 角色模型 + 动作 GLB 一起加载（动作 GLB 只有骨骼，没有网格）
@@ -394,6 +396,8 @@ export class People {
       [momUrl, girlUrl, grandmaUrl, intruderUrl].map((u) => loader.loadAsync(u)),
     );
     const animGlbs = await Promise.all(Object.values(ANIM_URLS).map((u) => loader.loadAsync(u)));
+    const tDecoded = performance.now();
+    console.debug('[people] 模型与动作解码耗时', Math.round(tDecoded - tLoad), 'ms');
 
     // 动作名 → 动画片段
     const srcClips: Record<string, any> = {};
@@ -439,6 +443,8 @@ export class People {
     const girlClips = retargetFor(girlG, YAW.girl);
     const grandmaClips = retargetFor(grandmaG, YAW.grandma);
     const intruderClips = retargetFor(intruderG, YAW.intruder);
+    const tRetarget = performance.now();
+    console.debug('[people] 动作重定向耗时', Math.round(tRetarget - tDecoded), 'ms（共 18 段）');
 
     this.mom = new Person('妈妈', momG.scene, momClips, this.nav, { schedule: MOM, role: '家庭主要成员，活动范围覆盖两层' });
     this.girl = new Person('女儿', girlG.scene, girlClips, this.nav, { scale: 0.72, schedule: GIRL, role: '主要在二层儿童房、起居室活动' });
