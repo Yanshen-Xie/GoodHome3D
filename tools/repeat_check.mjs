@@ -65,7 +65,9 @@ const snap = () => page.evaluate(() => {
   return {
     strict: {
       dev, open,
-      people: app.people.all.map((p) => ({ name: p.name, visible: p.object.visible, mode: p.mode })),
+      people: app.people.all.map((p) => ({ name: p.name, visible: p.object.visible, mode: p.mode,
+        fallPose: p.actions.fall?.isScheduled() && p.actions.fall.getEffectiveWeight() > 0,
+      })),
       weather: app.clock.weather, playing: app.clock.playing, hour: +app.clock.hour.toFixed(1),
       home: { fire: app.home.fireActive, sos: app.home.sosActive, fall: app.home.fallActive },
       view: String(app.view), cut: app.manualCut, haze: app.envModel.haze,

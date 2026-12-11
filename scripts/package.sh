@@ -18,11 +18,10 @@ else
   echo "未找到 Typst（可设置 TYPST=/path/to/typst），跳过 release/操作说明.pdf" >&2
 fi
 
-# 源代码包：逐个确认文件存在（zip 遇到缺失文件只会静默跳过），保证收到的人能重新编译
+# 包含重建 HTML 和 PDF 所需的源码、素材与截图，以及独立的答辩 PPT。
 SOURCES=(index.html package.json package-lock.json tsconfig.json vite.config.ts README.md TODO.md src tools scripts docs)
-for f in "${SOURCES[@]}"; do
-  [ -e "$f" ] || { echo "打包失败：缺少 $f" >&2; exit 1; }
-done
-rm -f release/HouseSystem-源代码.zip
-zip -qr release/HouseSystem-源代码.zip "${SOURCES[@]}" -x "docs/screenshots/*"
+archive=$(mktemp release/.source-XXXXXX)
+trap 'rm -f "$archive"' EXIT
+node scripts/archive-source.mjs "$archive" "${SOURCES[@]}"
+mv "$archive" release/HouseSystem-源代码.zip
 ls -la release

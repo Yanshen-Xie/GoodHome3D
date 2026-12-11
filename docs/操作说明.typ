@@ -188,5 +188,5 @@
   table.header[许可类型][模型名称与原作者][来源平台],
   [CC-BY-4.0（署名）], [Modern Sofa（3dimentionalben）、Ikea idanas single bed（ditovirnantio）、Modern double bed（Jack John）、Chelsea bed with storage（BertO）、Single Bed（demagdev）、TV Stand（Blaž Mraz）], [Sketchfab],
   [CC0（公共领域）], [Coffee Table Round 01（Ulan Cabanilla）、Modern Arm Chair 01（Vibrant Nordic）、Dining Table（Aron Łyczek）、Wooden Table 02（Serhii Khromov）、Wooden Display Shelves 01 / Hanging Picture Frame 02 / Dining Chair 02（James Ray Cock）、Book Encyclopedia Set 01（John Malcolm）、Potted Plant 01 & 02（Rico Cilliers）、Fancy Picture Frame 01 & 02（Rob Tuytel & Rico Cilliers）、Modern Wooden Cabinet（Patrik Pangerl）、Pot Enamel 01（Kuutti Siitonen）、Tea Set 01（James Ray Cock, Rico Cilliers & Jurita Burger）], [Poly Haven],
-  [Mixamo 使用条款], [写实角色 mom / girl / grandma / intruder，动作 Standing Idle、Walking、Running、Sitting Idle、Falling Down、Standing Up（Adobe Mixamo，经 Blender 转 GLB、统一骨骼名，保 UV 减面至单角色约 3 万面、贴图 768 WebP 并做 meshopt 压缩）], [Mixamo（Adobe）],
+  [Mixamo 使用条款], [写实角色 mom / girl / grandma / intruder，动作 Standing Idle、Walking、Running、Sitting Idle、Falling Down、Standing Up（Adobe Mixamo，经 Blender 转 GLB、统一骨骼名，保 UV 减面至单角色约 3 万面、贴图 768 WebP 并做 meshopt 压缩）], [#link("https://www.mixamo.com/")[Adobe Mixamo]],
 )

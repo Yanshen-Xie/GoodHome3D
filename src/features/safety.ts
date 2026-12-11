@@ -371,11 +371,10 @@ export class SafetyFeature {
     this.fall = { t: 0, room, detected: false };
     this.fallActive = true;
     this.log(`奶奶在${room.name}摔倒（模拟）`, 'err');
-    app.setCut(null);
     app.viewFloor(g.floor);
-    const ox = g.x > 1 ? -2.8 : 2.8;
     const gy = g.floor * FLOORS[1].y;
-    app.flyTo([g.x + ox, gy + 4.8, g.z + 4.2], [g.x, gy + 0.5, g.z], 0.8);
+    app.setCut(gy + 1.55);
+    app.flyTo([g.x + 0.45, gy + 4.1, g.z + 1.45], [g.x, gy + 0.3, g.z], 0.8);
   }
 
   fallTimeline(dt) {

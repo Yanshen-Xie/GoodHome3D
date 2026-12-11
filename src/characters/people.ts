@@ -214,6 +214,8 @@ class Person {
 
   /** 跌倒：播放真实跌倒动画（播完停在最后一帧），没有该动作时退回绕脚旋转的旧表现 */
   fall() {
+    clearTimeout(this.standTimer);
+    this.pose = 'idle';
     this.mode = 'fallen';
     this.path = [];
     this.activity = '跌倒！';
@@ -241,6 +243,7 @@ class Person {
       a.setLoop(THREE.LoopOnce, 1);
       a.clampWhenFinished = true;
       a.play();
+      if (this.current && this.current !== a) this.current.crossFadeTo(a, 0.2, false);
       this.current = a;
       const dur = a.getClip().duration;
       this.standTimer = setTimeout(() => this.finishStandUp(), Math.max(1200, dur * 1000));
@@ -269,7 +272,10 @@ class Person {
     this.activity = '待命';
     this.object.visible = visible;
     this.setPosition(x, z, floor, undefined);
-    this.play('idle', 0);
+    this.mixer.stopAllAction();
+    this.current = null;
+    this.play('idle');
+    this.mixer.update(0);
   }
 
   /** 停止动画和待执行的起身计时，从场景移除 */
