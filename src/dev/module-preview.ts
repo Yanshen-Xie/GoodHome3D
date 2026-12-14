@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { DEVICE_CAPABILITY, MODULE_CAPABILITY, MODULE_SERVICE } from '../modules/contracts';
 import type {
   AnimationCapability,
@@ -41,7 +42,6 @@ import type {
 } from '../modules/contracts';
 import { SceneModuleCatalog } from '../modules/runtime.js';
 import { registerBuiltInSceneModules } from '../modules/registerBuiltins.js';
-import { createExternalModelModuleFromFile, type ExternalModelConfig } from '../modules/externalModel.js';
 import { furniturePreviewSamples } from '../furniture/catalog.js';
 import type { FurnitureKind } from '../furniture/catalog.js';
 import { DEVICE_LABELS, type DeviceKind } from '../scene/deviceCatalog.js';
@@ -81,6 +81,11 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
 viewport.append(renderer.domElement);
+renderer.domElement.addEventListener('webglcontextlost', (event) => {
+  event.preventDefault();
+  setError('预览画布的 WebGL 上下文已丢失，请刷新预览页。');
+});
+renderer.domElement.addEventListener('webglcontextrestored', () => setError());
 
 const orbit = new OrbitControls(camera, renderer.domElement);
 orbit.enableDamping = true;
@@ -101,6 +106,8 @@ registerBuiltInSceneModules(catalog);
 let activeModule: SceneModuleContract | undefined;
 // 正在查看的整屋实时模块：属于主界面的场景，本页只读写它的能力，不挂载、不释放
 let liveModule: SceneModuleContract | undefined;
+// 仅供本页渲染的克隆对象；共享资源由整屋原模块拥有，本页只移除克隆节点。
+let livePreviewRoot: THREE.Object3D | undefined;
 const inspected = (): SceneModuleContract | undefined => liveModule ?? activeModule;
 
 /** 主界面运行时中本页用到的部分 */
@@ -286,6 +293,10 @@ function safetyConfig(kind: string, id: string, name: string) {
 
 function clearActiveModule(): void {
   createRevision++;
+  if (livePreviewRoot) {
+    scene.remove(livePreviewRoot);
+    livePreviewRoot = undefined;
+  }
   liveModule = undefined; // 实时模块归主界面所有，这里只断开查看
   if (activeModule) {
     activeModule.dispose();
@@ -333,6 +344,7 @@ function applyTransform(): void {
   // 整屋实时模块经主界面的模块宿主移动，导航占地随之更新
   if (module === liveModule) liveRuntime()?.moduleHost.move(module.id, pose);
   else module.place(pose);
+  if (module === liveModule && livePreviewRoot) syncLivePreviewTransform(module, livePreviewRoot);
   setError();
   refreshDetails();
 }
@@ -690,10 +702,9 @@ function refreshDetails(): void {
   }, null, 2);
 }
 
-function focusModule(module: SceneModuleContract): void {
-  module.mount(scene);
-  module.root.updateWorldMatrix(true, true);
-  const bounds = new THREE.Box3().setFromObject(module.root);
+function focusObject(root: THREE.Object3D): void {
+  root.updateWorldMatrix(true, true);
+  const bounds = new THREE.Box3().setFromObject(root);
   if (bounds.isEmpty()) bounds.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(1, 1, 1));
   const center = bounds.getCenter(new THREE.Vector3());
   const size = bounds.getSize(new THREE.Vector3());
@@ -713,6 +724,79 @@ function focusModule(module: SceneModuleContract): void {
   camera.updateProjectionMatrix();
   orbit.update();
   syncTransformFields();
+  // 选中实时模块时页面可能刚从后台切回；主动绘制，避免首帧仍显示空画布。
+  renderer.render(scene, camera);
+}
+
+function focusModule(module: SceneModuleContract): void {
+  module.mount(scene);
+  focusObject(module.root);
+}
+
+function syncLivePreviewTransform(module: SceneModuleContract, previewRoot: THREE.Object3D): void {
+  module.root.updateWorldMatrix(true, false);
+  module.root.matrixWorld.decompose(previewRoot.position, previewRoot.quaternion, previewRoot.scale);
+  previewRoot.updateMatrixWorld(true);
+}
+
+function copyBufferAttribute(attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
+  const interleaved = attribute as THREE.InterleavedBufferAttribute;
+  const regular = attribute as THREE.BufferAttribute;
+  const sourceArray = interleaved.isInterleavedBufferAttribute ? interleaved.data.array : regular.array;
+  const ArrayType = (globalThis as Record<string, unknown>)[sourceArray.constructor.name] as new (length: number) => ArrayLike<number> & { [index: number]: number };
+  if (typeof ArrayType !== 'function') throw new Error(`不支持预览顶点数组类型：${sourceArray.constructor.name}`);
+  const copy = new ArrayType(attribute.count * attribute.itemSize);
+  for (let i = 0; i < attribute.count; i++) {
+    for (let component = 0; component < attribute.itemSize; component++) {
+      copy[i * attribute.itemSize + component] = attribute.getComponent(i, component);
+    }
+  }
+  return new THREE.BufferAttribute(copy as unknown as THREE.TypedArray, attribute.itemSize, attribute.normalized);
+}
+
+/** 跨 window 克隆的 BufferAttribute 仍携带 opener realm 的 TypedArray，需转成本页的数组类型。 */
+function localizePreviewGeometry(root: THREE.Object3D): void {
+  const geometries = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  root.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry) return;
+    let geometry = geometries.get(mesh.geometry);
+    if (!geometry) {
+      const source = mesh.geometry;
+      geometry = new THREE.BufferGeometry();
+      for (const [name, attribute] of Object.entries(source.attributes)) {
+        geometry.setAttribute(name, copyBufferAttribute(attribute as THREE.BufferAttribute | THREE.InterleavedBufferAttribute));
+      }
+      if (source.index) geometry.setIndex(copyBufferAttribute(source.index));
+      for (const [name, attributes] of Object.entries(source.morphAttributes)) {
+        geometry.morphAttributes[name] = attributes.map((attribute) => copyBufferAttribute(attribute as THREE.BufferAttribute | THREE.InterleavedBufferAttribute));
+      }
+      geometry.morphTargetsRelative = source.morphTargetsRelative;
+      for (const group of source.groups) geometry.addGroup(group.start, group.count, group.materialIndex);
+      geometry.setDrawRange(source.drawRange.start, source.drawRange.count);
+      geometries.set(source, geometry);
+    }
+    mesh.geometry = geometry;
+    const instanced = mesh as THREE.InstancedMesh;
+    if (instanced.isInstancedMesh) {
+      const matrix = copyBufferAttribute(instanced.instanceMatrix);
+      instanced.instanceMatrix = new THREE.InstancedBufferAttribute(matrix.array as THREE.TypedArray, matrix.itemSize, matrix.normalized, instanced.instanceMatrix.meshPerAttribute);
+      if (instanced.instanceColor) {
+        const color = copyBufferAttribute(instanced.instanceColor);
+        instanced.instanceColor = new THREE.InstancedBufferAttribute(color.array as THREE.TypedArray, color.itemSize, color.normalized, instanced.instanceColor.meshPerAttribute);
+      }
+    }
+  });
+}
+
+function focusLiveModule(module: SceneModuleContract): void {
+  // 使用 SkeletonUtils 以正确复制可能存在的骨骼绑定；网格、材质和贴图仍由整屋实例持有。
+  livePreviewRoot = SkeletonUtils.clone(module.root);
+  localizePreviewGeometry(livePreviewRoot);
+  syncLivePreviewTransform(module, livePreviewRoot);
+  scene.add(livePreviewRoot);
+  focusObject(livePreviewRoot);
+  labelElement.textContent = `整屋实时副本（只读显示）：${module.info.name} · ${module.id}`;
 }
 
 // 正在进行的加载；开始新的加载或点击移除时取消它
@@ -753,23 +837,11 @@ function createSelectedModule(): void {
   void replaceModule(async (signal) => await catalog.create(id, { ...context, signal }, sampleConfig(id)));
 }
 
-function loadUrlModel(): void {
-  const asset = ($('#model-url') as HTMLInputElement).value.trim();
-  if (!asset) { setError('请先填写 GLB / GLTF 的 URL。'); return; }
-  const modelConfig: ExternalModelConfig = {
-    id: `url-${Date.now()}`,
-    asset,
-    info: { name: asset.split('/').at(-1) || 'URL 模型', category: 'Blender URL 导入' },
-  };
-  void replaceModule(async (signal) => await catalog.create('external-gltf-model', { ...context, signal }, modelConfig));
-}
-
 $('#create').addEventListener('click', createSelectedModule);
 $('#remove').addEventListener('click', () => { cancelPendingLoad(); clearActiveModule(); setError(); });
 $('#apply-transform').addEventListener('click', applyTransform);
 filter.addEventListener('change', renderDefinitionOptions);
 definitionSelect.addEventListener('change', updateDefaultFields);
-$('#load-url').addEventListener('click', loadUrlModel);
 // ---------------- 整屋实时模块 ----------------
 const liveStatus = $('#live-status');
 const liveSelect = $<HTMLSelectElement>('#live-module');
@@ -777,6 +849,7 @@ const liveFilter = $<HTMLInputElement>('#live-filter');
 
 function renderLiveList(): void {
   const runtime = liveRuntime();
+  const previousId = liveSelect.value || liveModule?.id || '';
   liveSelect.replaceChildren();
   if (!runtime) {
     liveStatus.textContent = '未连接整屋：请从整屋主界面右上角的「原子模块预览」打开本页。';
@@ -792,6 +865,13 @@ function renderLiveList(): void {
     option.textContent = `${m.info.name} · ${m.kind === 'device' ? '设备' : m.kind === 'furniture' ? '家具' : '导入模型'} · ${m.id}`;
     liveSelect.append(option);
   }
+  if (shown.length) {
+    const nextId = shown.some((module) => module.id === previousId) ? previousId : shown[0].id;
+    liveSelect.value = nextId;
+    if (liveModule?.id !== nextId) inspectLive(nextId);
+  } else if (liveModule) {
+    clearActiveModule();
+  }
 }
 
 function inspectLive(id: string): void {
@@ -801,9 +881,9 @@ function inspectLive(id: string): void {
   clearActiveModule();
   liveModule = module;
   setError();
+  focusLiveModule(module);
   renderModuleControls(module);
   renderAnimation(module);
-  labelElement.textContent = `整屋实时：${module.info.name} · ${module.id}`;
   syncTransformFields();
   refreshDetails();
 }
@@ -818,13 +898,6 @@ $('#live-locate').addEventListener('click', () => {
   runtime.rig.focus(liveModule.root);
 });
 renderLiveList();
-
-$('#choose-file').addEventListener('click', () => ($('#file') as HTMLInputElement).click());
-($('#file') as HTMLInputElement).addEventListener('change', (event) => {
-  const file = (event.currentTarget as HTMLInputElement).files?.[0];
-  if (!file) return;
-  void replaceModule(async (signal) => await createExternalModelModuleFromFile(file, signal));
-});
 
 function resize(): void {
   const width = viewport.clientWidth;

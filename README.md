@@ -28,7 +28,7 @@ npm run dev
 
 ## 三、模型预览与离线构建
 
-- **预览与导入**。开发模式下，从主界面右上角打开“原子模块预览”。可创建家具和设备样例、导入本地 GLB、查看和操作整屋中的实时模块。单独打开[预览页](http://127.0.0.1:5188/src/dev/module-preview.html)也能调试独立模型。导入预览可用于检查模型尺寸、朝向与材质。要把 Blender 模型放进正式场景，在 `src/scene/importedAssets.ts` 登记一条即可，做法见[接手教程](docs/接手教程.md#44-接入-blender-模型)。
+- **预览与导入**。开发模式下，从主界面右上角打开“原子模块预览”，可创建家具和设备样例、查看和操作整屋中的实时模块，并在视窗中查看所选模块的预览副本。要把 Blender 模型放进正式场景，在 `src/scene/importedAssets.ts` 登记一条即可，做法见[接手教程](docs/接手教程.md#44-接入-blender-模型)。
 - **构建与交付**。`npm run typecheck` 检查类型，`npm run build` 生成 `dist/index.html`，可以用 Chrome 或 Edge 直接打开离线运行。执行 `bash scripts/package.sh` 生成 `release/` 下的演示 HTML 和源码 ZIP。源码 ZIP 含操作说明引用的截图和 [答辩汇报 PPT](docs/答辩汇报.pptx)。安装 Typst 后，脚本同时生成操作说明 PDF。可用 `TYPST` 指定 Typst 的路径。
 - **验收**。`bash scripts/check_all.sh` 依次跑类型检查、构建、离线打开和全部浏览器检查，最后打印汇总表（约 20 分钟；`QUICK=1` 时约 6 分钟）。每个检查的用途和通过标准见[接手教程第五节](docs/接手教程.md#五验收要求)。
 
