@@ -445,23 +445,69 @@ export class Environment {
       g.add(mesh);
       return mesh;
     };
-    // 道路、路缘石、人行道（延伸至 ±460m 顺滑没入远雾）
+    // 道路、路缘石、人行道（主干道延伸至 ±460m，东向南北社区支路延伸至 +320m 顺滑没入远雾）
     flat(-21.5, -14.5, -460, 460, 'asphalt', -0.005);
-    for (const x of [-21.6, -14.4]) g.add(box(0.2, 0.12, 920, 'stone', x, -0.02, 0, { cast: false }));
-    flat(-14.3, -13.1, -460, 460, 'paving', 0.003);
+    // 西侧主路缘石与人行道（通长连续）
+    g.add(box(0.2, 0.12, 920, 'stone', -21.6, -0.02, 0, { cast: false }));
     flat(-25.5, -21.7, -460, 460, 'paving', 0.003);
+
+    // 东侧主路缘石与人行道在北支路 [-17.5, -13.0] 与南支路 [13.5, 18.5] T 型路口处自然断开衔接
+    const addCurbZ = (x: number, z0: number, z1: number) => {
+      g.add(box(0.2, 0.12, z1 - z0, 'stone', x, -0.02, (z0 + z1) / 2, { cast: false }));
+    };
+    const addCurbX = (x0: number, x1: number, z: number) => {
+      g.add(box(x1 - x0, 0.12, 0.18, 'stone', (x0 + x1) / 2, -0.02, z, { cast: false }));
+    };
+    addCurbZ(-14.4, -460, -17.5);
+    addCurbZ(-14.4, -13.0, 13.5);
+    addCurbZ(-14.4, 18.5, 460);
+    flat(-14.3, -13.1, -460, -17.68, 'paving', 0.003);
+    flat(-14.3, -13.1, -12.82, 13.32, 'paving', 0.003);
+    flat(-14.3, -13.1, 18.68, 460, 'paving', 0.003);
+
+    // 北支路：z ∈ [-17.5, -13.0]，衔接主屋后门与北侧两栋邻居住宅（y=-0.005 不影响入侵路径）
+    flat(-14.5, 320, -17.5, -13.0, 'asphalt', -0.005);
+    addCurbX(-14.3, 320, -17.59);
+    addCurbX(-14.3, 320, -12.91);
+    flat(-13.1, 320, -18.68, -17.68, 'paving', 0.003);
+    flat(-13.1, 320, -12.82, -11.82, 'paving', 0.003);
+
+    // 南支路：z ∈ [13.5, 18.5]，衔接东南与东侧邻居住宅
+    flat(-14.5, 320, 13.5, 18.5, 'asphalt', -0.005);
+    addCurbX(-14.3, 320, 13.41);
+    addCurbX(-14.3, 320, 18.59);
+    flat(-13.1, 320, 12.22, 13.32, 'paving', 0.003);
+    flat(-13.1, 320, 18.68, 19.78, 'paving', 0.003);
+
+    // 主干道与南北支路虚线标线合并进同一个 InstancedMesh（0 额外 Draw Call）
     const dashGeo = new THREE.PlaneGeometry(0.15, 2.5); dashGeo.rotateX(-Math.PI / 2);
-    const dashCount = 96;
-    const dashes = new THREE.InstancedMesh(dashGeo, new THREE.MeshStandardMaterial({ color: 0xf2f2e8, roughness: 0.8 }), dashCount);
+    const mainDashCount = 96;
+    const branchDashCount = 42;
+    const dashes = new THREE.InstancedMesh(
+      dashGeo,
+      new THREE.MeshStandardMaterial({ color: 0xf2f2e8, roughness: 0.8 }),
+      mainDashCount + branchDashCount * 2,
+    );
     const m4 = new THREE.Matrix4();
-    for (let i = 0; i < dashCount; i++) dashes.setMatrixAt(i, m4.makeTranslation(-18, 0.002, -285 + i * 6));
+    const rotDashY = new THREE.Matrix4().makeRotationY(Math.PI / 2);
+    let dIdx = 0;
+    for (let i = 0; i < mainDashCount; i++) {
+      dashes.setMatrixAt(dIdx++, m4.makeTranslation(-18, 0.002, -285 + i * 6));
+    }
+    for (const bz of [-15.25, 16.0]) {
+      for (let i = 0; i < branchDashCount; i++) {
+        m4.copy(rotDashY).setPosition(-10.5 + i * 6, 0.002, bz);
+        dashes.setMatrixAt(dIdx++, m4);
+      }
+    }
+    dashes.instanceMatrix.needsUpdate = true;
     g.add(dashes);
 
-    // 入户无障碍通道、车道、南露台、北后门小路
+    // 入户无障碍通道、车道、南露台、北后门小路（顺接北支路南侧人行道）
     setInfo(flat(-13.1, -8.15, 5.6, 8.2, 'paving', 0.004), { name: '无障碍入户通道', category: '适老无障碍', func: '宽 2.6m，坡度 < 1:20，与南露台及室内地面无高差，轮椅可直接进入南主入户门', maintain: '防滑铺装，状态良好' });
     setInfo(flat(DRIVEWAY.x0, DRIVEWAY.x1, DRIVEWAY.z0, DRIVEWAY.z1, 'paving', 0.005), { name: '车道与停车位', category: '室外环境', func: '透水砖铺装，配家用充电桩' });
     setInfo(flat(-8.15, 3.0, 5.6, 8.6, 'deck', 0.006), { name: '南向露台与门廊', category: '室外环境', func: '客厅与南主入户门延伸空间，也是南向双安全出口的室外集合区域' });
-    flat(1.9, 3.5, -9.4, -5.6, 'paving', 0.004);
+    flat(1.9, 3.5, -11.85, -5.6, 'paving', 0.004);
     // 露台到蓄水池的汀步
     for (let i = 0; i < 4; i++) { const st = cylinder(0.3, 0.3, 0.03, 'stone', 4.0 + i * 1.6, 0, 7.6 + Math.sin(i) * 0.3, 16); st.receiveShadow = true; g.add(st); }
     this.buildRainTank();
@@ -612,6 +658,14 @@ export class Environment {
       const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe2a8, emissiveIntensity: 0 });
       g.add(box(0.4, 0.03, 0.18, lampMat, -14.3, 4.98, z));
       this.streetLamps.push(lampMat);
+    }
+    // 社区南北支路路灯（共享一套发光材质）
+    const branchLampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe2a8, emissiveIntensity: 0 });
+    this.streetLamps.push(branchLampMat);
+    for (const [lx, lz, armDir] of [[6, -12.3, -1], [28, -12.3, -1], [4, 12.8, 1], [26, 12.8, 1]] as [number, number, number][]) {
+      g.add(cylinder(0.055, 0.075, 4.6, 'darkMetal', lx, 0, lz, 8));
+      g.add(box(0.24, 0.11, 0.56, 'darkMetal', lx, 4.6, lz + armDir * 0.28));
+      g.add(box(0.18, 0.03, 0.38, branchLampMat, lx, 4.58, lz + armDir * 0.28));
     }
     for (const [x, z] of [[-12.2, -1.6], [-10, -1.6], [-12.2, 1.2], [-10, 1.2], [9.8, 0.7], [11.8, 0.7]]) {
       g.add(cylinder(0.05, 0.05, 0.6, 'darkMetal', x, 0, z, 8));

@@ -74,31 +74,44 @@ function createAntiTilingLawnMaterial(): THREE.MeshStandardMaterial {
           vec4 texB = texture2D(map, uvB);
           vec4 sampledDiffuseColor = mix(texA, texB, smoothstep(0.25, 0.75, blendN));
 
-          // 双尺度世界坐标宏观色温/明暗斑块（大尺度 22m + 中尺度 5.5m）
+          // 多尺度世界坐标自然草甸斑块（超大尺度 66m + 大尺度 22m + 中尺度 5.5m）
+          float fieldN = lawnNoise(wp * 0.015 + vec2(4.2, 1.9)) * 0.65 + lawnNoise(wp * 0.036 + vec2(11.4, 6.8)) * 0.35;
           float macroN = lawnNoise(wp * 0.045) * 0.65 + lawnNoise(wp * 0.11 + vec2(7.3, 4.1)) * 0.35;
           float mesoN = lawnNoise(wp * 0.24 + vec2(3.1, 9.7));
 
-          // 庭院围栏内为精心养护暖润草坪，围栏外为自然柔和的郊野草地
+          // 庭院围栏内为精心养护暖润草坪，围栏外逐渐过渡为自然柔和的郊野草甸
           float inYardX = smoothstep(14.5, 11.5, abs(wp.x));
           float inYardZ = smoothstep(12.5, 9.5, abs(wp.y - 0.75));
           float yardMask = inYardX * inYardZ;
+          float outerMask = 1.0 - yardMask;
 
-          vec3 dryPatch = vec3(1.10, 1.04, 0.84);
-          vec3 lushPatch = vec3(0.84, 0.96, 0.78);
-          vec3 patchTint = mix(lushPatch, dryPatch, smoothstep(0.22, 0.80, macroN));
-          float microShade = 0.88 + 0.24 * mesoN;
+          vec3 dryPatch = vec3(1.12, 1.02, 0.78);
+          vec3 lushPatch = vec3(0.82, 0.94, 0.75);
+          vec3 patchTint = mix(lushPatch, dryPatch, smoothstep(0.20, 0.82, macroN));
+          float microShade = mix(0.84 + 0.30 * mesoN, 0.90 + 0.20 * mesoN, yardMask);
 
-          // 远处轻微降低饱和度、融入远山与大气雾
-          float distFade = smoothstep(28.0, 210.0, length(wp));
-          vec3 meadowTone = mix(vec3(0.95, 0.96, 0.90), vec3(0.82, 0.86, 0.80), distFade);
-          vec3 yardBoost = mix(meadowTone, vec3(1.03, 1.04, 0.95), yardMask);
+          // 社区绿地与远景草坪（>45m）去塑料绿：院外即柔和降饱和并带自然枯草/鼠尾草大尺度色斑，远处融向绿丘
+          float dist = length(wp);
+          float farMask = smoothstep(42.0, 145.0, dist);
+          float hillBlend = smoothstep(130.0, 255.0, dist);
+          vec3 midMeadowTint = mix(vec3(0.84, 0.90, 0.76), vec3(1.04, 0.97, 0.79), smoothstep(0.26, 0.78, fieldN));
+          vec3 wildMeadowTint = mix(vec3(0.74, 0.82, 0.67), vec3(1.08, 0.96, 0.72), smoothstep(0.22, 0.80, fieldN));
+          vec3 outerTint = mix(midMeadowTint, wildMeadowTint, farMask);
+          vec3 yardBoost = mix(outerTint, vec3(1.03, 1.04, 0.95), yardMask);
 
-          sampledDiffuseColor.rgb *= patchTint * microShade * yardBoost;
+          vec3 col = sampledDiffuseColor.rgb * patchTint * microShade * yardBoost;
+          float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+          // 院外草坪即温和压低塑料感翠绿（16%），45m 外进一步降饱和（至 42%）并顺滑融向中景绿丘
+          float desatAmt = outerMask * 0.16 + farMask * 0.26;
+          col = mix(col, vec3(luma), desatAmt);
+          col = mix(col, vec3(0.088, 0.132, 0.064) * (0.86 + 0.28 * fieldN), hillBlend * 0.44);
+
+          sampledDiffuseColor.rgb = col;
           diffuseColor *= sampledDiffuseColor;
         #endif`,
       );
   };
-  mat.customProgramCacheKey = () => 'outdoor-antitiling-lawn-v1';
+  mat.customProgramCacheKey = () => 'outdoor-antitiling-lawn-v2';
   return mat;
 }
 

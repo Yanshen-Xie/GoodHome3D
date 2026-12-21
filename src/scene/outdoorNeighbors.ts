@@ -1,8 +1,8 @@
 // 周边邻居住宅：真实建筑体块（石材勒脚、分层涂料外墙、出挑瓦片坡屋顶、檐口封檐板、二层阳台与入户雨棚）
 // + 自定义 Interior Mapping 视差窗着色器（单面网格模拟 3D 室内进深、吊顶灯、窗帘、日光反射与夜间随机暖色亮灯）。
 import * as THREE from 'three';
-import { box, mat, setInfo } from './common.js';
-import { getTexture } from './textures.js';
+import { box, setInfo } from './common.js';
+import { getTexture, getNormal } from './textures.js';
 import { getPbrSet } from './pbrTextures.js';
 
 export interface NeighborsController {
@@ -26,16 +26,21 @@ interface NeighborSpec {
   rot: number;
   roofColor: number;
   seed: number;
+  frontDepth: number;
+  backDepth: number;
+  sideL: number;
+  sideR: number;
+  walkway: 'straight' | 'southTurn';
 }
 
 const NEIGHBOR_SPECS: readonly NeighborSpec[] = [
-  { x: -33, z: -14, w: 12, d: 9, h: 6.4, color: 0xe6dac7, rot: Math.PI / 2, roofColor: 0x5c473e, seed: 11 },
-  { x: -33, z: 8, w: 11, d: 9, h: 6.4, color: 0xd9dfe4, rot: Math.PI / 2, roofColor: 0x454b54, seed: 23 },
-  { x: -33, z: 30, w: 12, d: 9, h: 3.4, color: 0xede4d5, rot: Math.PI / 2, roofColor: 0x6e4b3c, seed: 37 },
-  { x: 0, z: -26, w: 14, d: 9, h: 6.4, color: 0xe5dfd3, rot: 0, roofColor: 0x494f57, seed: 51 },
-  { x: 22, z: -24, w: 10, d: 9, h: 3.4, color: 0xdcd5c8, rot: 0, roofColor: 0x5a6353, seed: 67 },
-  { x: 28, z: 4, w: 12, d: 9, h: 6.4, color: 0xe4d9c6, rot: -Math.PI / 2, roofColor: 0x66493d, seed: 83 },
-  { x: 26, z: 26, w: 11, d: 9, h: 6.4, color: 0xd9e0e4, rot: Math.PI, roofColor: 0x48505a, seed: 97 },
+  { x: -33, z: -14, w: 12, d: 9, h: 6.4, color: 0xe6dac7, rot: Math.PI / 2, roofColor: 0x5c473e, seed: 11, frontDepth: 2.95, backDepth: 2.8, sideL: 2.4, sideR: 2.4, walkway: 'straight' },
+  { x: -33, z: 8, w: 11, d: 9, h: 6.4, color: 0xd9dfe4, rot: Math.PI / 2, roofColor: 0x454b54, seed: 23, frontDepth: 2.95, backDepth: 2.8, sideL: 2.4, sideR: 2.4, walkway: 'straight' },
+  { x: -33, z: 30, w: 12, d: 9, h: 3.4, color: 0xede4d5, rot: Math.PI / 2, roofColor: 0x6e4b3c, seed: 37, frontDepth: 2.95, backDepth: 2.8, sideL: 2.4, sideR: 2.4, walkway: 'straight' },
+  { x: 0, z: -26, w: 14, d: 9, h: 6.4, color: 0xe5dfd3, rot: 0, roofColor: 0x494f57, seed: 51, frontDepth: 2.78, backDepth: 2.8, sideL: 2.5, sideR: 2.5, walkway: 'straight' },
+  { x: 22, z: -24, w: 10, d: 9, h: 3.4, color: 0xdcd5c8, rot: 0, roofColor: 0x5a6353, seed: 67, frontDepth: 0.78, backDepth: 2.8, sideL: 2.4, sideR: 2.4, walkway: 'straight' },
+  { x: 28, z: 4, w: 12, d: 9, h: 6.4, color: 0xe4d9c6, rot: -Math.PI / 2, roofColor: 0x66493d, seed: 83, frontDepth: 3.1, backDepth: 2.6, sideL: 2.4, sideR: 2.15, walkway: 'southTurn' },
+  { x: 26, z: 26, w: 11, d: 9, h: 6.4, color: 0xd9e0e4, rot: Math.PI, roofColor: 0x48505a, seed: 97, frontDepth: 1.68, backDepth: 2.8, sideL: 2.4, sideR: 2.4, walkway: 'straight' },
 ];
 
 /** 创建共享的 Interior Mapping 视差窗着色器（借鉴 three-fenestra 思路，纯数学光线-房间盒求交，0 外部贴图体积） */
@@ -325,7 +330,106 @@ export function buildNeighborHouses(group: THREE.Group): NeighborsController {
     side: THREE.DoubleSide,
   });
   const soffitMat = new THREE.MeshStandardMaterial({ color: 0xdad5cc, roughness: 0.85 });
-  ownedMaterials.push(frameMat, trimMat, plinthMat, doorMat, railGlassMat, soffitMat);
+  const pavingPbr = getPbrSet('paving');
+  const yardPavingMat = new THREE.MeshStandardMaterial({
+    map: pavingPbr ? pavingPbr.map : getTexture('paving'),
+    normalMap: pavingPbr?.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.72, 0.72),
+    aoMap: pavingPbr?.ormMap ?? null,
+    aoMapIntensity: 0.68,
+    roughnessMap: pavingPbr?.ormMap ?? null,
+    color: 0xe7e2d8,
+    roughness: 1.0,
+    metalness: 0,
+  });
+  const fenceWoodMat = new THREE.MeshStandardMaterial({
+    map: getTexture('woodGrain'),
+    color: 0xa4825c,
+    roughness: 0.72,
+    metalness: 0,
+  });
+  const hedgeMat = new THREE.MeshStandardMaterial({
+    map: getTexture('grass'),
+    normalMap: getNormal('grass', 1.4),
+    normalScale: new THREE.Vector2(0.65, 0.65),
+    color: 0x4c683f,
+    roughness: 0.94,
+    metalness: 0,
+  });
+  ownedMaterials.push(frameMat, trimMat, plinthMat, doorMat, railGlassMat, soffitMat, yardPavingMat, fenceWoodMat, hedgeMat);
+
+  /** 添加铺装入户小径或门前小坪（按实际尺寸缩放 UV，并登记几何体释放） */
+  const addFlatPaving = (parent: THREE.Group, pw: number, pd: number, cx: number, cz: number, py = 0.004) => {
+    const pg = new THREE.PlaneGeometry(pw, pd);
+    pg.rotateX(-Math.PI / 2);
+    const uv = pg.attributes.uv;
+    const tile = 2.0;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * (pw / tile), uv.getY(i) * (pd / tile));
+    }
+    ownedGeometries.push(pg);
+    const mesh = new THREE.Mesh(pg, yardPavingMat);
+    mesh.position.set(cx, py, cz);
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+  };
+
+  /** 添加一段低矮院落围篱（石材低矮压顶底座 + 立柱 + 横栏），并可选内侧贴边绿篱 */
+  const addYardFenceSegment = (
+    parent: THREE.Group,
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    railMat: THREE.Material,
+    withHedge: boolean,
+    hedgeInX: number,
+    hedgeInZ: number,
+  ) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.35) return;
+    const alongX = Math.abs(dx) >= Math.abs(dz);
+    const mx = (x0 + x1) / 2;
+    const mz = (z0 + z1) / 2;
+
+    // 20cm 高花岗岩矮墙基座
+    parent.add(box(alongX ? len : 0.14, 0.22, alongX ? 0.14 : len, plinthMat, mx, -0.02, mz, { cast: false }));
+    // 两道水平围栏横条
+    for (const ry of [0.40, 0.70]) {
+      parent.add(box(alongX ? len : 0.045, 0.075, alongX ? 0.045 : len, railMat, mx, ry, mz, { cast: false }));
+    }
+    // 间隔立柱（每 ~2.6m 一根）
+    const spans = Math.max(1, Math.round(len / 2.6));
+    for (let i = 0; i <= spans; i++) {
+      const t = i / spans;
+      const px = x0 + dx * t;
+      const pz = z0 + dz * t;
+      const isEnd = i === 0 || i === spans;
+      const pw = isEnd ? 0.16 : 0.10;
+      const ph = isEnd ? 0.88 : 0.82;
+      parent.add(box(pw, ph, pw, isEnd ? plinthMat : railMat, px, -0.02, pz, { cast: false }));
+      if (isEnd) parent.add(box(pw + 0.05, 0.045, pw + 0.05, trimMat, px, ph - 0.02, pz, { cast: false }));
+    }
+    // 内侧修剪规整的低矮常绿绿篱
+    if (withHedge && len > 1.2) {
+      const hLen = len - 0.45;
+      parent.add(
+        box(
+          alongX ? hLen : 0.32,
+          0.52,
+          alongX ? 0.32 : hLen,
+          hedgeMat,
+          mx + hedgeInX * 0.28,
+          -0.01,
+          mz + hedgeInZ * 0.28,
+          { cast: false },
+        ),
+      );
+    }
+  };
 
   for (const spec of NEIGHBOR_SPECS) {
     const { x, z, w, d, h, color, rot, roofColor, seed } = spec;
@@ -493,9 +597,69 @@ export function buildNeighborHouses(group: THREE.Group): NeighborsController {
       }
     }
 
+    // 5. 邻里院落入户小径与低矮围篱/绿篱（全部使用本地坐标并随 house 静态合批）
+    const { frontDepth, backDepth, sideL, sideR, walkway } = spec;
+    const xMin = -w / 2 - sideL;
+    const xMax = w / 2 + sideR;
+    const zMin = -d / 2 - backDepth;
+    const zMax = d / 2 + frontDepth;
+    const railMat = seed % 2 === 0 ? frameMat : fenceWoodMat;
+    const gateHalf = 0.92;
+
+    if (walkway === 'straight') {
+      // 门前石材入户直道（从台阶直抵社区人行道边，含两侧石材收边条）
+      const pathW = 1.48;
+      const pathZ0 = d / 2 + 0.05;
+      const pathZ1 = zMax + 0.14;
+      const pathLen = pathZ1 - pathZ0;
+      addFlatPaving(house, pathW, pathLen, doorX, (pathZ0 + pathZ1) / 2, 0.004);
+      // 门前小玄关坪
+      addFlatPaving(house, 2.2, 0.92, doorX, d / 2 + 0.48, 0.0045);
+      for (const sx of [-1, 1]) {
+        house.add(box(0.07, 0.035, pathLen, plinthMat, doorX + sx * (pathW / 2 + 0.035), -0.006, (pathZ0 + pathZ1) / 2, { cast: false }));
+      }
+      // 入口两侧小门柱（带浅色柱帽）
+      for (const sx of [-1, 1]) {
+        const gx = doorX + sx * gateHalf;
+        house.add(box(0.22, 1.02, 0.22, plinthMat, gx, -0.02, zMax, { cast: false }));
+        house.add(box(0.28, 0.055, 0.28, trimMat, gx, 1.0, zMax, { cast: false }));
+      }
+      // 前围篱在入口处自然留口，其余三侧连续合围
+      const frontHedge = frontDepth >= 1.5;
+      addYardFenceSegment(house, xMin, zMax, doorX - gateHalf, zMax, railMat, frontHedge, 0, -1);
+      addYardFenceSegment(house, doorX + gateHalf, zMax, xMax, zMax, railMat, frontHedge, 0, -1);
+      addYardFenceSegment(house, xMin, zMin, xMax, zMin, railMat, false, 0, 1);
+      addYardFenceSegment(house, xMin, zMin, xMin, zMax, railMat, true, 1, 0);
+      addYardFenceSegment(house, xMax, zMin, xMax, zMax, railMat, true, -1, 0);
+    } else {
+      // 东侧邻居（N6）L 型入户花园小径：由西向正门引出后向南顺接南支路北侧人行道
+      const pathW = 1.44;
+      const turnZ = d / 2 + 1.95;
+      // 门前直出段
+      const seg1Len = turnZ + pathW / 2 - (d / 2 + 0.05);
+      addFlatPaving(house, pathW, seg1Len, doorX, d / 2 + 0.05 + seg1Len / 2, 0.004);
+      addFlatPaving(house, 2.2, 0.92, doorX, d / 2 + 0.48, 0.0045);
+      // 转向南支路人行道段（local +x 即世界 +z）
+      const seg2X0 = doorX - pathW / 2;
+      const seg2X1 = xMax + 0.16;
+      addFlatPaving(house, seg2X1 - seg2X0, pathW, (seg2X0 + seg2X1) / 2, turnZ, 0.0042);
+      // 南侧入口门柱（衔接南支路人行道）
+      for (const sz of [-1, 1]) {
+        const gz = turnZ + sz * gateHalf;
+        house.add(box(0.22, 1.02, 0.22, plinthMat, xMax, -0.02, gz, { cast: false }));
+        house.add(box(0.28, 0.055, 0.28, trimMat, xMax, 1.0, gz, { cast: false }));
+      }
+      // 西/北/东三侧连续围篱，南侧在 L 型入口处留口
+      addYardFenceSegment(house, xMin, zMax, xMax, zMax, railMat, true, 0, -1);
+      addYardFenceSegment(house, xMin, zMin, xMax, zMin, railMat, false, 0, 1);
+      addYardFenceSegment(house, xMin, zMin, xMin, zMax, railMat, true, 1, 0);
+      addYardFenceSegment(house, xMax, zMin, xMax, turnZ - gateHalf, railMat, true, -1, 0);
+      addYardFenceSegment(house, xMax, turnZ + gateHalf, xMax, zMax, railMat, false, -1, 0);
+    }
+
     house.position.set(x, 0, z);
     house.rotation.y = rot;
-    setInfo(house, { name: '邻居住宅', category: '室外环境', func: '周边现代独栋住宅建筑群（带视差室内窗与昼夜灯光联动）' });
+    setInfo(house, { name: '邻居住宅', category: '室外环境', func: '周边现代独栋住宅建筑群（带独立院落围篱、入户小径、视差室内窗与昼夜灯光联动）' });
     group.add(house);
   }
 
