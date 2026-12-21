@@ -74,7 +74,7 @@ export function roomCenter(r: Room) {
 }
 
 /** 由高度判断楼层 */
-export function floorOfY(y) {
+export function floorOfY(y: number): number {
   return y > FLOOR_H - 0.8 ? 1 : 0;
 }
 
@@ -82,10 +82,46 @@ export function floorOfY(y) {
 // openings: 洞口，a/b 为沿墙方向的起止坐标，bottom/top 为洞口底部 / 顶部相对本层地面的高度，
 //   kind: 'window' | 'door' | 'slide'（推拉门）| 'opening'（敞开的门洞）
 // exterior: 外墙朝外的一侧
-const win = (a, b, id, room, bottom = 0.9, top = 2.3) => ({ a, b, bottom, top, kind: 'window', id, room });
-const door = (a, b, id, room, hinge, swing, extra = {}) => ({ a, b, bottom: 0, top: 2.2, kind: 'door', id, room, hinge, swing, ...extra });
+export type OpeningKind = 'window' | 'door' | 'slide' | 'opening';
 
-export const WALLS = [
+export interface WallOpening {
+  readonly a: number;
+  readonly b: number;
+  readonly bottom: number;
+  readonly top: number;
+  readonly kind: OpeningKind;
+  readonly id: string;
+  readonly room: string;
+  readonly hinge?: 'a' | 'b';
+  readonly swing?: 1 | -1;
+  readonly exit?: boolean;
+  readonly fireDoor?: boolean;
+}
+
+export interface WallDef {
+  readonly id: string;
+  readonly floor: number;
+  readonly x1: number;
+  readonly z1: number;
+  readonly x2: number;
+  readonly z2: number;
+  readonly exterior?: WallSide;
+  readonly extendStart?: boolean;
+  readonly openings: readonly WallOpening[];
+}
+
+const win = (a: number, b: number, id: string, room: string, bottom = 0.9, top = 2.3): WallOpening => ({ a, b, bottom, top, kind: 'window', id, room });
+const door = (
+  a: number,
+  b: number,
+  id: string,
+  room: string,
+  hinge: 'a' | 'b',
+  swing: 1 | -1,
+  extra: Partial<WallOpening> = {},
+): WallOpening => ({ a, b, bottom: 0, top: 2.2, kind: 'door', id, room, hinge, swing, ...extra });
+
+export const WALLS: readonly WallDef[] = [
   // ===== 一层外墙（x∈[-7.5,7.5], z∈[-5.5,5.5]） =====
   { id: 'n1', floor: 0, x1: -7.5, z1: -5.5, x2: 7.5, z2: -5.5, exterior: '-z', openings: [
     win(-6.1, -4.3, 'w-guest1-n', 'guest1'),
@@ -198,7 +234,7 @@ export const STAIR = {
  * 楼梯表面高度：(x,z) 在梯段或休息平台上时返回该处台阶面的高度，否则返回 null。
  * 用于漫游时上下楼和人物沿楼梯行走。
  */
-export function stairHeight(x, z) {
+export function stairHeight(x: number, z: number): number | null {
   const { flight1: f1, flight2: f2, zLow, zHigh, landing } = STAIR;
   // 梯段南端向外多留 0.25m（与导航网格的格子边界衔接，避免出现走不上去的缝）
   if (z < landing.z0 || z > zLow + 0.25 || x < f1.x0 || x > f2.x1) return null;

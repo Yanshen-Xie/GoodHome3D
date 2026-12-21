@@ -1,10 +1,10 @@
 // 分层查看：楼层显示、剖切高度、图层开关、环境参数热力图（每层一张）、活动热力图、地下蓄水池剖切。
 import * as THREE from 'three';
-import { INDOOR_ROOMS, roomCenter, roomAt, floorOfY, FLOORS } from '../scene/layout.js';
+import { INDOOR_ROOMS, roomCenter, roomAt, floorOfY, FLOORS, type Room } from '../scene/layout.js';
 import { sectionPlane } from '../scene/common.js';
-import { METRICS } from '../systems/envModel.js';
+import { METRICS, type EnvMetricKey } from '../systems/envModel.js';
 import { colorMap } from '../systems/heatmap.js';
-import { section, subTabs, toggle, slider, buttonGroup, button, el } from '../ui/ui.js';
+import { section, subTabs, toggle, slider, buttonGroup, button, el, type Refreshable } from '../ui/ui.js';
 import type { HeatmapControl, HeatmapMetric, LayersServices } from './services.js';
 
 // “三口之家 + 老人”一天的典型作息：[成员, 楼层, 地点(x,z), 小时, 是否睡眠]
@@ -20,16 +20,15 @@ const FAMILY_DAY: [string, number, [number, number], number, boolean?][] = [
 interface HeatSource { x: number; z: number; r: number; value: number; room: string; floor: number }
 
 export class LayersFeature implements HeatmapControl {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare app: LayersServices;
-  declare cutSlider: any;
-  declare groupBtns: any;
-  declare layerToggles: (HTMLDivElement & { refresh(): void })[];
-  declare legend: any;
-  declare metric: HeatmapMetric;
+  app: LayersServices;
+  cutSlider?: Refreshable<HTMLDivElement>;
+  groupBtns?: Refreshable<HTMLDivElement>;
+  layerToggles: Refreshable<HTMLDivElement>[] = [];
+  legend: HTMLElement;
+  metric: HeatmapMetric;
   private readonly metricListeners: (() => void)[] = [];
-  declare suggest: any;
-  declare valueLabels: any;
+  declare suggest: HTMLDivElement;
+  valueLabels: ReturnType<LayersServices['makeLabel']>[];
 
   constructor(app: LayersServices) {
     this.app = app;
@@ -42,7 +41,7 @@ export class LayersFeature implements HeatmapControl {
       l.userData.room = r;
       return l;
     });
-    this.legend = document.getElementById('legend');
+    this.legend = document.getElementById('legend')!;
     this.buildFamilyActivity();
   }
 
@@ -102,9 +101,9 @@ export class LayersFeature implements HeatmapControl {
   }
 
   // 局部差异源：空调出风口、开着的窗户、灶台、人……（每个源带楼层）
-  sources(metric) {
+  sources(metric: EnvMetricKey) {
     const app = this.app, env = app.envModel, out: HeatSource[] = [];
-    const add = (x, z, floor, r, value) => { const rm = roomAt(x, z, floor); if (rm && !rm.outdoor) out.push({ x, z, r, value, room: rm.id, floor }); };
+    const add = (x: number, z: number, floor: number, r: number, value: number) => { const rm = roomAt(x, z, floor); if (rm && !rm.outdoor) out.push({ x, z, r, value, room: rm.id, floor }); };
     const registry = app.devices.registry;
     for (const d of registry.byType('ac')) {
       const climate = registry.getClimate(d.id);
@@ -129,7 +128,8 @@ export class LayersFeature implements HeatmapControl {
     const ventilation = registry.getVentilation('fresh-air');
     if (metric === 'pm' && ventilation?.isOn()) for (const v of ventilation.getOutlets?.() ?? []) add(v.x, v.z, v.floor, 1.3, 3);
     if (metric === 'temp' && app.sun.elevation > 5 && app.clock.weather !== 'rainy' && !app.home.shadingOn) {
-      for (const [x, room, f] of [[-4.6, 'living', 0], [1.4, 'hall1', 0], [5.25, 'elder', 0], [-5.3, 'study', 1], [-0.2, 'family', 1], [5.3, 'guest', 1]]) add(x, 4.3, f, 1.6, env.rooms[room].temp + 2.5 * app.sunFactor);
+      const sunSpots: readonly [number, string, number][] = [[-4.6, 'living', 0], [1.4, 'hall1', 0], [5.25, 'elder', 0], [-5.3, 'study', 1], [-0.2, 'family', 1], [5.3, 'guest', 1]];
+      for (const [x, room, f] of sunSpots) add(x, 4.3, f, 1.6, env.rooms[room].temp + 2.5 * app.sunFactor);
     }
     return out;
   }
@@ -139,18 +139,18 @@ export class LayersFeature implements HeatmapControl {
     if (m === 'none') return;
     if (m === 'activity') { for (const h of this.heatmaps) h.drawDensity(); return; }
     const metric = METRICS[m];
-    const values = {};
+    const values: Record<string, number> = {};
     for (const r of INDOOR_ROOMS) values[r.id] = app.envModel.rooms[r.id][m];
     const src = this.sources(m);
     this.heatmaps.forEach((h, f) => h.drawField(metric, values, src.filter((s) => s.floor === f)));
     for (const l of this.valueLabels) {
-      const r = l.userData.room, v = values[r.id];
+      const r = l.userData.room as Room, v = values[r.id];
       const ok = v >= metric.good[0] && v <= metric.good[1];
       l.element.innerHTML = `${r.name} <b style="color:${ok ? '#2e9d57' : '#d64541'}">${v.toFixed(metric.digits)}</b>${metric.unit}`;
     }
   }
 
-  buildPanel(root) {
+  buildPanel(root: HTMLElement) {
     const app = this.app;
     const s1 = section('楼层与剖切', '选择只看一层或二层，或拖动剖切高度从上往下"切开"房屋，查看各层空间关系与内部布置。剖切使用裁剪平面实现：高于该高度的构件不绘制。');
     s1.append(el('div', { class: 'btns' },
@@ -161,7 +161,7 @@ export class LayersFeature implements HeatmapControl {
     ));
     this.cutSlider = slider('剖切高度', 0.6, 9.0, 0.05, () => Math.min(9, app.manualCut ?? sectionPlane.constant), (v) => app.setCut(v), (v) => (v >= 8.9 ? '不剖切' : v.toFixed(2) + ' m'));
     s1.append(this.cutSlider);
-    const layer = (label, obj) => toggle(label, () => obj.visible, (v) => { obj.visible = v; });
+    const layer = (label: string, obj: THREE.Object3D) => toggle(label, () => obj.visible, (v) => { obj.visible = v; });
     const layers = app.sceneLayers;
     this.layerToggles = [
       layer('墙体', layers.walls),
@@ -174,7 +174,7 @@ export class LayersFeature implements HeatmapControl {
     s1.append(...this.layerToggles);
 
     const s2 = section('环境参数分布', '各房间温度、湿度、PM2.5 等来自室内环境模拟（与门窗、空调、新风、日照、人员联动），按“红→黄→蓝”由高到低着色。先选参数，再选择查看一层 / 二层。');
-    this.groupBtns = buttonGroup([
+    this.groupBtns = buttonGroup<HeatmapMetric>([
       { label: '关闭', value: 'none' }, { label: '温度', value: 'temp' }, { label: '湿度', value: 'rh' },
       { label: 'PM2.5', value: 'pm' }, { label: 'CO₂', value: 'co2' }, { label: '噪声', value: 'noise' }, { label: '活动热力', value: 'activity' },
     ], () => this.metric, (v) => this.setHeatmap(v));
@@ -207,8 +207,8 @@ export class LayersFeature implements HeatmapControl {
     let total = 0;
     for (const h of this.heatmaps) for (const [k, v] of Object.entries(h.roomShares(true)) as [string, number][]) { sums[k] = v; total += v; }
     const sorted = INDOOR_ROOMS.map((r) => ({ r, s: (sums[r.id] ?? 0) / (total || 1) })).sort((a, b) => b.s - a.s);
-    const pct = (x) => (x.s * 100).toFixed(0) + '%';
-    const name = (r) => (r.floor ? '二层' : '一层') + r.name;
+    const pct = (x: { r: Room; s: number }) => (x.s * 100).toFixed(0) + '%';
+    const name = (r: Room) => (r.floor ? '二层' : '一层') + r.name;
     this.suggest.innerHTML =
       `<b>高频活动区：</b>${sorted.slice(0, 4).map((x) => `${name(x.r)}（${pct(x)}）`).join('、')}<br>` +
       `建议：高频区增加收纳和插座，加强照明与通风；厨房—餐厅—客厅动线保持通畅。<br>` +

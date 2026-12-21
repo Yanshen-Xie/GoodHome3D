@@ -10,10 +10,13 @@ import { sectionPlane } from '../scene/common.js';
 import { STATUS_COLOR, STATUS_TEXT } from '../scene/devices.js';
 import { Emitter } from '../systems/particles.js';
 import { StatusPins } from '../systems/statusPins.js';
-import { section, subTabs, collapsibleLog, button, buttonGroup, logBox, chart, chartBase, hint, el, toast, toggle } from '../ui/ui.js';
+import { section, subTabs, collapsibleLog, button, buttonGroup, logBox, chart, chartBase, hint, el, toast, toggle, type ChartContainer, type LogContainer, type Refreshable } from '../ui/ui.js';
+import type { ModuleInfoControl } from '../modules/contracts.js';
 import type { SmartServices } from './services.js';
 
-const MODES = [
+type SmartMode = 'home' | 'away' | 'sleep' | 'movie' | 'auto';
+
+const MODES: readonly { value: SmartMode; label: string }[] = [
   { value: 'home', label: '🏠 回家' }, { value: 'away', label: '🚪 离家' }, { value: 'sleep', label: '🌙 睡眠' },
   { value: 'movie', label: '🎬 观影' }, { value: 'auto', label: '👣 自动感应' },
 ];
@@ -21,47 +24,46 @@ const MODES = [
 const modeLabel = (value: string) => MODES.find((x) => x.value === value)?.label ?? value;
 
 export class SmartFeature {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare alarmTime: any;
-  declare app: SmartServices;
-  declare autoRainClose: any;
-  declare devHtml: any;
-  declare devList: any;
-  declare twinTargets: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[]; castShadow: boolean; receiveShadow: boolean; isHouse: boolean }[] | null;
-  declare twinHouseMat: THREE.MeshLambertMaterial | null;
-  declare twinFurnitureMat: THREE.MeshBasicMaterial | null;
-  declare faultId: any;
-  declare faultOriginalControls: any;
-  declare gas: any;
-  declare gasActive: any;
-  declare gasAlarm: any;
-  declare gasChart: any;
-  declare gasHistory: any;
-  declare gasLevel: any;
-  declare gasSteps: any;
-  declare gasT: any;
-  declare gasVent: any;
-  declare hazeActed: any;
-  declare hazeWatch: any;
-  declare leak: any;
-  declare logBox: any;
-  declare mode: any;
-  declare modeBtns: any;
-  declare pins: any;
-  declare presence: any;
-  declare puddle: any;
-  declare rainCloseToggle: any;
-  declare time: any;
-  declare tvCanvas: any;
-  declare tvFamilyCanvas: any;
-  declare tvFamilyLight: any;
-  declare tvFamilyOn: any;
-  declare tvFamilyTex: any;
-  declare tvLight: any;
-  declare tvOn: any;
-  declare tvTex: any;
-  declare twin: any;
-  declare twinToggle: any;
+  alarmTime: number | null = null;
+  app: SmartServices;
+  autoRainClose = true;
+  devHtml = '';
+  declare devList: HTMLDivElement;
+  twinTargets: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[]; castShadow: boolean; receiveShadow: boolean; isHouse: boolean }[] | null = null;
+  twinHouseMat: THREE.MeshLambertMaterial | null = null;
+  twinFurnitureMat: THREE.MeshBasicMaterial | null = null;
+  faultId: string | null = null;
+  faultOriginalControls: readonly ModuleInfoControl[] | undefined;
+  gas: Emitter;
+  gasActive = false;
+  gasAlarm = false;
+  declare gasChart: ChartContainer;
+  gasHistory: [number, number][];
+  gasLevel: number;
+  gasSteps: Set<string> = new Set();
+  gasT = 0;
+  gasVent = false;
+  hazeActed = false;
+  hazeWatch = false;
+  leak: { t: number; stage: number } | null = null;
+  declare logBox: LogContainer;
+  mode: SmartMode;
+  modeBtns?: Refreshable<HTMLDivElement>;
+  pins: StatusPins;
+  presence: Record<string, number>;
+  puddle: THREE.Mesh | null = null;
+  rainCloseToggle?: Refreshable<HTMLDivElement>;
+  time: number;
+  tvCanvas: HTMLCanvasElement;
+  tvFamilyCanvas: HTMLCanvasElement;
+  tvFamilyLight: THREE.PointLight;
+  tvFamilyOn: boolean;
+  tvFamilyTex: THREE.CanvasTexture;
+  tvLight: THREE.PointLight;
+  tvOn: boolean;
+  tvTex: THREE.CanvasTexture;
+  twin: boolean;
+  twinToggle?: Refreshable<HTMLDivElement>;
 
   constructor(app: SmartServices) {
     this.app = app;
@@ -113,14 +115,14 @@ export class SmartFeature {
   }
 
   // ================= 场景模式 =================
-  setMode(m) {
-    const app = this.app, devices = app.devices, registry = app.devices.registry;
+  setMode(m: SmartMode) {
+    const app = this.app, registry = app.devices.registry;
     this.mode = m;
     const dark = app.sunFactor < 0.25 || app.clock.hour < 7 || app.clock.hour > 18.5;
     const curtains = registry.byType('curtain');
     const acs = registry.byType('ac');
     const changes: string[] = [];
-    const allLights = (on) => registry.byType('light').forEach((light) => registry.setPower(light.id, on));
+    const allLights = (on: boolean) => registry.byType('light').forEach((light) => registry.setPower(light.id, on));
     registry.setPower('night-light', false);
     registry.setPower('lamp-floor', false);
     this.setTV(false);
@@ -220,7 +222,7 @@ export class SmartFeature {
     for (const p of app.people.list) if (p.mode === 'stop' && p.object.visible && !p.path.length) p.mode = 'routine';
   }
 
-  setTV(on) {
+  setTV(on: boolean) {
     this.tvOn = on;
     this.app.devices.registry.setPower('tv', on);
     this.tvLight.intensity = on ? 4.6 : 0;
@@ -232,7 +234,7 @@ export class SmartFeature {
   }
 
   drawTV() {
-    const g = this.tvCanvas.getContext('2d'), t = this.time;
+    const g = this.tvCanvas.getContext('2d')!, t = this.time;
     const grd = g.createLinearGradient(0, 0, 256, 144);
     grd.addColorStop(0, `hsl(${(t * 20) % 360},60%,35%)`);
     grd.addColorStop(1, `hsl(${(t * 20 + 120) % 360},60%,20%)`);
@@ -252,7 +254,7 @@ export class SmartFeature {
   }
 
   drawFamilyTV() {
-    const g = this.tvFamilyCanvas.getContext('2d'), t = this.time + 4.5;
+    const g = this.tvFamilyCanvas.getContext('2d')!, t = this.time + 4.5;
     const grd = g.createLinearGradient(0, 0, 0, 144);
     grd.addColorStop(0, `hsl(${(205 + Math.sin(t * 0.4) * 25) % 360},65%,24%)`);
     grd.addColorStop(0.65, `hsl(${(175 + Math.cos(t * 0.35) * 30) % 360},58%,36%)`);
@@ -321,10 +323,10 @@ export class SmartFeature {
     app.flyTo([2.6, 4.8, 0.6], [6.2, 1.2, -3.5], 0.8);
   }
 
-  gasTimeline(dt) {
+  gasTimeline(dt: number) {
     const app = this.app, registry = app.devices.registry, T = (this.gasT += dt);
     const gasSensor = registry.getGasSensor('gas-detector');
-    const once = (k, fn) => { if (!this.gasSteps.has(k) && fn.cond()) { this.gasSteps.add(k); fn.run(); } };
+    const once = (k: string, fn: { cond: () => boolean; run: () => void }) => { if (!this.gasSteps.has(k) && fn.cond()) { this.gasSteps.add(k); fn.run(); } };
     // 浓度：阀门开着时持续上升，关阀后停止增加，开窗排风后快速下降
     if (registry.getValve('gas-valve')?.isOpen()) this.gasLevel = Math.min(100, this.gasLevel + dt * 4.5);
     else if (this.gasVent) this.gasLevel = Math.max(0, this.gasLevel - dt * 6);
@@ -416,10 +418,10 @@ export class SmartFeature {
     app.flyTo([3.6, 6.8, -0.8], [2.2, 3.4, -3.4], 0.8);
   }
 
-  leakTimeline(dt) {
-    const L = this.leak, app = this.app, registry = app.devices.registry;
+  leakTimeline(dt: number) {
+    const L = this.leak!, app = this.app, registry = app.devices.registry;
     L.t += dt;
-    if (L.stage < 2) this.puddle.scale.setScalar(Math.min(0.8, 0.05 + L.t * 0.12));
+    if (L.stage < 2 && this.puddle) this.puddle.scale.setScalar(Math.min(0.8, 0.05 + L.t * 0.12));
     if (L.stage === 0 && L.t > 2) {
       L.stage = 1;
       registry.setStatus('leak-bath2', 'fault');
@@ -591,7 +593,7 @@ export class SmartFeature {
     }, 300);
   }
 
-  repair(id = this.faultId) {
+  repair(id: string | null = this.faultId) {
     if (!id) return;
     const registry = this.app.devices.registry;
     const module = registry.getModule(id);
@@ -601,14 +603,14 @@ export class SmartFeature {
     registry.deleteInfoData(id, '影响');
     module.info.maintain = '2026-09 维修完成，运行正常';
     module.info.controls = this.faultOriginalControls;
-    this.faultOriginalControls = null;
+    this.faultOriginalControls = undefined;
     this.logBox.add(this.clock(), `${module.info.name} 维修完成，恢复正常`, 'ok');
     this.faultId = null;
     this.app.selection.select(module.root);
   }
 
   // ================= 面板 =================
-  buildPanel(root) {
+  buildPanel(root: HTMLElement) {
     const app = this.app;
     const s1 = section('场景模式', '一键切换生活场景，灯光（亮度、色温）、窗帘、空调、新风、电视、门锁协同变化。“自动感应”模式下，人体存在传感器检测到有人就开灯，走廊灯随人员移动依次点亮。');
     this.modeBtns = buttonGroup(MODES, () => this.mode, (v) => this.setMode(v));
@@ -696,7 +698,9 @@ export class SmartFeature {
     if (html !== this.devHtml) {
       this.devHtml = html;
       this.devList.innerHTML = html;
-      for (const item of this.devList.children) item.onclick = () => app.selection.selectDevice(item.dataset.id);
+      for (const item of Array.from(this.devList.children) as HTMLElement[]) {
+        item.onclick = () => { if (item.dataset.id) app.selection.selectDevice(item.dataset.id); };
+      }
     }
   }
 
@@ -718,7 +722,7 @@ export class SmartFeature {
   enter() {}
   leave() { if (this.twin) this.setTwin(false); }
 
-  update(dt, active) {
+  update(dt: number, _active: boolean) {
     this.time += dt;
     const actualTvOn = !!this.app.devices.registry.getPower('tv')?.isOn();
     if (actualTvOn !== this.tvOn) {
@@ -738,7 +742,7 @@ export class SmartFeature {
     this.pins.update(this.time);
   }
 
-  slowUpdate(dt, active) {
+  slowUpdate(_dt: number, active: boolean) {
     if (this.mode === 'auto' || this.mode === 'home') this.presenceControl();
     this.hazeControl();
     this.rainControl();

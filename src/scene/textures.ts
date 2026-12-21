@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { getPbrSet } from './pbrTextures.js';
 
 // 简单的可复现随机数（同一种纹理每次生成都一样）
-function rng(seed) {
+function rng(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -20,7 +20,7 @@ function canvas(size = 512): [HTMLCanvasElement, CanvasRenderingContext2D] {
 }
 
 // 给整张图加细小的明暗噪点，让表面不那么"塑料"
-function noise(ctx, size, amount, seed) {
+function noise(ctx: CanvasRenderingContext2D, size: number, amount: number, seed: number) {
   const r = rng(seed);
   const img = ctx.getImageData(0, 0, size, size);
   for (let i = 0; i < img.data.length; i += 4) {
@@ -30,7 +30,7 @@ function noise(ctx, size, amount, seed) {
   ctx.putImageData(img, 0, 0);
 }
 
-function toTexture(c, worldSize, srgb = true) {
+function toTexture(c: HTMLCanvasElement, worldSize: number, srgb = true): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 8;
@@ -39,7 +39,7 @@ function toTexture(c, worldSize, srgb = true) {
   return t;
 }
 
-const painters = {
+const painters: Record<string, () => THREE.CanvasTexture> = {
   // 木地板：长条木板错缝排列，每块颜色略有差异，带木纹
   woodFloor() {
     const S = 512, [c, g] = canvas(S), r = rng(7);
@@ -466,12 +466,12 @@ Object.assign(painters, {
  * 法线 = normalize(-dh/dx · 强度, -dh/dy · 强度, 1)，再编码到 0~255。
  * 这样砖缝、瓦片、木板缝在光照下会有凹凸感（凹凸贴图 / 法线贴图）。
  */
-function normalFromTexture(tex, strength = 2) {
-  const src = tex.image;
+function normalFromTexture(tex: THREE.Texture, strength = 2): THREE.CanvasTexture {
+  const src = tex.image as HTMLCanvasElement;
   const W = src.width, H = src.height;
-  const g = src.getContext('2d');
+  const g = src.getContext('2d')!;
   const d = g.getImageData(0, 0, W, H).data;
-  const h = (x, y) => { x = (x + W) % W; y = (y + H) % H; const i = (y * W + x) * 4; return (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; };
+  const h = (x: number, y: number) => { x = (x + W) % W; y = (y + H) % H; const i = (y * W + x) * 4; return (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255; };
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const out = c.getContext('2d')!.createImageData(W, H);
@@ -493,13 +493,13 @@ function normalFromTexture(tex, strength = 2) {
   return t;
 }
 
-const normalCache = new Map();
+const normalCache = new Map<string, THREE.Texture>();
 /** 取得某张纹理对应的法线贴图（9 套核心建筑主材优先返回真实切线空间 PBR 法线） */
-export function getNormal(name, strength) {
+export function getNormal(name: string, strength?: number): THREE.Texture {
   const pbr = getPbrSet(name);
   if (pbr) return pbr.normalMap;
   if (!normalCache.has(name)) normalCache.set(name, normalFromTexture(getTexture(name), strength));
-  return normalCache.get(name);
+  return normalCache.get(name)!;
 }
 
 /** 为柏油路与室内特色壁纸生成柔和的线性粗糙度贴图（分离颗粒/织物/暗纹的哑光层次，消除塑料感） */
@@ -638,9 +638,9 @@ export function getRoughness(name: string): THREE.Texture | null {
   return tex;
 }
 
-const cache = new Map();
+const cache = new Map<string, THREE.Texture>();
 /** 取得一张贴图（9 套核心建筑主材返回真实 CC0 PBR Albedo，其余程序化生成，同名只建一次） */
-export function getTexture(name) {
+export function getTexture(name: string): THREE.Texture {
   const pbr = getPbrSet(name);
   if (pbr) return pbr.map;
   if (!cache.has(name)) {
@@ -648,11 +648,14 @@ export function getTexture(name) {
     if (!p) throw new Error('未知纹理: ' + name);
     cache.set(name, p());
   }
-  return cache.get(name);
+  return cache.get(name)!;
 }
 
 /** 生成一张带文字的贴图（用于出口标志、屏幕等） */
-export function textTexture(lines, { w = 256, h = 128, bg = '#1a7f3c', fg = '#ffffff', font = 'bold 48px sans-serif' } = {}) {
+export function textTexture(
+  lines: string | readonly string[],
+  { w = 256, h = 128, bg = '#1a7f3c', fg = '#ffffff', font = 'bold 48px sans-serif' } = {},
+): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d')!;

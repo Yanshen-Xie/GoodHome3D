@@ -3,24 +3,45 @@ import * as THREE from 'three';
 import { el, toggle, slider, button } from '../ui/ui.js';
 import { sectionPlane } from '../scene/common.js';
 import { STATUS_TEXT } from '../scene/devices.js';
+import type { DeviceRegistry } from '../scene/deviceRegistry.js';
+import type { DeviceStatus, ModuleInfoControl } from '../modules/contracts.js';
 import { roomById } from '../scene/layout.js';
 import { Disposer } from './disposer.js';
 
+export interface SelectionApp {
+  scene: THREE.Scene;
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.Camera;
+  pickables: THREE.Object3D[];
+  rig: { focus(obj: THREE.Object3D): void };
+  devices: { registry: DeviceRegistry };
+}
+
+interface PickedInfo {
+  name?: string;
+  category?: string;
+  room?: string;
+  status?: DeviceStatus;
+  func?: string;
+  maintain?: string;
+  data?: Record<string, unknown>;
+  controls?: readonly (ModuleInfoControl & { fmt?: (v: number) => string | number })[];
+}
+
 export class Selection {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare app: any;
-  declare controlsBox: any;
-  declare dataTable: any;
-  declare helper: any;
-  declare mouse: any;
-  declare onSelect: any;
-  declare panel: any;
-  declare raycaster: any;
-  declare selected: any;
-  declare selectedInstanceId: number | null;
+  app: SelectionApp;
+  controlsBox: HTMLElement | null = null;
+  dataTable: HTMLTableElement | null = null;
+  helper: THREE.Box3Helper;
+  mouse: THREE.Vector2;
+  onSelect: ((obj: THREE.Object3D | null) => void) | null;
+  panel: HTMLElement;
+  raycaster: THREE.Raycaster;
+  selected: THREE.Object3D | null;
+  selectedInstanceId: number | null;
   private readonly events = new Disposer();
 
-  constructor(app) {
+  constructor(app: SelectionApp) {
     this.app = app;
     this.raycaster = new THREE.Raycaster();
     this.mouse = new THREE.Vector2();
@@ -28,10 +49,10 @@ export class Selection {
     this.selectedInstanceId = null;
     this.helper = new THREE.Box3Helper(new THREE.Box3(), 0xffb300);
     this.helper.visible = false;
-    this.helper.material.depthTest = false;
+    (this.helper.material as THREE.Material).depthTest = false;
     this.helper.renderOrder = 10;
     app.scene.add(this.helper);
-    this.panel = document.getElementById('info');
+    this.panel = document.getElementById('info')!;
     this.onSelect = null;
 
     // 区分"点击"和"拖动旋转视角"：按下和抬起位置相差很小才算点击
@@ -48,12 +69,12 @@ export class Selection {
   }
 
   // 物体及其所有父节点都可见，才算可见
-  visible(o) {
-    for (let p = o; p; p = p.parent) if (!p.visible) return false;
+  visible(o: THREE.Object3D | null): boolean {
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
     return true;
   }
 
-  pick(cx, cy) {
+  pick(cx: number, cy: number) {
     const r = this.app.renderer.domElement.getBoundingClientRect();
     this.mouse.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.mouse, this.app.camera);
@@ -61,11 +82,12 @@ export class Selection {
     for (const h of hits) {
       if (!this.visible(h.object) || h.object.userData.noPick) continue;
       // 被剖切平面切掉的部分不能点
-      const m = Array.isArray(h.object.material) ? h.object.material[h.face?.materialIndex ?? 0] : h.object.material;
+      const mesh = h.object as THREE.Mesh;
+      const m = (Array.isArray(mesh.material) ? mesh.material[h.face?.materialIndex ?? 0] : mesh.material) as THREE.Material | undefined;
       const clipped = m?.clippingPlanes?.length && h.point.y > sectionPlane.constant;
       if (clipped) continue;
-      if (m?.opacity < 0.2 && m.transparent && !h.object.userData.info) continue;
-      let o = h.object;
+      if (m && m.opacity < 0.2 && m.transparent && !h.object.userData.info) continue;
+      let o: THREE.Object3D | null = h.object;
       while (o && !o.userData.info) o = o.parent;
       if (o) {
         const instId = (o as THREE.InstancedMesh).isInstancedMesh && typeof h.instanceId === 'number' ? h.instanceId : null;
@@ -94,7 +116,7 @@ export class Selection {
     this.helper.box.expandByScalar(0.03);
   }
 
-  select(obj, instanceId: number | null = null) {
+  select(obj: THREE.Object3D | null, instanceId: number | null = null) {
     this.selected = obj;
     this.selectedInstanceId = obj ? instanceId : null;
     if (!obj) {
@@ -110,7 +132,7 @@ export class Selection {
   }
 
   /** 按设备 id 选中并让镜头对准 */
-  selectDevice(id, focus = true) {
+  selectDevice(id: string, focus = true) {
     const root = this.app.devices.registry.getModule(id)?.root;
     if (!root) return;
     this.select(root);
@@ -132,7 +154,8 @@ export class Selection {
 
   render() {
     const obj = this.selected;
-    const info = obj.userData.info;
+    if (!obj) return;
+    const info = obj.userData.info as PickedInfo;
     const p = this.panel;
     p.innerHTML = '';
     p.append(el('button', { class: 'close', onclick: () => this.select(null) }, '×'));
@@ -164,7 +187,7 @@ export class Selection {
 
   refreshData() {
     if (!this.selected || !this.dataTable) return;
-    const info = this.selected.userData.info;
+    const info = this.selected.userData.info as PickedInfo;
     const rows = Object.entries(info.data ?? {});
     const html = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     if (this.dataTable.innerHTML !== html) this.dataTable.innerHTML = html;

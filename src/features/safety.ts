@@ -6,47 +6,49 @@
 //  4. 入侵检测：离家布防时，陌生人翻越围栏 → 红外对射、摄像头识别 → 投光灯、声光报警、推送
 //  5. 安全巡检与状态视图（绿 / 黄 / 红）
 import * as THREE from 'three';
+import type { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import type { Person } from '../characters/people.js';
 import { disposeObjectResources } from '../modules/runtime.js';
-import { EXITS, roomById, FLOORS } from '../scene/layout.js';
+import { EXITS, roomById, FLOORS, type Room } from '../scene/layout.js';
+import type { VirtualLamp } from '../systems/lightPool.js';
 import { Emitter } from '../systems/particles.js';
 import { FloorPath } from '../systems/pathViz.js';
 import { StatusPins } from '../systems/statusPins.js';
-import { section, subTabs, collapsibleLog, button, stats, logBox, toggle, el, toast } from '../ui/ui.js';
-import type { SafetyServices } from './services.js';
+import { section, subTabs, collapsibleLog, button, stats, logBox, toggle, el, toast, type LogContainer, type Refreshable } from '../ui/ui.js';
+import type { LogLevel, SafetyServices } from './services.js';
 import type { NavPoint } from '../systems/nav.js';
 
 const STOVE = { x: 7.08, y: 0.95, z: -4.15 };
 
 export class SafetyFeature {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare app: SafetyServices;
-  declare dangerRing: any;
-  declare detectBox: any;
-  declare detectLabel: any;
-  declare evacDone: any;
-  declare evacTotal: number | undefined;
-  declare evacStart: any;
-  declare evacTime: any;
-  declare fall: any;
-  declare fallActive: any;
-  declare fallLabel: any;
-  declare fireActive: any;
-  declare fireLamp: any;
-  declare fireStats: any;
-  declare flame: any;
-  declare intrusion: any;
-  declare labels: any;
-  declare logBox: any;
-  declare pinToggle: any;
-  declare pins: any;
-  declare roomGlow: any;
-  declare routes: any;
-  declare smoke: any;
-  declare sos: any;
-  declare sosLabel: any;
-  declare steps: any;
-  declare t: any;
-  declare time: any;
+  app: SafetyServices;
+  dangerRing: THREE.Mesh | null = null;
+  detectBox: THREE.Box3Helper;
+  detectLabel: CSS2DObject | null = null;
+  evacDone = 0;
+  evacTotal: number | undefined;
+  evacStart: number | undefined;
+  evacTime: number | null = null;
+  fall: { t: number; room: Room; detected: boolean } | null = null;
+  fallActive = false;
+  fallLabel: CSS2DObject | null = null;
+  fireActive = false;
+  fireLamp: VirtualLamp;
+  declare fireStats: Refreshable<HTMLDivElement>;
+  flame: Emitter;
+  intrusion: { t: number; stage: number } | null = null;
+  labels: CSS2DObject[] = [];
+  declare logBox: LogContainer;
+  declare pinToggle: Refreshable<HTMLDivElement>;
+  pins: StatusPins;
+  roomGlow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  routes: FloorPath[] = [];
+  smoke: Emitter;
+  sos: { id: string; t: number; room: Room } | null = null;
+  sosLabel: CSS2DObject | null = null;
+  steps: Set<number | string> = new Set();
+  t = 0;
+  time = 0;
 
   constructor(app: SafetyServices) {
     this.app = app;
@@ -96,11 +98,11 @@ export class SafetyFeature {
     this.sos = null;
     this.fall = null;
     this.intrusion = null;
-    this.pins = new StatusPins(app.scene, app.devices, (d) => /消防|安全/.test(d.info?.category ?? ''));
+    this.pins = new StatusPins(app.scene, app.devices, (d) => /消防|安全/.test(d.module.info?.category ?? ''));
     // 入侵检测：陌生人周围的红色识别框
     this.detectBox = new THREE.Box3Helper(new THREE.Box3(), 0xff3030);
     this.detectBox.visible = false;
-    this.detectBox.material.depthTest = false;
+    (this.detectBox.material as THREE.Material).depthTest = false;
     app.scene.add(this.detectBox);
     this.time = 0;
   }
@@ -110,7 +112,7 @@ export class SafetyFeature {
     return `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}+${this.t.toFixed(1)}s`;
   }
 
-  log(text, cls) {
+  log(text: string, cls: LogLevel) {
     this.logBox.add(this.now(), text, cls);
     this.app.log(cls === 'ok' ? 'ok' : cls === 'err' ? 'err' : 'warn', text);
   }
@@ -130,14 +132,14 @@ export class SafetyFeature {
     }
   }
 
-  highlightRoom(room) {
+  highlightRoom(room: Room) {
     this.roomGlow.scale.set(room.x1 - room.x0 - 0.2, room.z1 - room.z0 - 0.2, 1);
     this.roomGlow.position.set((room.x0 + room.x1) / 2, FLOORS[room.floor].y + 0.045, (room.z0 + room.z1) / 2);
     this.roomGlow.visible = true;
   }
 
   // 让离得最近的家属跑去某个位置（可能需要上下楼）
-  sendHelper(target, floor, onArrive) {
+  sendHelper(target: { x: number; z: number }, floor: number, onArrive: (helper: Person) => void) {
     const app = this.app;
     const helpers = [app.people.mom, app.people.girl].filter((p) => p.object.visible && p.mode !== 'fallen');
     let best: { p: (typeof helpers)[number]; len: number } | null = null;
@@ -183,7 +185,7 @@ export class SafetyFeature {
   athome() { return this.app.people.list.filter((p) => p.object.visible); }
 
   fireTimeline() {
-    const app = this.app, registry = app.devices.registry, t = this.t, once = (k, fn) => { if (t >= k && !this.steps.has(k)) { this.steps.add(k); fn(); } };
+    const app = this.app, registry = app.devices.registry, t = this.t, once = (k: number, fn: () => void) => { if (t >= k && !this.steps.has(k)) { this.steps.add(k); fn(); } };
     once(1.5, () => {
       const smokeSensor = registry.getSmokeSensor('smoke-kitchen');
       if (smokeSensor) smokeSensor.setValue(smokeSensor.getAlarmThreshold());
@@ -219,7 +221,7 @@ export class SafetyFeature {
   }
 
   /** 分别计算 p 到每个安全出口的 A* 路线（avoidDanger 表示绕开火源危险区），返回最短的 { ex, path, len } */
-  nearestExit(p, avoidDanger) {
+  nearestExit(p: Person, avoidDanger: boolean) {
     let best: { ex: (typeof EXITS)[number]; path: NavPoint[]; len: number } | null = null;
     for (const ex of EXITS) {
       const path = this.app.nav.findPath({ x: p.x, z: p.z, floor: p.floor }, { x: ex.x, z: ex.z, floor: 0 }, { avoidDanger });
@@ -237,7 +239,8 @@ export class SafetyFeature {
     this.dangerRing = new THREE.Mesh(new THREE.CircleGeometry(1.8, 48), new THREE.MeshBasicMaterial({ color: 0xff3b1f, transparent: true, opacity: 0.25, depthWrite: false }));
     this.dangerRing.rotation.x = -Math.PI / 2; this.dangerRing.position.set(STOVE.x, 0.05, STOVE.z);
     app.scene.add(this.dangerRing);
-    this.evacStart = this.t;
+    const evacStart = this.t;
+    this.evacStart = evacStart;
     app.setCut(null);
     app.viewFloor(0);
     app.flyTo([3.5, 13.5, 13.5], [0.8, 0.6, -0.4], 1.0);
@@ -266,9 +269,9 @@ export class SafetyFeature {
       p.onArrive = () => {
         p.activity = '已疏散至室外';
         this.evacDone++;
-        this.log(`${p.name} 已到达安全区域（${best.ex.name}外），用时 ${(this.t - this.evacStart).toFixed(1)} s`, 'ok');
+        this.log(`${p.name} 已到达安全区域（${best.ex.name}外），用时 ${(this.t - evacStart).toFixed(1)} s`, 'ok');
         if (this.evacDone === this.evacTotal) {
-          this.evacTime = this.t - this.evacStart;
+          this.evacTime = this.t - evacStart;
           this.log(`全员疏散完毕，总用时 ${this.evacTime.toFixed(1)} s`, 'ok');
           toast(`全员疏散完毕，用时 ${this.evacTime.toFixed(1)} 秒`, '', 4000);
         }
@@ -371,14 +374,15 @@ export class SafetyFeature {
     this.fall = { t: 0, room, detected: false };
     this.fallActive = true;
     this.log(`奶奶在${room.name}摔倒（模拟）`, 'err');
-    app.viewFloor(g.floor);
+    app.viewFloor(g.floor === 1 ? 1 : 0);
     const gy = g.floor * FLOORS[1].y;
     app.setCut(gy + 1.55);
     app.flyTo([g.x + 0.45, gy + 4.1, g.z + 1.45], [g.x, gy + 0.3, g.z], 0.8);
   }
 
-  fallTimeline(dt) {
+  fallTimeline(dt: number) {
     const f = this.fall, app = this.app, g = app.people.grandma;
+    if (!f) return;
     f.t += dt; this.t = f.t;
     const sensorId = 'presence-' + f.room.id;
     if (app.devices.registry.get(sensorId)) app.devices.registry.setInfoData(sensorId, '检测结果', f.t < 3 ? '有人（姿态：倒地）' : '有人倒地，静止 ' + f.t.toFixed(0) + ' s');
@@ -436,8 +440,9 @@ export class SafetyFeature {
     app.flyTo([17.5, 7.2, -15.5], [10.5, 0.8, -8.2], 0.8);
   }
 
-  intrusionTimeline(dt) {
+  intrusionTimeline(dt: number) {
     const I = this.intrusion, app = this.app, dev = app.devices, it = app.people.intruder;
+    if (!I) return;
     I.t += dt; this.t = I.t;
     if (I.stage === 0 && it.x < 13.1) {
       I.stage = 1;
@@ -510,7 +515,7 @@ export class SafetyFeature {
     app.flyTo([0, 15.5, 9.5], [0, 0.4, 0], 0.9);
   }
 
-  buildPanel(root) {
+  buildPanel(root: HTMLElement) {
     const app = this.app;
     const s1 = section('火灾报警与疏散', '模拟一层厨房油锅起火：烟雾沿天花板扩散，感烟探测器报警，系统自动切断燃气、打开疏散门、点亮应急照明、电梯迫降停用，并用 A* 算法为每位居民计算绕开火源的最短疏散路线（二楼的人经楼梯下楼）。');
     s1.append(el('div', { class: 'btns' },
@@ -566,7 +571,7 @@ export class SafetyFeature {
     root.append(drawer);
   }
 
-  onSelect(obj) {
+  onSelect(obj: THREE.Object3D | null) {
     const id = obj?.userData.deviceId;
     if (id === 'sos-elder' || id === 'sos-bath') {
       const info = this.app.devices.registry.getModule(id)?.info;
@@ -595,7 +600,7 @@ export class SafetyFeature {
   enter() {}
   leave() { this.pins.visible = false; this.pinToggle.refresh(); }
 
-  update(dt) {
+  update(dt: number) {
     this.time += dt;
     this.flame.update(dt);
     this.smoke.update(dt);
@@ -615,5 +620,5 @@ export class SafetyFeature {
     }
   }
 
-  slowUpdate(dt, active) { if (active) this.fireStats.refresh(); }
+  slowUpdate(_dt: number, active: boolean) { if (active) this.fireStats.refresh(); }
 }

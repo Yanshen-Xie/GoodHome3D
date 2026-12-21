@@ -15,8 +15,11 @@ import { buildOutdoorGrass } from './outdoorGrass.js';
 import type { GrassController } from './outdoorGrass.js';
 import { buildNeighborHouses } from './outdoorNeighbors.js';
 import type { NeighborsController } from './outdoorNeighbors.js';
+import type { NavWorld } from '../systems/nav.js';
 
 const LATITUDE = 23.1; // 广州纬度
+
+export type WeatherKind = 'sunny' | 'cloudy' | 'rainy';
 
 /**
  * 太阳位置（简化的天文公式）：
@@ -26,7 +29,7 @@ const LATITUDE = 23.1; // 广州纬度
  *   方位角 A（从正南起算，向西为正）= atan2(sinω, cosω·sinφ − tanδ·cosφ)
  * 返回指向太阳的单位向量（x 东、y 上、z 南）以及高度角、方位角（度）。
  */
-export function sunDirection(hour, dayOfYear) {
+export function sunDirection(hour: number, dayOfYear: number) {
   const rad = THREE.MathUtils.degToRad;
   const phi = rad(LATITUDE);
   const delta = rad(23.44 * Math.sin((2 * Math.PI * (284 + dayOfYear)) / 365));
@@ -38,7 +41,7 @@ export function sunDirection(hour, dayOfYear) {
   return { dir, elevation: THREE.MathUtils.radToDeg(h), azimuth: THREE.MathUtils.radToDeg(A) };
 }
 
-export const WEATHER = {
+export const WEATHER: Record<WeatherKind, { name: string; sun: number; turbidity: number; rayleigh: number; pv: number }> = {
   sunny: { name: '晴', sun: 1, turbidity: 2.5, rayleigh: 3.0, pv: 1 },
   cloudy: { name: '多云', sun: 0.35, turbidity: 12, rayleigh: 3.5, pv: 0.45 },
   rainy: { name: '雨', sun: 0.08, turbidity: 20, rayleigh: 4, pv: 0.12 },
@@ -115,43 +118,42 @@ function createParasolCanopyGeometry(radius = 1.44, height = 0.52, ribs = 12): T
 }
 
 export class Environment {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare animTime: number;
-  declare beamPosts: any;
+  animTime: number;
+  beamPosts: THREE.Mesh<THREE.SphereGeometry, THREE.MeshStandardMaterial>[] = [];
   declare carAnchor: THREE.Group;
-  declare carHeadlights: THREE.MeshStandardMaterial[];
-  declare carTaillights: THREE.MeshStandardMaterial[];
-  declare carShadowTex: THREE.CanvasTexture | null;
-  declare envScene: any;
-  declare envSky: any;
-  declare envTarget: any;
-  declare fence: any;
-  declare foliageCtrl: FoliageController | null;
-  declare grassCtrl: GrassController | null;
-  declare group: any;
-  declare hdriTarget: THREE.WebGLRenderTarget | null;
-  declare hemi: any;
-  declare info: any;
-  declare lastEnvKey: any;
-  declare neighborsCtrl: NeighborsController | null;
-  declare nightTarget: THREE.WebGLRenderTarget | null;
-  declare pit: any;
-  declare pitCover: any;
-  declare pmrem: any;
-  declare rain: any;
-  declare rainSpeed: any;
-  declare rainTank: any;
-  declare renderer: any;
-  declare scene: any;
-  declare shadowCenter: THREE.Vector3;
-  declare shadowHalf: number;
-  declare sky: any;
-  declare state: any;
-  declare streetLamps: any;
-  declare sun: any;
-  declare sunDir: THREE.Vector3;
+  carHeadlights: THREE.MeshStandardMaterial[];
+  carTaillights: THREE.MeshStandardMaterial[];
+  carShadowTex: THREE.CanvasTexture | null;
+  envScene: THREE.Scene;
+  envSky: Sky;
+  envTarget: THREE.WebGLRenderTarget | null;
+  declare fence: THREE.Group;
+  foliageCtrl: FoliageController | null;
+  grassCtrl: GrassController | null;
+  group: THREE.Group;
+  hdriTarget: THREE.WebGLRenderTarget | null;
+  hemi: THREE.HemisphereLight;
+  info: ReturnType<typeof sunDirection>;
+  lastEnvKey: string;
+  neighborsCtrl: NeighborsController | null;
+  nightTarget: THREE.WebGLRenderTarget | null;
+  declare pit: { x0: number; x1: number; z0: number; z1: number };
+  declare pitCover: THREE.Mesh;
+  pmrem: THREE.PMREMGenerator;
+  declare rain: THREE.LineSegments;
+  declare rainSpeed: Float32Array;
+  declare rainTank: { group: THREE.Group; water: THREE.Mesh; lid: THREE.Mesh; level: number };
+  renderer: THREE.WebGLRenderer;
+  scene: THREE.Scene;
+  shadowCenter: THREE.Vector3;
+  shadowHalf: number;
+  sky: Sky;
+  state: { hour: number; day: number; weather: WeatherKind };
+  streetLamps: THREE.MeshStandardMaterial[] = [];
+  sun: THREE.DirectionalLight;
+  sunDir: THREE.Vector3;
 
-  constructor(scene, renderer, nav) {
+  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, nav: NavWorld) {
     this.scene = scene;
     this.renderer = renderer;
     this.animTime = 0;
@@ -385,7 +387,7 @@ export class Environment {
    * 天空着色器输出的亮度很高，经过 ACES 色调映射后会发白。
    * 这里在着色器编译前插入一个亮度系数，只降低天空本身的亮度，使天空保持蓝色。
    */
-  static dimSky(sky, gain) {
+  static dimSky(sky: Sky, gain: number) {
     sky.material.uniforms.skyGain = { value: gain };
     sky.material.onBeforeCompile = (shader) => {
       shader.uniforms.skyGain = sky.material.uniforms.skyGain;
@@ -393,7 +395,7 @@ export class Environment {
     };
   }
 
-  buildGround(nav) {
+  buildGround(nav: NavWorld) {
     const g = this.group;
     const T = RAIN_TANK, pit = { x0: T.x - 1.5, x1: T.x + 1.5, z0: T.z - 1.5, z1: T.z + 1.5 };
     this.pit = pit;
@@ -433,7 +435,7 @@ export class Environment {
     this.pitCover.receiveShadow = true;
     g.add(this.pitCover);
 
-    const flat = (x0, x1, z0, z1, m, y = 0) => {
+    const flat = (x0: number, x1: number, z0: number, z1: number, m: string, y = 0) => {
       const w = x1 - x0, d = z1 - z0, x = (x0 + x1) / 2, z = (z0 + z1) / 2;
       const pg = new THREE.PlaneGeometry(w, d);
       pg.rotateX(-Math.PI / 2);
@@ -546,7 +548,7 @@ export class Environment {
   }
 
   /** 蓄水池水位 0~1 */
-  setTankLevel(v) {
+  setTankLevel(v: number) {
     const T = RAIN_TANK, w = this.rainTank.water;
     this.rainTank.level = v;
     const h = Math.max(0.02, v * (T.depth - 0.1));
@@ -557,7 +559,7 @@ export class Environment {
   getTankLevel() { return this.rainTank.level; }
 
   /** 剖切显示地下蓄水池 */
-  showTankSection(on) {
+  showTankSection(on: boolean) {
     this.rainTank.group.visible = on;
     this.pitCover.visible = !on;
     this.rainTank.lid.visible = !on;
@@ -566,22 +568,22 @@ export class Environment {
   isTankSectionVisible() { return this.rainTank.group.visible; }
 
   /** 围栏红外对射报警：探测器指示灯变亮 */
-  setPerimeterAlert(active) {
+  setPerimeterAlert(active: boolean) {
     for (const led of this.beamPosts) led.material.emissiveIntensity = active ? 4 : 1;
   }
 
   /** 功能页附加的室外小品（如电网接入电杆），随室外图层一起显示和隐藏 */
-  addProp(...objects) { this.group.add(...objects); }
+  addProp(...objects: THREE.Object3D[]) { this.group.add(...objects); }
 
-  buildGarden(nav) {
+  buildGarden(nav: NavWorld) {
     const g = this.group;
-    const block = (x0, x1, z0, z1) => nav?.blockRect(0, x0, x1, z0, z1);
+    const block = (x0: number, x1: number, z0: number, z1: number) => nav?.blockRect(0, x0, x1, z0, z1);
 
     // ---- 围栏（木栅栏，实例化渲染），西侧留出入户通道和车道，东侧留小门 ----
     const fenceMat = mat('woodLight');
     const fence = new THREE.Group();
     const postMatrices: THREE.Matrix4[] = [];
-    const addFence = (x0, z0, x1, z1) => {
+    const addFence = (x0: number, z0: number, x1: number, z1: number) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
       const alongX = z0 === z1;
       const n = Math.max(1, Math.floor(len / 0.25));
@@ -908,7 +910,7 @@ export class Environment {
   }
 
   /** 设置时间（小时，可带小数）、日期（一年中第几天）、天气 */
-  set(hour, day, weather) {
+  set(hour: number, day: number, weather: WeatherKind) {
     this.state = { hour, day, weather };
     const w = WEATHER[weather];
     const s = sunDirection(hour, day);
@@ -956,9 +958,10 @@ export class Environment {
     const fogColor = new THREE.Color(baseFogHex)
       .lerp(new THREE.Color(0xd9b89c), duskTint)
       .multiplyScalar(0.09 + 0.91 * dayFactor * (weather === 'sunny' ? 1 : weather === 'cloudy' ? 0.85 : 0.76));
-    this.scene.fog.color.copy(fogColor);
-    this.scene.fog.near = weather === 'rainy' ? 70 : weather === 'cloudy' ? 95 : 115;
-    this.scene.fog.far = weather === 'rainy' ? 350 : weather === 'cloudy' ? 450 : 540;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.copy(fogColor);
+    fog.near = weather === 'rainy' ? 70 : weather === 'cloudy' ? 95 : 115;
+    fog.far = weather === 'rainy' ? 350 : weather === 'cloudy' ? 450 : 540;
 
     this.rain.visible = weather === 'rainy';
     const isDark = dayFactor < 0.3;
@@ -966,7 +969,7 @@ export class Environment {
     for (const m of this.carHeadlights) m.emissiveIntensity = isDark ? 2.4 : 0.45;
     for (const m of this.carTaillights) m.emissiveIntensity = isDark ? 2.2 : 0.35;
 
-    this.neighborsCtrl?.updateLighting(dayFactor, s.dir, this.scene.fog.color, this.scene.fog.near, this.scene.fog.far);
+    this.neighborsCtrl?.updateLighting(dayFactor, s.dir, fog.color, fog.near, fog.far);
 
     // 环境贴图：白天用预滤波 CC0 HDRI 并随太阳方位角旋转对齐反射高光；夜间自动切深蓝夜空 PMREM
     if (this.hdriTarget) {
@@ -1045,14 +1048,14 @@ export class Environment {
     }
   }
 
-  update(dt, camera, focusTarget?: THREE.Vector3) {
+  update(dt: number, camera: THREE.Camera, focusTarget?: THREE.Vector3) {
     this.animTime += dt;
     this.foliageCtrl?.update(this.animTime, this.sunDir);
     this.grassCtrl?.update(this.animTime);
     this.updateShadowFrustum(camera, focusTarget);
     if (this.rain.visible) {
       const p = this.rain.geometry.attributes.position;
-      const a = p.array;
+      const a = p.array as Float32Array;
       for (let i = 0; i < this.rainSpeed.length; i++) {
         const dy = this.rainSpeed[i] * dt;
         a[i * 6 + 1] -= dy; a[i * 6 + 4] -= dy;

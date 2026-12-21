@@ -10,10 +10,10 @@ import type { Room } from '../scene/layout.js';
 import { box, cylinder, mat } from '../scene/common.js';
 import { sunDirection } from '../scene/environment.js';
 import { FloorPath } from '../systems/pathViz.js';
-import { section, subTabs, toggle, button, buttonGroup, stats, chart, chartBase, hint, el, toast } from '../ui/ui.js';
+import { section, subTabs, toggle, button, buttonGroup, stats, chart, chartBase, hint, el, toast, type ChartContainer, type Refreshable } from '../ui/ui.js';
 import type { OpeningHandle } from '../modules/contracts';
 import type { NavPoint, XZ } from '../systems/nav.js';
-import type { ComfortServices } from './services.js';
+import type { ComfortServices, HeatmapMetric } from './services.js';
 
 /** 一扇开着的窗户形成的气流口：室内、室外各取一个点 */
 interface WindowAirway {
@@ -32,18 +32,30 @@ interface AirPath {
   readonly spread: number;
 }
 
+interface CompiledAirPath extends AirPath {
+  readonly cum: number[];
+  readonly len: number;
+}
+
+interface AirParticleState {
+  path: CompiledAirPath;
+  s: number;
+  ox: number;
+  oy: number;
+  speed: number;
+}
+
 // ---------------- 空气流动粒子 ----------------
 class AirParticles {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare col: any;
-  declare count: any;
-  declare geo: any;
-  declare p: any;
-  declare paths: any;
-  declare points: any;
-  declare pos: any;
+  col: Float32Array;
+  count: number;
+  geo: THREE.BufferGeometry;
+  p: AirParticleState[];
+  paths: CompiledAirPath[];
+  points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
+  pos: Float32Array;
 
-  constructor(scene, count = 1600) {
+  constructor(scene: THREE.Object3D, count = 1600) {
     this.count = count;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(count * 3);
@@ -66,21 +78,23 @@ class AirParticles {
   }
 
   /** paths: [{ pts:[Vector3], color, speed, spread }] */
-  setPaths(paths) {
-    this.paths = paths.map((p) => {
+  setPaths(paths: readonly AirPath[]) {
+    this.paths = paths.map((p): CompiledAirPath => {
       const cum = [0];
       for (let i = 1; i < p.pts.length; i++) cum.push(cum[i - 1] + p.pts[i].distanceTo(p.pts[i - 1]));
-      return { ...p, cum, len: cum.at(-1) };
+      return { ...p, cum, len: cum[cum.length - 1] };
     }).filter((p) => p.len > 0.1);
     this.p = [];
-    for (let i = 0; i < this.count; i++) {
-      const path = this.paths[i % Math.max(1, this.paths.length)];
-      this.p.push({ path, s: Math.random() * (path?.len ?? 1), ox: (Math.random() - 0.5), oy: (Math.random() - 0.5), speed: 0.7 + Math.random() * 0.6 });
+    if (this.paths.length) {
+      for (let i = 0; i < this.count; i++) {
+        const path = this.paths[i % this.paths.length];
+        this.p.push({ path, s: Math.random() * path.len, ox: (Math.random() - 0.5), oy: (Math.random() - 0.5), speed: 0.7 + Math.random() * 0.6 });
+      }
     }
     this.points.visible = this.paths.length > 0;
   }
 
-  update(dt) {
+  update(dt: number) {
     if (!this.points.visible) return;
     const tmp = new THREE.Vector3(), dir = new THREE.Vector3();
     for (let i = 0; i < this.count; i++) {
@@ -130,34 +144,33 @@ function wheelchair() {
 }
 
 export class ComfortFeature {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare accessPath: any;
-  declare accessResult: any;
-  declare air: any;
-  declare airChart: any;
-  declare airKey: any;
-  declare airStats: any;
-  declare airSummary: any;
-  declare airVisToggle: any;
-  declare app: ComfortServices;
-  declare curtainToggle: any;
-  declare curveChart: any;
-  declare freshToggle: any;
-  declare history: any;
-  declare lastCurve: any;
-  declare markers: any;
-  declare metricBtns: any;
-  declare shading: any;
-  declare shadingOn: any;
-  declare shadingToggle: any;
-  declare showAir: any;
-  declare sunChart: any;
-  declare sunBusy: boolean;
+  accessPath: FloorPath | null;
+  declare accessResult: HTMLDivElement;
+  air: AirParticles;
+  declare airChart: ChartContainer;
+  airKey = '';
+  declare airStats: Refreshable<HTMLDivElement>;
+  airSummary: { inlets: number; outlets: number; fresh?: boolean } = { inlets: 0, outlets: 0 };
+  airVisToggle?: Refreshable<HTMLDivElement>;
+  app: ComfortServices;
+  curtainToggle?: Refreshable<HTMLDivElement>;
+  declare curveChart: ChartContainer;
+  freshToggle?: Refreshable<HTMLDivElement>;
+  history: { t: string[]; living: number[]; co2: number[]; temp: number[] };
+  lastCurve?: number;
+  markers: THREE.Object3D[];
+  metricBtns?: Refreshable<HTMLDivElement>;
+  declare shading: THREE.Group;
+  shadingOn: boolean;
+  shadingToggle?: Refreshable<HTMLDivElement>;
+  showAir: boolean;
+  declare sunChart: ChartContainer;
+  sunBusy = false;
   declare sunButton: HTMLElement;
-  declare wheel: any;
-  declare wheelRoute: any;
-  declare wheelS: any;
-  declare winToggle: any;
+  wheel: THREE.Group | null;
+  wheelRoute: XZ[] | null = null;
+  wheelS = 0;
+  winToggle?: Refreshable<HTMLDivElement>;
 
   constructor(app: ComfortServices) {
     this.app = app;
@@ -185,7 +198,7 @@ export class ComfortFeature {
     this.app.house.addFixture(g);
   }
 
-  setShading(on) {
+  setShading(on: boolean) {
     this.shadingOn = on;
     this.shading.visible = on;
   }
@@ -262,7 +275,7 @@ export class ComfortFeature {
     this.airSummary.fresh = ventilation?.isOn() ?? false;
   }
 
-  setAllWindows(open) {
+  setAllWindows(open: boolean) {
     for (const w of this.app.openings.list('window')) w.setOpen(open);
     this.rebuildAirflow();
   }
@@ -271,13 +284,13 @@ export class ComfortFeature {
   // 每个房间取 3×3 个地面采样点，每半小时朝太阳方向发射射线，没有被墙体、屋顶、遮阳板挡住就算"被阳光直射"
   // 射线有 7000 多条，一口气算完会让画面冻住约 2 秒；这里按时间片计算，每算约 25 毫秒让出一帧给渲染，
   // onPoint 在每个采样点算完后调用，用来显示进度
-  async sunlightHours(day, withShading, onPoint = () => {}) {
+  async sunlightHours(day: number, withShading: boolean, onPoint: () => void = () => {}): Promise<Record<string, number>> {
     const app = this.app;
     const blockers = [...app.house.sunBlockers];
     if (withShading) blockers.push(this.shading);
     const ray = new THREE.Raycaster();
     (ray as THREE.Raycaster & { firstHitOnly?: boolean }).firstHitOnly = true; // 配合 three-mesh-bvh 命中首个遮挡即提前结束
-    const result = {};
+    const result: Record<string, number> = {};
     let sliceStart = performance.now();
     for (const r of this.sunRooms()) {
       let lit = 0;
@@ -310,7 +323,7 @@ export class ComfortFeature {
     const total = this.sunRooms().length * 9 * 2;
     let done = 0;
     const onPoint = () => { done++; this.sunButton.textContent = `分析中 ${Math.round((done / total) * 100)}%`; };
-    let a, b;
+    let a: Record<string, number>, b: Record<string, number>;
     try {
       const day = this.app.clock.day;
       a = await this.sunlightHours(day, false, onPoint);
@@ -337,7 +350,10 @@ export class ComfortFeature {
     toast('日照分析完成：共发射约 ' + (rooms.length * 9 * 30 * 2) + ' 条射线');
   }
 
-  dayName() { return { 172: '夏至', 80: '春分', 266: '秋分', 355: '冬至' }[this.app.clock.day] ?? ''; }
+  dayName() {
+    const names: Record<number, string> = { 172: '夏至', 80: '春分', 266: '秋分', 355: '冬至' };
+    return names[this.app.clock.day] ?? '';
+  }
 
   drawSunCurve() {
     if (!this.curveChart || this.curveChart.offsetWidth === 0) return;
@@ -351,7 +367,7 @@ export class ComfortFeature {
       title: { text: `太阳高度角（${this.dayName()}，广州）`, textStyle: { fontSize: 12 }, left: 0, top: 0 },
       grid: { ...chartBase.grid, top: 34 },
       legend: { show: false },
-      xAxis: { type: 'value', min: 4, max: 20, interval: 2, axisLabel: { formatter: (v) => v + '时' } },
+      xAxis: { type: 'value', min: 4, max: 20, interval: 2, axisLabel: { formatter: (v: number) => v + '时' } },
       yAxis: { type: 'value', name: '度', max: 90, nameTextStyle: { fontSize: 10 } },
       series: [{ type: 'line', data: hours.map((h, i) => [h, elev[i]]), showSymbol: false, smooth: true, areaStyle: { color: 'rgba(240,163,58,0.25)' }, lineStyle: { color: '#f0a33a' },
         markLine: { symbol: 'none', data: [{ xAxis: now }], lineStyle: { color: '#d64541' }, label: { formatter: '当前' } } }],
@@ -437,7 +453,7 @@ export class ComfortFeature {
   }
 
   // ---------- 面板 ----------
-  buildPanel(root) {
+  buildPanel(root: HTMLElement) {
     const app = this.app;
     const s1 = section('采光与日照', '拖动底部时间栏或点击“播放”，太阳位置按广州纬度实时计算，室内阴影与采光范围随之变化。外遮阳可遮挡夏季高角度阳光，冬季低角度阳光仍能照进室内。');
     s1.append(el('div', { class: 'btns' },
@@ -476,7 +492,7 @@ export class ComfortFeature {
     s2.append(this.airChart);
 
     const s3 = section('温湿度与空气质量分布', '在地面上以颜色显示各房间的环境参数（红→黄→蓝表示从高到低），并标注数值；可对比开窗、空调、新风前后的变化。');
-    this.metricBtns = buttonGroup([
+    this.metricBtns = buttonGroup<HeatmapMetric>([
       { label: '关闭', value: 'none' }, { label: '温度', value: 'temp' }, { label: '湿度', value: 'rh' }, { label: 'PM2.5', value: 'pm' }, { label: 'CO₂', value: 'co2' }, { label: '噪声', value: 'noise' },
     ], () => app.heatmap.metric, (v) => app.heatmap.setHeatmap(v));
     s3.append(this.metricBtns);
@@ -512,19 +528,19 @@ export class ComfortFeature {
     if (now - (this.lastCurve ?? 0) > 400) { this.lastCurve = now; this.drawSunCurve(); }
   }
 
-  setHour(h) {
+  setHour(h: number) {
     this.app.setTime(h);
     this.app.viewFloor('all');
   }
 
-  scheme(k) {
+  scheme(k: 'A' | 'B' | 'C') {
     const app = this.app;
     const ventilation = app.devices.registry.getVentilation('fresh-air');
     if (k === 'A') { this.setAllWindows(false); ventilation?.setOn(false); }
     if (k === 'B') { this.setAllWindows(true); ventilation?.setOn(false); }
     if (k === 'C') { this.setAllWindows(false); ventilation?.setLevel(2); ventilation?.setOn(true); }
     this.rebuildAirflow();
-    this.winToggle.refresh(); this.freshToggle.refresh();
+    this.winToggle?.refresh(); this.freshToggle?.refresh();
     toast({ A: '方案A：门窗关闭、新风关闭 —— CO₂ 与 PM2.5 将逐渐升高', B: '方案B：开窗自然通风 —— CO₂ 下降，但室外 PM2.5、噪声会进入', C: '方案C：关窗 + 新风 —— 过滤后的新风送入，CO₂ 和 PM2.5 都较低' }[k], '', 3500);
   }
 
@@ -574,7 +590,7 @@ export class ComfortFeature {
     this.airVisToggle?.refresh();
   }
 
-  update(dt, active) {
+  update(dt: number, _active: boolean) {
     // 气流粒子只在“健康舒适”和“智慧便捷”页显示
     const tab = this.app.activeTab;
     this.air.points.visible = (tab === 'comfort' || tab === 'smart') && this.air.paths.length > 0;
@@ -591,12 +607,12 @@ export class ComfortFeature {
     }
   }
 
-  slowUpdate(dt, active) {
+  slowUpdate(_dt: number, active: boolean) {
     const e = this.app.envModel.rooms;
     const h = this.history;
     h.t.push(this.app.clock.hour.toFixed(2));
     h.living.push(+e.living.pm.toFixed(1)); h.co2.push(+e.living.co2.toFixed(0)); h.temp.push(+e.living.temp.toFixed(1));
-    if (h.t.length > 120) for (const k in h) h[k].shift();
+    if (h.t.length > 120) { h.t.shift(); h.living.shift(); h.co2.shift(); h.temp.shift(); }
     // 门窗在别处被改变时，重新生成气流路径
     const ventilation = this.app.devices.registry.getVentilation('fresh-air');
     const key = this.app.openings.list(['window', 'slide']).map((w) => (w.isOpen() ? 1 : 0)).join('') + (ventilation?.isOn() ?? false) + (ventilation?.getLevel() ?? 0);

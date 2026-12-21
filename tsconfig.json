@@ -11,7 +11,6 @@
     "isolatedModules": true,
     "noEmit": true,
     "strict": true,
-    "noImplicitAny": false,
     "types": []
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "vite.config.ts"]

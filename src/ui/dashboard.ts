@@ -86,7 +86,7 @@ export class Dashboard {
     const app = this.app, env = app.envModel, registry = app.devices.registry;
     const rooms = INDOOR_ROOMS;
     // 落在舒适区间 [lo, hi] 内得 1 分，超出后在 span 跨度内线性衰减至 0
-    const avgScore = (k: string, lo: number, hi: number, span: number) => {
+    const avgScore = (k: 'temp' | 'rh' | 'pm' | 'co2' | 'noise', lo: number, hi: number, span: number) => {
       let sum = 0;
       for (const r of rooms) {
         const v = env.rooms[r.id][k];

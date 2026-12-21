@@ -96,7 +96,7 @@ export function buildFurniture() {
     modules.push(module); modulesById.set(moduleId, module);
     return module.root;
   };
-  const wallArt = (x, y, z, rotDeg, floor, w, h, seed) => putKind('painting', [w, h, seed], x, z, rotDeg, { floor, y, solid: false, info: { name: '装饰画', category: '家具 / 软装', func: '墙面软装，程序生成的抽象画' } });
+  const wallArt = (x: number, y: number, z: number, rotDeg: number, floor: number, w: number, h: number, seed: number) => putKind('painting', [w, h, seed], x, z, rotDeg, { floor, y, solid: false, info: { name: '装饰画', category: '家具 / 软装', func: '墙面软装，程序生成的抽象画' } });
 
   // ================= 一层（按 docs/floor1-plan.png：15.0m × 11.0m） =================
   // ----- 客厅（x∈[-7.5,0.0], z∈[0.8,5.5]） -----

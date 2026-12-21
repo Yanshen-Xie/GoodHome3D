@@ -1,16 +1,17 @@
 // 房屋主体（两层）：地面与楼板、墙体（自动开门窗洞、踢脚线、勒脚、窗套）、门窗、楼梯、电梯井、阳台、坡屋顶、檐沟与落水管。
 import * as THREE from 'three';
-import { ROOMS, WALLS, WALL_T, EXT, FLOORS, FLOOR_H, SLAB_T, EAVE_Y, ROOF_PITCH, STAIR, ELEVATOR, roomAt } from './layout.js';
+import { ROOMS, WALLS, WALL_T, EXT, FLOORS, FLOOR_H, SLAB_T, EAVE_Y, ROOF_PITCH, STAIR, ELEVATOR, roomAt, type WallDef, type WallOpening, type WallSide } from './layout.js';
 import { mat, matAo, box, cylinder, setInfo, tileOf } from './common.js';
 import { bakeMeshIndoorAo, subdivideToMaxEdge } from './indoorAo.js';
-import { HouseOpenings } from './openings.js';
+import { HouseOpenings, type HouseOpening } from './openings.js';
+import type { NavWorld } from '../systems/nav.js';
 
 /**
  * 按世界坐标设置 UV（平面投影）：法线朝 ±y 的面用 (x,z)，朝 ±x 的用 (z,y)，其余用 (x,y)。
  * 同一面墙被门窗切成几块后，纹理在各块之间仍然连续；任意几何体都适用。
  * tileOf(i) 返回第 i 个材质组的贴图尺寸。
  */
-function projectUV(mesh, tileOfGroup) {
+function projectUV(mesh: THREE.Mesh, tileOfGroup: (groupIndex: number) => number) {
   mesh.updateMatrixWorld(true);
   const geo = mesh.geometry;
   const pos = geo.attributes.position, nor = geo.attributes.normal, uv = geo.attributes.uv;
@@ -19,7 +20,7 @@ function projectUV(mesh, tileOfGroup) {
   const groupOf = new Int32Array(pos.count);
   if (geo.groups.length) for (const g of geo.groups) {
     const idx = geo.index;
-    for (let k = g.start; k < g.start + g.count; k++) groupOf[idx ? idx.getX(k) : k] = g.materialIndex;
+    for (let k = g.start; k < g.start + g.count; k++) groupOf[idx ? idx.getX(k) : k] = g.materialIndex ?? 0;
   }
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
@@ -33,7 +34,7 @@ function projectUV(mesh, tileOfGroup) {
 }
 
 // 墙面某一侧朝向哪里，决定这一侧用什么材质（厨卫贴砖、各卧室与书房用专属壁纸/壁布、公共厅堂用暖奶咖艺术漆）
-function sideMaterial(px, pz, floor) {
+function sideMaterial(px: number, pz: number, floor: number): string {
   const r = roomAt(px, pz, floor);
   if (!r || r.outdoor) return floor === 0 ? 'wallExterior' : 'wallRender';
   if (r.id === 'kitchen' || r.id.startsWith('bath')) return 'wallKitchen';
@@ -47,7 +48,7 @@ function sideMaterial(px, pz, floor) {
   return 'wallHall';
 }
 
-export function buildHouse(nav) {
+export function buildHouse(nav?: NavWorld) {
   const root = new THREE.Group();
   root.name = 'house';
   const walls = new THREE.Group(); walls.name = 'walls';
@@ -55,7 +56,7 @@ export function buildHouse(nav) {
   const openingsGroup = new THREE.Group(); openingsGroup.name = 'openings';
   const details = new THREE.Group(); details.name = 'details';
   root.add(walls, floors, openingsGroup, details);
-  const windows: Record<string, any> = {}, doors: Record<string, any> = {};
+  const windows: Record<string, HouseOpening> = {}, doors: Record<string, HouseOpening> = {};
 
   // ---------------- 地面（每个房间一块，二层楼梯厅开洞；室内房间附加细分与顶点色静态 AO） ----------------
   for (const r of ROOMS) {
@@ -116,7 +117,7 @@ export function buildHouse(nav) {
   floors.add(box(EXT.x1 - EXT.x0 + 0.4, 0.3, EXT.z1 - EXT.z0 + 0.4, 'plinth', 0, -0.29, 0, { cast: false }));
 
   // ---------------- 楼板：二层楼板（开楼梯洞、电梯井洞）、二层顶板 ----------------
-  const slabShape = (withHoles) => {
+  const slabShape = (withHoles: boolean) => {
     // 外沿缩进外墙中心线外侧 4cm（埋入 20cm 外墙内，避免混凝土侧面与外墙外立面在 ±0.10m 处共面闪烁）
     const s = new THREE.Shape([new THREE.Vector2(EXT.x0 - 0.04, EXT.z0 - 0.04), new THREE.Vector2(EXT.x1 + 0.04, EXT.z0 - 0.04), new THREE.Vector2(EXT.x1 + 0.04, EXT.z1 + 0.04), new THREE.Vector2(EXT.x0 - 0.04, EXT.z1 + 0.04)]);
     if (withHoles) {
@@ -127,7 +128,7 @@ export function buildHouse(nav) {
     }
     return s;
   };
-  const makeSlab = (y, withHoles, name) => {
+  const makeSlab = (y: number, withHoles: boolean, name: string) => {
     const geo = new THREE.ExtrudeGeometry(slabShape(withHoles), { depth: SLAB_T, bevelEnabled: false });
     geo.rotateX(Math.PI / 2); // 挤出方向 +z → 世界 -y；形状 y → 世界 z
     const m = new THREE.Mesh(geo, [mat('ceiling'), mat('concrete')]);
@@ -143,8 +144,8 @@ export function buildHouse(nav) {
 
   // ---------------- 墙体 ----------------
   // 墙体按"楼层 + 内/外墙"分成 4 组，每组一条信息（点击任何一块墙都显示所在组的信息）
-  const wallGroups = {};
-  const wallGroup = (floor, ext) => {
+  const wallGroups: Record<string, THREE.Group> = {};
+  const wallGroup = (floor: number, ext: boolean) => {
     const k = floor + (ext ? 'e' : 'i');
     if (!wallGroups[k]) {
       const g = new THREE.Group();
@@ -175,7 +176,7 @@ export function buildHouse(nav) {
       ROOMS.filter((r) => r.floor === wd.floor).flatMap((r) => (alongX ? [r.x0, r.x1] : [r.z0, r.z1])),
     )].sort((p, q) => p - q);
 
-    const addOne = (s0, s1, y0, y1) => {
+    const addOne = (s0: number, s1: number, y0: number, y1: number) => {
       if (s1 - s0 < 0.005 || y1 - y0 < 0.005) return;
       const [x0, x1, z0, z1] = alongX ? [s0, s1, c - WALL_T / 2, c + WALL_T / 2] : [c - WALL_T / 2, c + WALL_T / 2, s0, s1];
       const piece = wallPiece(x0, x1, fy + y0, fy + y1, z0, z1, wd.floor);
@@ -191,7 +192,7 @@ export function buildHouse(nav) {
       }
     };
 
-    const add = (s0, s1, y0, y1) => {
+    const add = (s0: number, s1: number, y0: number, y1: number) => {
       if (s1 - s0 < 0.005 || y1 - y0 < 0.005) return;
       const cuts = splitCoords.filter((v) => v > s0 + 0.02 && v < s1 - 0.02);
       let prev = s0;
@@ -218,7 +219,7 @@ export function buildHouse(nav) {
   });
 
   // 一、二层之间的外墙腰线
-  const band = (w, d, x, z) => details.add(box(w, 0.2, d, 'trim', x, FLOOR_H - 0.12, z, { cast: false }));
+  const band = (w: number, d: number, x: number, z: number) => details.add(box(w, 0.2, d, 'trim', x, FLOOR_H - 0.12, z, { cast: false }));
   band(EXT.x1 - EXT.x0 + 0.36, 0.08, 0, EXT.z0 - 0.14);
   band(EXT.x1 - EXT.x0 + 0.36, 0.08, 0, EXT.z1 + 0.14);
   band(0.08, EXT.z1 - EXT.z0 + 0.2, EXT.x0 - 0.14, 0);
@@ -248,7 +249,7 @@ export function buildHouse(nav) {
 }
 
 /** 创建一块实心墙体（轴对齐）：室内侧面自动细分并烘入静态顶点色 AO，外墙外侧保持纯净共享材质 */
-function wallPiece(x0, x1, y0, y1, z0, z1, floor) {
+function wallPiece(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, floor: number) {
   const w = x1 - x0, h = y1 - y0, d = z1 - z0;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
   const names = [
@@ -272,7 +273,7 @@ function wallPiece(x0, x1, y0, y1, z0, z1, floor) {
 }
 
 // 踢脚线：沿墙体底部、朝向室内的两个侧面各贴一条 8cm 高带二阶倒角顶沿的实木踢脚线
-function addSkirting(group, x0, x1, z0, z1, fy, floor, alongX) {
+function addSkirting(group: THREE.Group, x0: number, x1: number, z0: number, z1: number, fy: number, floor: number, alongX: boolean) {
   const hgt = 0.08, t = 0.013, capH = 0.012, capT = 0.007;
   if (alongX) {
     for (const [z, s] of [[z0 - t / 2, -1], [z1 + t / 2, 1]]) {
@@ -296,7 +297,7 @@ function addSkirting(group, x0, x1, z0, z1, fy, floor, alongX) {
 }
 
 // 室内石膏顶角线（双阶梯阴角线）：紧贴天花板下方（位于一层 2.952m / 二层 6.152m 以上，分层剖切时自动隐藏零毛刺）
-function addCrownMolding(group, x0, x1, z0, z1, fy, floor, alongX) {
+function addCrownMolding(group: THREE.Group, x0: number, x1: number, z0: number, z1: number, fy: number, floor: number, alongX: boolean) {
   const ceilY = fy + FLOOR_H - SLAB_T;
   const h1 = 0.022, t1 = 0.038;
   const h2 = 0.022, t2 = 0.018;
@@ -322,7 +323,7 @@ function addCrownMolding(group, x0, x1, z0, z1, fy, floor, alongX) {
 }
 
 // 勒脚：一层外墙底部 0.45m 高的深色花岗岩，略凸出墙面
-function addPlinth(group, x0, x1, z0, z1, side) {
+function addPlinth(group: THREE.Group, x0: number, x1: number, z0: number, z1: number, side: WallSide | undefined) {
   const h = 0.45, t = 0.04;
   if (side === '-z') group.add(box(x1 - x0, h, t, 'plinth', (x0 + x1) / 2, 0, z0 - t / 2, { cast: false }));
   if (side === '+z') group.add(box(x1 - x0, h, t, 'plinth', (x0 + x1) / 2, 0, z1 + t / 2, { cast: false }));
@@ -331,7 +332,7 @@ function addPlinth(group, x0, x1, z0, z1, side) {
 }
 
 // 二层导航网格：只有楼板覆盖的区域能走（楼梯洞、电梯井、外墙以外都不能走；阳台除外）
-function blockOutsideSecondFloor(nav) {
+function blockOutsideSecondFloor(nav?: NavWorld) {
   if (!nav) return;
   const g = nav.grid(1);
   for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) {
@@ -347,7 +348,7 @@ function blockOutsideSecondFloor(nav) {
 }
 
 // ---------------- 楼梯 ----------------
-function buildStairs(group, nav) {
+function buildStairs(group: THREE.Group, nav?: NavWorld) {
   const g = new THREE.Group();
   const { flight1: f1, flight2: f2, zLow, zHigh, landing, steps } = STAIR;
   const run = (zLow - zHigh) / steps, rise = 1.6 / steps;
@@ -378,7 +379,7 @@ function buildStairs(group, nav) {
   g.add(box(f2.x1 - f1.x0, 0.2, landing.z1 - landing.z0, [riser, riser, tread, mat('ceiling'), riser, riser], (f1.x0 + f2.x1) / 2, 1.4, (landing.z0 + landing.z1) / 2));
   g.add(box(f2.x1 - f2.x0, 1.4, 0.15, 'concrete', (f2.x0 + f2.x1) / 2, 0, landing.z1 - 0.08)); // 平台下的支撑墙
   // 扶手：两跑之间的中间扶手 + 外侧靠墙扶手（斜向）
-  const rail = (x, zA, yA, zB, yB) => {
+  const rail = (x: number, zA: number, yA: number, zB: number, yB: number) => {
     const L = Math.hypot(zB - zA, yB - yA);
     const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, L, 10), mat('woodLight'));
     bar.position.set(x, (yA + yB) / 2 + 0.9, (zA + zB) / 2);
@@ -417,7 +418,7 @@ function buildStairs(group, nav) {
     addKnob(f1.x0 + 0.05, 2.5, landing.z0 + 0.06);
   }
   // 二层洞口护栏（高 1.1m，带不锈钢夹件与底座）
-  const guard = (x0, z0, x1, z1) => {
+  const guard = (x0: number, z0: number, x1: number, z1: number) => {
     const L = Math.hypot(x1 - x0, z1 - z0);
     const alongZ = x1 === x0;
     const top = box(alongZ ? 0.055 : L, 0.05, alongZ ? L : 0.055, 'woodLight', (x0 + x1) / 2, FLOOR_H + 1.05, (z0 + z1) / 2, { cast: false });
@@ -440,7 +441,7 @@ function buildStairs(group, nav) {
 }
 
 // ---------------- 电梯井（玻璃井道） ----------------
-function buildElevatorShaft(group, nav) {
+function buildElevatorShaft(group: THREE.Group, nav?: NavWorld) {
   const e = ELEVATOR;
   const g = new THREE.Group();
   const h = EAVE_Y - 0.2;
@@ -461,7 +462,7 @@ function buildElevatorShaft(group, nav) {
 }
 
 // ---------------- 阳台 ----------------
-function buildBalcony(group, nav) {
+function buildBalcony(group: THREE.Group, nav?: NavWorld) {
   const x0 = -3.0, x1 = 3.0, z0 = EXT.z1, z1 = EXT.z1 + 1.6;
   group.add(box(x1 - x0, SLAB_T, z1 - z0, [mat('concrete'), mat('concrete'), mat('deck'), mat('ceiling'), mat('concrete'), mat('concrete')], (x0 + x1) / 2, FLOOR_H - SLAB_T, (z0 + z1) / 2));
   // 玻璃栏杆（高 1.1m）：底部金属导轨、不锈钢立柱/法兰底座/玻璃夹件、玻璃栏板、顶部扶手
@@ -473,7 +474,7 @@ function buildBalcony(group, nav) {
       rail.add(box(0.06, 0.055, 0.06, 'darkMetal', px, cy, pz, { cast: false }));
     }
   };
-  const seg = (ax, az, bx, bz) => {
+  const seg = (ax: number, az: number, bx: number, bz: number) => {
     const alongX = az === bz, L = alongX ? Math.abs(bx - ax) : Math.abs(bz - az);
     const cx = (ax + bx) / 2, cz = (az + bz) / 2;
     rail.add(box(alongX ? L : 0.06, 1.0, alongX ? 0.02 : L, 'glass', cx, FLOOR_H + 0.05, cz, { cast: false }));
@@ -621,11 +622,11 @@ function buildRoof() {
 }
 
 // ---------------- 门窗 ----------------
-function toWorld(alongX, c, s, n, y) {
+function toWorld(alongX: boolean, c: number, s: number, n: number, y: number) {
   return alongX ? new THREE.Vector3(s, y, c + n) : new THREE.Vector3(c + n, y, s);
 }
 
-function buildOpening(wd, op, alongX, c, fy) {
+function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, fy: number) {
   const group = new THREE.Group();
   const w = op.b - op.a, h = op.top - op.bottom, mid = (op.a + op.b) / 2;
   const frameT = 0.06;
@@ -637,7 +638,7 @@ function buildOpening(wd, op, alongX, c, fy) {
   const outSign = ext ? ((wd.exterior === '+z' || wd.exterior === '-x') ? 1 : -1) : 0;
 
   const frame = mat('frame');
-  const fr = (fw, fh, x, y) => { const m = box(fw, fh, WALL_T + 0.02, frame, x, y, 0); m.castShadow = false; group.add(m); };
+  const fr = (fw: number, fh: number, x: number, y: number) => { const m = box(fw, fh, WALL_T + 0.02, frame, x, y, 0); m.castShadow = false; group.add(m); };
   fr(w, frameT, 0, h - frameT);
   if (op.bottom > 0) fr(w, frameT, 0, 0);
   fr(frameT, h, -w / 2 + frameT / 2, 0);
@@ -688,7 +689,7 @@ function buildOpening(wd, op, alongX, c, fy) {
       const g = new THREE.Mesh(new THREE.PlaneGeometry(pw - 0.06, ph - 0.06), mat('glass'));
       g.position.y = ph / 2; g.renderOrder = 2;
       s.add(g);
-      const bar = (bw, bh, x, y) => { const m = box(bw, bh, 0.05, frame, x, y, 0); m.castShadow = false; s.add(m); };
+      const bar = (bw: number, bh: number, x: number, y: number) => { const m = box(bw, bh, 0.05, frame, x, y, 0); m.castShadow = false; s.add(m); };
       bar(pw, 0.04, 0, 0); bar(pw, 0.04, 0, ph - 0.04);
       bar(0.04, ph, -pw / 2 + 0.02, 0); bar(0.04, ph, pw / 2 - 0.02, 0);
       if (op.kind === 'slide') bar(0.03, 0.25, pw / 2 - 0.08, ph / 2 - 0.12);
@@ -703,7 +704,7 @@ function buildOpening(wd, op, alongX, c, fy) {
     result.closedX = moving.position.x;
     result.openX = moving.position.x - pw + 0.08;
     result.target = 0; result.t = 0;
-    result.setOpen = (open) => { result.isOpen = open; result.target = open ? 1 : 0; };
+    result.setOpen = (open: boolean) => { result.isOpen = open; result.target = open ? 1 : 0; };
     if (op.bottom > 0) group.add(box(w + 0.1, 0.04, WALL_T + 0.1, 'marble', 0, -0.04, 0));
     // 夜间窗户透光：外墙窗户内侧放一块只朝外的暖色发光面，房间开灯且天黑时从室外看窗户是亮的
     if (ext) {
@@ -715,15 +716,15 @@ function buildOpening(wd, op, alongX, c, fy) {
       group.add(glow);
       result.glow = glow;
     }
-    const names = { 'door-living': '客厅落地推拉门', 'door-balcony': '阳台推拉门' };
+    const names: Record<string, string> = { 'door-living': '客厅落地推拉门', 'door-balcony': '阳台推拉门' };
     setInfo(group, {
       name: names[op.id] ?? '断桥铝合金推拉窗',
       category: op.kind === 'slide' ? '门窗' : '门窗 / 安全',
       func: op.kind === 'slide' ? '双层中空 Low-E 玻璃推拉门，隔热、隔声' : '双层中空 Low-E 玻璃，气密性 6 级；开启扇设限位器（开启 ≤ 10cm 时锁定），防止儿童坠落；窗磁传感器监测开关状态',
       room: op.room, maintain: '密封条检查：2026-04 正常', data: { 窗宽: w.toFixed(1) + ' m', 状态: '关闭', 安全状态: '限位器正常' },
-      controls: [{ type: 'toggle', label: '开关窗', get: () => result.isOpen, set: (v) => result.setOpen(v) }],
+      controls: [{ type: 'toggle', label: '开关窗', get: () => result.isOpen, set: (v: boolean) => result.setOpen(v) }],
     });
-    result.update = (dt) => {
+    result.update = (dt: number) => {
       result.t += Math.sign(result.target - result.t) * Math.min(Math.abs(result.target - result.t), dt * 1.5);
       moving.position.x = THREE.MathUtils.lerp(result.closedX, result.openX, result.t);
       if (group.userData.info) group.userData.info.data.状态 = result.isOpen ? '开启' : '关闭';
@@ -754,21 +755,21 @@ function buildOpening(wd, op, alongX, c, fy) {
     result.pivot = pivot;
     result.openAngle = openAngle;
     result.t = ext ? 0 : 1; result.target = result.t; result.isOpen = !ext;
-    result.setOpen = (open) => { result.isOpen = open; result.target = open ? 1 : 0; };
-    result.update = (dt) => {
+    result.setOpen = (open: boolean) => { result.isOpen = open; result.target = open ? 1 : 0; };
+    result.update = (dt: number) => {
       result.t += Math.sign(result.target - result.t) * Math.min(Math.abs(result.target - result.t), dt * 1.2);
       pivot.rotation.y = openAngle * result.t;
       if (group.userData.info) group.userData.info.data.状态 = result.isOpen ? '开启' : '关闭';
     };
     result.update(0);
-    const doorNames = { 'door-entry': '入户门（智能门锁）', 'door-back': '后门（安全出口）', 'door-kitchen': '厨房防火门（常开式）' };
+    const doorNames: Record<string, string> = { 'door-entry': '入户门（智能门锁）', 'door-back': '后门（安全出口）', 'door-kitchen': '厨房防火门（常开式）' };
     setInfo(group, {
       name: doorNames[op.id] ?? '室内门（无障碍宽门洞）',
       category: op.fireDoor ? '消防设施' : op.exit ? '门窗 / 安全出口' : '门窗',
       func: op.fireDoor ? '乙级防火门，平时常开，火灾时由消防联动自动关闭，阻止烟火蔓延' : op.exit ? '安全出口，净宽 ≥ 0.9 m，向外开启' : '净宽 0.9 m 以上，满足轮椅通行；无门槛',
       room: op.room, maintain: op.fireDoor ? '闭门器、释放器检测：2026-08 正常' : '五金件检查：正常',
       data: { 门宽: w.toFixed(2) + ' m', 状态: result.isOpen ? '开启' : '关闭' },
-      controls: [{ type: 'toggle', label: '开/关门', get: () => result.isOpen, set: (v) => result.setOpen(v) }],
+      controls: [{ type: 'toggle', label: '开/关门', get: () => result.isOpen, set: (v: boolean) => result.setOpen(v) }],
     });
   } else {
     // 敞开门洞：只有门套

@@ -6,6 +6,19 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CharacterWalk, type WalkWorld } from './characterWalk.js';
 import { Disposer } from './disposer.js';
+import type { NavWorld } from './nav.js';
+
+export type CameraMode = 'orbit' | 'walk';
+export type Vec3Like = readonly [number, number, number] | number[];
+
+interface CameraTween {
+  t: number;
+  duration: number;
+  fromPos: THREE.Vector3;
+  toPos: THREE.Vector3;
+  fromTarget: THREE.Vector3;
+  toTarget: THREE.Vector3;
+}
 
 // view：显示哪一层（'all' 全部，0 只看一层，1 只看到二层）
 export const VIEWPOINTS = [
@@ -23,18 +36,17 @@ export const VIEWPOINTS = [
 ] as const;
 
 export class CameraRig {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare camera: any;
-  declare controls: any;
-  declare dom: any;
-  declare mode: any;
-  declare nav: any;
-  declare onModeChange: any;
-  declare tween: any;
+  camera: THREE.PerspectiveCamera;
+  controls: OrbitControls;
+  dom: HTMLElement;
+  mode: CameraMode;
+  nav: NavWorld;
+  onModeChange: ((mode: CameraMode) => void) | null;
+  tween: CameraTween | null;
   readonly walk: CharacterWalk;
   private readonly events = new Disposer();
 
-  constructor(camera, dom, nav, world: WalkWorld) {
+  constructor(camera: THREE.PerspectiveCamera, dom: HTMLElement, nav: NavWorld, world: WalkWorld) {
     this.camera = camera;
     this.dom = dom;
     this.nav = nav;
@@ -52,16 +64,16 @@ export class CameraRig {
     this.bindWalkEvents();
   }
 
-  flyTo(pos, target, duration = 1.2) {
+  flyTo(pos: Vec3Like, target: Vec3Like, duration = 1.2) {
     if (this.mode === 'walk') this.setMode('orbit');
     this.tween = {
       t: 0, duration,
-      fromPos: this.camera.position.clone(), toPos: new THREE.Vector3(...pos),
-      fromTarget: this.controls.target.clone(), toTarget: new THREE.Vector3(...target),
+      fromPos: this.camera.position.clone(), toPos: new THREE.Vector3(pos[0], pos[1], pos[2]),
+      fromTarget: this.controls.target.clone(), toTarget: new THREE.Vector3(target[0], target[1], target[2]),
     };
   }
 
-  focus(obj) {
+  focus(obj: THREE.Object3D) {
     const box = new THREE.Box3().setFromObject(obj);
     const c = box.getCenter(new THREE.Vector3());
     const r = Math.max(0.6, box.getSize(new THREE.Vector3()).length());
@@ -71,7 +83,7 @@ export class CameraRig {
     this.flyTo(pos.toArray(), c.toArray(), 0.9);
   }
 
-  setMode(mode) {
+  setMode(mode: CameraMode) {
     if (mode === this.mode) return;
     this.mode = mode;
     if (mode === 'walk') {
@@ -118,7 +130,7 @@ export class CameraRig {
     });
   }
 
-  update(dt) {
+  update(dt: number) {
     if (this.tween) {
       const tw = this.tween;
       tw.t = Math.min(1, tw.t + dt / tw.duration);

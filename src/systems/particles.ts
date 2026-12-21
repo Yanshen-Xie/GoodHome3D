@@ -22,26 +22,60 @@ const fragmentShader = /* glsl */ `
     gl_FragColor = vec4(vColor.rgb, a);
   }`;
 
+export interface ParticleState {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+}
+
+export interface EmitterOptions {
+  count?: number;
+  rate?: number;
+  life?: [number, number];
+  size?: [number, number];
+  colors: [THREE.Color, THREE.Color];
+  alpha?: [number, number];
+  additive?: boolean;
+  renderOrder?: number;
+  spawn: (p: ParticleState) => void;
+  force?: (p: ParticleState, dt: number, t: number) => void;
+}
+
+interface ResolvedEmitterOptions {
+  count: number;
+  rate: number;
+  life: [number, number];
+  size: [number, number];
+  colors: [THREE.Color, THREE.Color];
+  alpha: [number, number];
+  additive: boolean;
+  renderOrder?: number;
+  spawn: (p: ParticleState) => void;
+  force?: (p: ParticleState, dt: number, t: number) => void;
+}
+
 export class Emitter {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare acc: any;
-  declare active: any;
-  declare age: any;
-  declare c: any;
-  declare life: any;
-  declare next: any;
-  declare o: any;
-  declare points: any;
-  declare pos: any;
-  declare rgba: any;
-  declare size: any;
-  declare vel: any;
+  acc: number;
+  active: boolean;
+  age: Float32Array;
+  c: THREE.Color;
+  life: Float32Array;
+  next: number;
+  o: ResolvedEmitterOptions;
+  points: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  pos: Float32Array;
+  rgba: Float32Array;
+  size: Float32Array;
+  vel: Float32Array;
 
   /**
    * opts: { count, rate(每秒发射数), life:[min,max], spawn(p) 设置初始位置和速度,
    *         size:[起始,结束], colors:[起始 Color, 结束 Color], alpha:[起始,结束], additive, force(p,dt) 额外受力 }
    */
-  constructor(scene, opts) {
+  constructor(scene: THREE.Object3D, opts: EmitterOptions) {
     this.o = { count: 400, rate: 100, life: [1, 2], size: [0.2, 0.5], alpha: [1, 0], additive: false, ...opts };
     const n = this.o.count;
     this.pos = new Float32Array(n * 3);
@@ -72,7 +106,7 @@ export class Emitter {
   stop() { this.active = false; }            // 停止发射，已有粒子自然消失
   clear() { this.active = false; this.age.fill(1e9); this.points.visible = false; }
 
-  update(dt) {
+  update(dt: number) {
     if (!this.points.visible) return;
     const o = this.o, n = o.count;
     if (this.active) {

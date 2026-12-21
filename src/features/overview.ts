@@ -1,16 +1,15 @@
 // 总览：住宅概况、四大特征入口、基础操作说明、全局开关。
 import { INDOOR_ROOMS, roomCenter } from '../scene/layout.js';
-import { section, subTabs, stats, toggle, button, hint, el } from '../ui/ui.js';
+import { section, subTabs, stats, toggle, button, hint, el, type Refreshable } from '../ui/ui.js';
 import type { OverviewServices } from './services.js';
 
 export class OverviewFeature {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare app: OverviewServices;
-  declare labelToggle: any;
-  declare roomLabels: any;
-  declare showLabels: any;
-  declare stats: any;
-  declare walkToggle: any;
+  app: OverviewServices;
+  labelToggle?: Refreshable<HTMLDivElement>;
+  roomLabels: ReturnType<OverviewServices['makeLabel']>[];
+  showLabels: boolean;
+  declare stats: Refreshable<HTMLDivElement>;
+  walkToggle?: Refreshable<HTMLDivElement>;
 
   constructor(app: OverviewServices) {
     this.app = app;
@@ -23,13 +22,13 @@ export class OverviewFeature {
     this.showLabels = false;
   }
 
-  setLabels(v) {
+  setLabels(v: boolean) {
     this.showLabels = v;
     for (const l of this.roomLabels) l.visible = v;
     this.labelToggle?.refresh();
   }
 
-  buildPanel(root) {
+  buildPanel(root: HTMLElement) {
     const app = this.app;
     const area = INDOOR_ROOMS.reduce((s, r) => s + (r.x1 - r.x0) * (r.z1 - r.z0), 0);
 
@@ -117,5 +116,5 @@ export class OverviewFeature {
     this.walkToggle?.refresh();
   }
 
-  slowUpdate(dt, active) { if (active) this.stats.refresh(); }
+  slowUpdate(_dt: number, active: boolean) { if (active) this.stats.refresh(); }
 }

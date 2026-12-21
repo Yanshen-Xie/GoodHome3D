@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // 取出多材质网格中某一个材质组对应的那部分几何体（转成非索引几何体后按顶点范围截取，保留顶点色）
-function subGeometry(geo, start, count) {
+function subGeometry(geo: THREE.BufferGeometry, start: number, count: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'uv', 'color']) {
     const a = geo.attributes[name];
@@ -16,7 +16,7 @@ function subGeometry(geo, start, count) {
   return g;
 }
 
-function normalizeAttrs(g) {
+function normalizeAttrs(g: THREE.BufferGeometry): THREE.BufferGeometry {
   if (!g.attributes.normal) g.computeVertexNormals();
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
   for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
@@ -91,28 +91,28 @@ export function mergeUnit(unit: THREE.Object3D) {
  * 在 root 下找"可合并的单元"：带信息（可点击）的物体，或者没有信息的普通分组。
  * 单元内部不能再嵌套带信息的物体，也不能有会运动的部分。
  */
-export function mergeStatic(root) {
+export function mergeStatic(root: THREE.Object3D): number {
   let saved = 0;
-  const hasInfoInside = (o) => { let f = false; o.traverse((c) => { if (c !== o && c.userData.info) f = true; }); return f; };
-  const mergeRigidDescendants = (o) => {
+  const hasInfoInside = (o: THREE.Object3D) => { let f = false; o.traverse((c) => { if (c !== o && c.userData.info) f = true; }); return f; };
+  const mergeRigidDescendants = (o: THREE.Object3D) => {
     for (const c of [...o.children]) {
       if (c.userData.rigidDynamic) saved += mergeUnit(c);
       else if (!c.userData.dynamic) mergeRigidDescendants(c);
     }
   };
-  const visit = (o) => {
+  const visit = (o: THREE.Object3D) => {
     if (o.userData.dynamic) {
       if (o.userData.rigidDynamic) saved += mergeUnit(o);
       return;
     }
-    if ((o.userData.info || o.isGroup) && o !== root && !hasInfoInside(o) && o.children.length > 0) {
+    if ((o.userData.info || (o as THREE.Group).isGroup) && o !== root && !hasInfoInside(o) && o.children.length > 0) {
       saved += mergeUnit(o);
       mergeRigidDescendants(o);
       return;
     }
     for (const c of [...o.children]) visit(c);
     // 这一层直接挂着的零散小网格（没有信息，如踢脚线、窗套）按材质合并成一组
-    const loose = o.children.filter((c) => c.isMesh && !c.userData.info && !c.userData.dynamic && c.children.length === 0 && c.visible);
+    const loose = o.children.filter((c) => (c as THREE.Mesh).isMesh && !c.userData.info && !c.userData.dynamic && c.children.length === 0 && c.visible);
     if (loose.length > 1) {
       const g = new THREE.Group();
       o.add(g);

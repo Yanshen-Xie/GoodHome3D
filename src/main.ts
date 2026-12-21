@@ -16,7 +16,9 @@ import { sectionPlane, setSectionDoubleSide } from './scene/common.js';
 import { preloadPbrTextures } from './scene/pbrTextures.js';
 import { STAIR, FLOORS } from './scene/layout.js';
 import { People } from './characters/people.js';
-import { CameraRig, VIEWPOINTS } from './systems/cameraRig.js';
+import { CameraRig, VIEWPOINTS, type Vec3Like } from './systems/cameraRig.js';
+import type { ClimateCapability, OpeningsService } from './modules/contracts.js';
+import type { DeviceRegistry } from './scene/deviceRegistry.js';
 import { Selection } from './systems/selection.js';
 import { EnvModel } from './systems/envModel.js';
 import { Heatmap } from './systems/heatmap.js';
@@ -52,7 +54,7 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 
 const loadingBar = document.querySelector<HTMLElement>('#loading .bar div')!;
 const loadingText = document.querySelector<HTMLElement>('#loading p')!;
-const progress = (p, text) => { loadingBar.style.width = p + '%'; loadingText.textContent = text; };
+const progress = (p: number, text: string) => { loadingBar.style.width = p + '%'; loadingText.textContent = text; };
 // 切后台/遮挡窗口时 requestAnimationFrame 会被浏览器暂停，用 80ms 超时兜底避免加载页永久挂起
 const nextFrame = () => new Promise<void>((resolve) => {
   let done = false;
@@ -237,7 +239,7 @@ export async function startApp() {
     /** 手动剖切高度；≥ 8.9 或 null 表示不剖切，回到按楼层显示 */
     setCut(height: number | null) { manualCut = height === null || height >= 8.9 ? null : height; applySection(); },
     onViewChange(listener: () => void) { viewListeners.push(listener); },
-    flyTo: (pos, target, duration?: number) => rig.flyTo(pos, target, duration),
+    flyTo: (pos: Vec3Like, target: Vec3Like, duration?: number) => rig.flyTo(pos, target, duration),
     get sun() { return clock.sun; },
     get sunFactor() { return clock.sunFactor; },
     setTime: (hour: number) => clock.setTime(hour),
@@ -495,28 +497,37 @@ function disposeSceneGraph(scene: THREE.Scene) {
   scene.clear();
 }
 
+interface StepEnvApp {
+  openings: OpeningsService;
+  devices: { registry: DeviceRegistry };
+  people: People;
+  clock: SimulationClock;
+  home: HomeStatus;
+  envModel: EnvModel;
+}
+
 /** 每 0.5 秒推进一次室内环境模拟 */
-function stepEnvironment(app, dt) {
+function stepEnvironment(app: StepEnvApp, dt: number) {
   const { openings, devices, people, clock, home } = app;
   const registry = devices.registry;
   const roomWindows: Record<string, boolean> = {};
   for (const w of openings.list(['window', 'slide'])) if (w.isOpen() && w.room) roomWindows[w.room] = true;
   const count: Record<string, number> = {};
   for (const p of people.list) if (p.room && p.object.visible) count[p.room] = (count[p.room] ?? 0) + 1;
-  const acByRoom: Record<string, any> = {};
-  for (const d of registry.byType('ac')) acByRoom[d.room] = registry.getClimate(d.id);
+  const acByRoom: Record<string, ClimateCapability | undefined> = {};
+  for (const d of registry.byType('ac')) if (d.room) acByRoom[d.room] = registry.getClimate(d.id);
   const curtainByRoom: Record<string, number> = {};
-  for (const d of registry.byType('curtain')) curtainByRoom[d.room] = registry.getCurtain(d.id)?.getOpenRatio() ?? 0;
+  for (const d of registry.byType('curtain')) if (d.room) curtainByRoom[d.room] = registry.getCurtain(d.id)?.getOpenRatio() ?? 0;
   const ventilation = registry.getVentilation('fresh-air');
   const ventRooms = new Set(ventilation?.getOutlets?.().map((v) => v.room) ?? []);
-  const openPlan = (id) => id === 'living' || id === 'dining';
+  const openPlan = (id: string) => id === 'living' || id === 'dining';
   const ctx = {
     sun: clock.sun, sunFactor: clock.sunFactor,
-    windowsOpen: (id) => roomWindows[id] || (openPlan(id) && (roomWindows.living || roomWindows.dining)) || (id === 'hall2' && roomWindows.family),
-    acOn: (id) => acByRoom[id]?.isOn() || (id === 'dining' && acByRoom.living?.isOn()),
-    acSet: (id) => (acByRoom[id] ?? acByRoom.living)?.getSetpoint() ?? 26,
-    curtainOpen: (id) => curtainByRoom[id],
-    people: (id) => count[id] ?? 0,
+    windowsOpen: (id: string) => roomWindows[id] || (openPlan(id) && (roomWindows.living || roomWindows.dining)) || (id === 'hall2' && roomWindows.family),
+    acOn: (id: string) => acByRoom[id]?.isOn() || (id === 'dining' && !!acByRoom.living?.isOn()),
+    acSet: (id: string) => (acByRoom[id] ?? acByRoom.living)?.getSetpoint() ?? 26,
+    curtainOpen: (id: string) => curtainByRoom[id],
+    people: (id: string) => count[id] ?? 0,
     cooking: people.list.some((p) => p.activity.includes('做饭')),
     fresh: { on: ventilation?.isOn() ?? false, level: ventilation?.getLevel() ?? 0, rooms: ventRooms },
     shading: home.shadingOn,
@@ -526,9 +537,29 @@ function stepEnvironment(app, dt) {
   app.envModel.step(simDt, ctx);
 }
 
+interface TabEntry {
+  id: string;
+  name: string;
+  color: string;
+  feature: Feature;
+}
+
+interface BuildUIApp {
+  clock: SimulationClock;
+  activeTab: string | undefined;
+  rig: CameraRig;
+  view: FloorView;
+  viewFloor(v: FloorView): void;
+  setCut(height: number | null): void;
+  onViewChange(listener: () => void): void;
+  resetDemo(): void;
+  dashboard: Dashboard;
+  selection: Selection;
+}
+
 // ---------------- 界面 ----------------
 /** 生成标签页、楼层切换、视点和时间栏，返回切换标签页的函数与清理钩子 */
-function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => void; topbarItems: HTMLElement[]; cleanup: () => void } {
+function buildUI(app: BuildUIApp, tabs: readonly TabEntry[], lifetime: Disposer): { activate: (id: string) => void; topbarItems: HTMLElement[]; cleanup: () => void } {
   const { clock } = app;
   const tabBox = byId('tabs');
   const left = byId('left');
@@ -540,7 +571,8 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
   const setCollapsed = (collapsed: boolean) => {
     document.body.classList.toggle('panel-collapsed', collapsed);
     if (!collapsed && app.activeTab && panels[app.activeTab]) {
-      requestAnimationFrame(() => resizeChartsIn(panels[app.activeTab]));
+      const currentPanel = panels[app.activeTab];
+      requestAnimationFrame(() => resizeChartsIn(currentPanel));
     }
   };
   const leftHead = el('header', { class: 'left-head' },
@@ -569,14 +601,15 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
     left.append(panel);
     panels[t.id] = panel;
   }
-  function activate(id) {
+  function activate(id: string) {
     app.rig.setMode('orbit');
     setCollapsed(false);
     const prev = app.activeTab;
     if (prev === id) return;
-    if (prev) tabs.find((t) => t.id === prev).feature.leave?.();
+    if (prev) tabs.find((t) => t.id === prev)?.feature.leave?.();
     app.activeTab = id;
     const t = tabs.find((x) => x.id === id);
+    if (!t) return;
     document.documentElement.style.setProperty('--tab-color', t.color);
     panelTitleEl.textContent = t.name;
     const lbl = expandBtn.querySelector('.toggle-label');
@@ -728,13 +761,13 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
   tb.append(clockEl, range, playBtn, speedSel, daySel, weatherSel, sunEl);
   function syncTime() {
     clockEl.textContent = clock.format();
-    if (document.activeElement !== range) range.value = clock.hour;
+    if (document.activeElement !== range) range.value = String(clock.hour);
     playBtn.textContent = clock.playing ? '⏸' : '▶';
     playBtn.title = clock.playing ? '暂停时间' : '播放时间';
     const s = clock.sun;
     sunEl.textContent = s.elevation > 0 ? `☀ ${s.elevation.toFixed(0)}° ${s.azimuth >= 0 ? '西' : '东'}${Math.abs(s.azimuth).toFixed(0)}°` : '🌙 夜间';
     weatherSel.value = clock.weather;
-    daySel.value = clock.day;
+    daySel.value = String(clock.day);
     speedSel.value = String(clock.speed);
   }
   clock.onTimeChanged(syncTime);
