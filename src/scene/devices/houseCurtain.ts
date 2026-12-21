@@ -52,25 +52,40 @@ export function createHouseCurtain(
   const holders: THREE.Group[] = [];
   const fabric = mat('curtain');
   for (const side of [-1, 1]) {
-    const geometry = new THREE.PlaneGeometry(width / 2, height, 30, 1);
+    // 柔和多频正弦波垂坠褶皱（36×6 细分：顶部沿滑轨收紧成规整打褶，中下部微垂顺滑展开）
+    const panelW = width / 2;
+    const geometry = new THREE.PlaneGeometry(panelW, height, 36, 6);
     const positions = geometry.attributes.position;
     for (let i = 0; i < positions.count; i++) {
-      positions.setZ(i, Math.sin(positions.getX(i) * 28) * 0.035);
+      const px = positions.getX(i);
+      const py = positions.getY(i); // -height/2（底边）到 +height/2（顶边）
+      const vNorm = (py + height / 2) / height; // 0=下摆, 1=顶部滑轨
+      const drapeAmp = THREE.MathUtils.lerp(0.044, 0.024, vNorm * vNorm);
+      const primary = Math.sin(px * 22 + side * 0.6) * drapeAmp;
+      const harmonic = Math.sin(px * 44 + 1.1) * drapeAmp * 0.22;
+      // 垂向柔和下坠鼓弧（底边略外展，避免纸片直板感）
+      const billow = Math.sin((1 - vNorm) * Math.PI * 0.85) * 0.012;
+      positions.setZ(i, primary + harmonic + billow);
     }
     geometry.computeVertexNormals();
-    geometry.translate(-side * width / 4, height / 2, 0);
+    geometry.translate(-side * panelW / 2, height / 2, 0);
     const pivot = new THREE.Group();
     pivot.position.x = side * width / 2;
     pivot.userData.dynamic = true;
     const holder = new THREE.Group();
     const panel = new THREE.Mesh(geometry, fabric);
     panel.castShadow = true;
+    panel.receiveShadow = true;
     holder.add(panel);
     pivot.add(holder);
     root.add(pivot);
     holders.push(holder);
   }
-  root.add(box(width + 0.1, 0.04, 0.06, 'darkMetal', 0, height + 0.02, 0));
+  // 窗帘滑轨、两端装饰端盖与托架
+  root.add(box(width + 0.14, 0.036, 0.055, 'darkMetal', 0, height + 0.018, 0));
+  for (const endSide of [-1, 1]) {
+    root.add(box(0.035, 0.055, 0.072, 'metal', endSide * (width / 2 + 0.085), height + 0.008, 0, { cast: false }));
+  }
 
   const info: ModuleInfo = {
     name: config.name,

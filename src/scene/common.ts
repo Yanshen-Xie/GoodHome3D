@@ -124,6 +124,7 @@ const defs = {
   stone: { map: 'exteriorWall', normalScale: 0.85, aoIntensity: 0.70, color: 0xc2bcb2, roughness: 1.0, metalness: 0 },
 };
 const mats = new Map();
+const aoMats = new Map<string, THREE.MeshStandardMaterial>();
 const sectionMaterials = new Set<THREE.MeshStandardMaterial>();
 const sharedMaterials = new WeakSet();
 const sharedGeometries = new WeakSet();
@@ -179,6 +180,22 @@ export function mat(name) {
   sharedMaterials.add(m);
   mats.set(name, m);
   return m;
+}
+
+/** 取开启顶点色静态 AO 的室内共享材质（与 mat() 共享全部贴图，零额外显存，隔离室外/无顶点色网格） */
+export function matAo(name: string): THREE.MeshStandardMaterial {
+  const existing = aoMats.get(name);
+  if (existing) return existing;
+  const base = mat(name) as THREE.MeshStandardMaterial;
+  const clone = base.clone();
+  // Material.clone() 会深拷贝 clippingPlanes 内的 Plane 副本，必须重新绑定共享 sectionPlane 引用以保持分层剖切联动
+  if (base.clippingPlanes) clone.clippingPlanes = [...base.clippingPlanes];
+  clone.vertexColors = true;
+  clone.name = name + '__ao';
+  if (sectionMaterials.has(base)) sectionMaterials.add(clone);
+  sharedMaterials.add(clone);
+  aoMats.set(name, clone);
+  return clone;
 }
 
 /** 切换不透明建筑剖切材质的单/双面渲染（不剖切时 FrontSide，剖切时 DoubleSide） */

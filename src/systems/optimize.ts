@@ -5,10 +5,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-// 取出多材质网格中某一个材质组对应的那部分几何体（转成非索引几何体后按顶点范围截取）
+// 取出多材质网格中某一个材质组对应的那部分几何体（转成非索引几何体后按顶点范围截取，保留顶点色）
 function subGeometry(geo, start, count) {
   const g = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'uv']) {
+  for (const name of ['position', 'normal', 'uv', 'color']) {
     const a = geo.attributes[name];
     if (!a) continue;
     g.setAttribute(name, new THREE.BufferAttribute(a.array.slice(start * a.itemSize, (start + count) * a.itemSize), a.itemSize));
@@ -19,8 +19,22 @@ function subGeometry(geo, start, count) {
 function normalizeAttrs(g) {
   if (!g.attributes.normal) g.computeVertexNormals();
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
   return g;
+}
+
+/** 保证同一材质合批桶内的几何体顶点色属性一致（有任意网格带 color 时，为其余补全白顶点色） */
+function alignBucketColors(geos: THREE.BufferGeometry[]) {
+  const anyColor = geos.some((g) => !!g.attributes.color);
+  if (!anyColor) return;
+  for (const g of geos) {
+    if (!g.attributes.color) {
+      const n = g.attributes.position.count;
+      const arr = new Float32Array(n * 3);
+      arr.fill(1);
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    }
+  }
 }
 
 /** 把 unit 下面的所有网格按材质合并，合并后的网格挂在 unit 下 */
@@ -63,6 +77,7 @@ export function mergeUnit(unit: THREE.Object3D) {
     parent.remove(o);
   }
   for (const [mat, b] of buckets) {
+    alignBucketColors(b.geos);
     const merged = mergeGeometries(b.geos, false);
     if (!merged) continue;
     const mesh = new THREE.Mesh(merged, mat);

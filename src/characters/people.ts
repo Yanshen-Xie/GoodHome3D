@@ -155,9 +155,20 @@ class Person {
         o.castShadow = true;
         o.receiveShadow = true;
         o.frustumCulled = false;
-        o.material = o.material.clone();
-        if (tint && o.material.map) o.material.map = recolorTexture(o.material.map, tint.fromHue, tint.toHue, tint.light);
-        o.material.clippingPlanes = [sectionPlane]; // 分层查看时，上层的人物也会被剖切隐藏
+        const m = o.material.clone();
+        if (tint && m.map) m.map = recolorTexture(m.map, tint.fromHue, tint.toHue, tint.light);
+        // 收敛 Mixamo 角色皮肤/头发/衣物的粗糙度与环境反射强度，消除强光与逆光下的塑料油光感
+        if ('roughness' in m) {
+          m.roughness = m.roughnessMap ? Math.max(m.roughness ?? 1, 0.9) : Math.max(m.roughness ?? 0.75, 0.78);
+        }
+        if ('metalness' in m) {
+          m.metalness = Math.min(m.metalness ?? 0, 0.06);
+        }
+        if ('envMapIntensity' in m) {
+          m.envMapIntensity = 0.42;
+        }
+        m.clippingPlanes = [sectionPlane]; // 分层查看时，上层的人物也会被剖切隐藏
+        o.material = m;
       }
     });
     this.mixer = new THREE.AnimationMixer(this.body);

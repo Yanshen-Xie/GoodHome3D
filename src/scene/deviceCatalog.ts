@@ -76,9 +76,20 @@ function modelParts(kind: DeviceKind): ModelParts {
     }
     case 'curtain': {
       root.add(box(1.2, 0.04, 0.05, darkMaterial(), 0, 1.2, 0));
-      const cloth = uniqueMat({ color: 0x7188a2, side: THREE.DoubleSide, roughness: 0.9 });
-      curtainLeft = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 1.15), cloth);
-      curtainRight = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 1.15), cloth);
+      const cloth = uniqueMat({ color: 0x7188a2, side: THREE.DoubleSide, roughness: 0.92 });
+      const makePleated = (side: number) => {
+        const g = new THREE.PlaneGeometry(0.6, 1.15, 24, 4);
+        const p = g.attributes.position;
+        for (let i = 0; i < p.count; i++) {
+          const v = (p.getY(i) + 0.575) / 1.15;
+          const amp = THREE.MathUtils.lerp(0.032, 0.016, v * v);
+          p.setZ(i, Math.sin(p.getX(i) * 26 + side) * amp);
+        }
+        g.computeVertexNormals();
+        return g;
+      };
+      curtainLeft = new THREE.Mesh(makePleated(-1), cloth);
+      curtainRight = new THREE.Mesh(makePleated(1), cloth);
       curtainLeft.position.set(-0.3, 0.58, 0); curtainRight.position.set(0.3, 0.58, 0);
       root.add(curtainLeft, curtainRight);
       return {
