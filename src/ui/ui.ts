@@ -1,5 +1,24 @@
 // 界面辅助函数：用少量代码创建按钮、滑块、开关、数值卡片、子页签、折叠日志、图表容器等。
-import * as echarts from 'echarts';
+// 按需引入 ECharts 模块并注册，大幅缩减离线单文件体积与冷启动脚本解析耗时。
+import * as echarts from 'echarts/core';
+import { LineChart, BarChart, PieChart, RadarChart, GaugeChart } from 'echarts/charts';
+import {
+  TitleComponent,
+  TooltipComponent,
+  LegendComponent,
+  GridComponent,
+  RadarComponent,
+  MarkLineComponent,
+  MarkAreaComponent,
+} from 'echarts/components';
+import { CanvasRenderer } from 'echarts/renderers';
+
+echarts.use([
+  LineChart, BarChart, PieChart, RadarChart, GaugeChart,
+  TitleComponent, TooltipComponent, LegendComponent, GridComponent,
+  RadarComponent, MarkLineComponent, MarkAreaComponent,
+  CanvasRenderer,
+]);
 
 type Refreshable<T extends HTMLElement = HTMLElement> = T & { refresh(): void };
 type ChartContainer = HTMLDivElement & { getChart(): echarts.ECharts; _chart?: echarts.ECharts };
