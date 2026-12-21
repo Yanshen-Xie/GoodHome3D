@@ -13,7 +13,7 @@ import {
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 
-const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render driver/i;
+const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render driver|apple software renderer/i;
 
 /** 检测当前 WebGL 上下文是否为 CPU 软件渲染器（如 SwiftShader） */
 export function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
@@ -73,11 +73,11 @@ export class PostFXPipeline {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly composer: EffectComposer | null = null;
-  private readonly n8aoPass: N8AOPostPass | null = null;
-  private readonly bloomEffect: BloomEffect | null = null;
-  private readonly toneMappingEffect: ToneMappingEffect | null = null;
-  private readonly smaaEffect: SMAAEffect | null = null;
+  private composer: EffectComposer | null = null;
+  private n8aoPass: N8AOPostPass | null = null;
+  private bloomEffect: BloomEffect | null = null;
+  private toneMappingEffect: ToneMappingEffect | null = null;
+  private smaaEffect: SMAAEffect | null = null;
   private enabled: boolean;
   private twinMode = false;
   private disposed = false;
@@ -89,64 +89,75 @@ export class PostFXPipeline {
 
     const webgl2 = renderer.capabilities.isWebGL2;
     const software = isSoftwareRenderer(renderer);
-    this.supported = webgl2 && !software;
-    this.enabled = this.supported;
+    // N8AOPostPass(halfRes=true) 内部使用 FloatType(R32F) + HalfFloatType MRT，缺少 EXT_color_buffer_float 时（如部分 Safari/老核显）安全回退直出
+    const hasFloatRT = renderer.extensions.has('EXT_color_buffer_float');
+    const hasHalfFloatRT = renderer.extensions.has('EXT_color_buffer_half_float') || hasFloatRT;
+    let supported = webgl2 && !software && hasFloatRT && hasHalfFloatRT;
 
-    if (!this.supported) return;
+    if (supported) {
+      try {
+        const drawingSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+        const composer = new EffectComposer(renderer, {
+          frameBufferType: THREE.HalfFloatType,
+          depthBuffer: true,
+          stencilBuffer: false,
+          multisampling: 0,
+        });
 
-    const drawingSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const composer = new EffectComposer(renderer, {
-      frameBufferType: THREE.HalfFloatType,
-      depthBuffer: true,
-      stencilBuffer: false,
-      multisampling: 0,
-    });
+        const renderPass = new RenderPass(scene, camera);
+        composer.addPass(renderPass);
 
-    const renderPass = new RenderPass(scene, camera);
-    composer.addPass(renderPass);
+        const n8aoPass = new N8AOPostPass(scene, camera, drawingSize.x, drawingSize.y);
+        // 半分辨率 + 深度感知上采样 + 稳定双边/泊松降噪：兼顾 50–60 FPS 与墙角/家具接触暗部清晰度
+        n8aoPass.configuration.halfRes = true;
+        n8aoPass.configuration.aoSamples = 16;
+        n8aoPass.configuration.denoiseSamples = 8;
+        n8aoPass.configuration.denoiseRadius = 12;
+        n8aoPass.configuration.denoiseIterations = 2;
+        n8aoPass.configuration.aoRadius = 0.72;
+        n8aoPass.configuration.distanceFalloff = 1.0;
+        n8aoPass.configuration.intensity = 2.4;
+        n8aoPass.configuration.color = new THREE.Color(0x0b0e14);
+        n8aoPass.configuration.gammaCorrection = false;
+        n8aoPass.configuration.transparencyAware = true;
+        composer.addPass(n8aoPass);
 
-    const n8aoPass = new N8AOPostPass(scene, camera, drawingSize.x, drawingSize.y);
-    // 半分辨率 + 深度感知上采样 + 稳定双边/泊松降噪：兼顾 50–60 FPS 与墙角/家具接触暗部清晰度
-    n8aoPass.configuration.halfRes = true;
-    n8aoPass.configuration.aoSamples = 16;
-    n8aoPass.configuration.denoiseSamples = 8;
-    n8aoPass.configuration.denoiseRadius = 12;
-    n8aoPass.configuration.denoiseIterations = 2;
-    n8aoPass.configuration.aoRadius = 0.72;
-    n8aoPass.configuration.distanceFalloff = 1.0;
-    n8aoPass.configuration.intensity = 2.4;
-    n8aoPass.configuration.color = new THREE.Color(0x0b0e14);
-    n8aoPass.configuration.gammaCorrection = false;
-    n8aoPass.configuration.transparencyAware = true;
-    composer.addPass(n8aoPass);
+        // 克制 HDR Bloom（仅高于 1.08 线性亮度的自发光体泛光，白墙和浅色材质不发糊）+ ACES Filmic 色调映射
+        const bloomEffect = new BloomEffect({
+          mipmapBlur: true,
+          luminanceThreshold: 1.08,
+          luminanceSmoothing: 0.22,
+          intensity: 0.42,
+          radius: 0.62,
+          levels: 6,
+        });
+        const toneMappingEffect = new ToneMappingEffect({
+          mode: ToneMappingMode.ACES_FILMIC,
+        });
+        const colorPass = new EffectPass(camera, bloomEffect, toneMappingEffect);
+        composer.addPass(colorPass);
 
-    // 克制 HDR Bloom（仅高于 1.08 线性亮度的自发光体泛光，白墙和浅色材质不发糊）+ ACES Filmic 色调映射
-    const bloomEffect = new BloomEffect({
-      mipmapBlur: true,
-      luminanceThreshold: 1.08,
-      luminanceSmoothing: 0.22,
-      intensity: 0.42,
-      radius: 0.62,
-      levels: 6,
-    });
-    const toneMappingEffect = new ToneMappingEffect({
-      mode: ToneMappingMode.ACES_FILMIC,
-    });
-    const colorPass = new EffectPass(camera, bloomEffect, toneMappingEffect);
-    composer.addPass(colorPass);
+        // 在 ToneMapping 后的边缘做 SMAA 抗锯齿，作为尾 Pass 自动编码 sRGB 输出到屏幕
+        const smaaEffect = new SMAAEffect({
+          preset: SMAAPreset.MEDIUM,
+        });
+        const smaaPass = new EffectPass(camera, smaaEffect);
+        composer.addPass(smaaPass);
 
-    // 在 ToneMapping 后的边缘做 SMAA 抗锯齿，作为尾 Pass 自动编码 sRGB 输出到屏幕
-    const smaaEffect = new SMAAEffect({
-      preset: SMAAPreset.MEDIUM,
-    });
-    const smaaPass = new EffectPass(camera, smaaEffect);
-    composer.addPass(smaaPass);
+        this.composer = composer;
+        this.n8aoPass = n8aoPass;
+        this.bloomEffect = bloomEffect;
+        this.toneMappingEffect = toneMappingEffect;
+        this.smaaEffect = smaaEffect;
+      } catch (err) {
+        console.warn('后处理管线初始化失败，自动回退直出渲染：', err);
+        this.releaseResources();
+        supported = false;
+      }
+    }
 
-    this.composer = composer;
-    this.n8aoPass = n8aoPass;
-    this.bloomEffect = bloomEffect;
-    this.toneMappingEffect = toneMappingEffect;
-    this.smaaEffect = smaaEffect;
+    this.supported = supported;
+    this.enabled = supported;
   }
 
   /** 是否实际走后处理管线 */
@@ -188,27 +199,42 @@ export class PostFXPipeline {
     this.composer.setSize(width, height, false);
   }
 
-  /** 渲染一帧 */
+  /** 渲染一帧；若后处理渲染异常则自动降级回直出渲染，避免黑屏或卡死加载页 */
   render(deltaSeconds?: number): void {
     if (this.disposed) return;
     if (this.active && this.composer) {
-      this.composer.render(deltaSeconds);
-    } else {
-      this.renderer.setRenderTarget(null);
-      this.renderer.render(this.scene, this.camera);
+      try {
+        this.composer.render(deltaSeconds);
+        return;
+      } catch (err) {
+        console.warn('后处理渲染异常，已自动回退直出渲染：', err);
+        this.enabled = false;
+        this.releaseResources();
+      }
     }
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private releaseResources(): void {
+    if (this.n8aoPass) {
+      disposeN8AOPostPass(this.n8aoPass);
+      this.n8aoPass = null;
+    }
+    this.composer?.dispose();
+    this.composer = null;
+    this.bloomEffect?.dispose();
+    this.bloomEffect = null;
+    this.toneMappingEffect?.dispose();
+    this.toneMappingEffect = null;
+    this.smaaEffect?.dispose();
+    this.smaaEffect = null;
   }
 
   /** 彻底释放后处理全部 GPU 资源 */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    if (this.n8aoPass) {
-      disposeN8AOPostPass(this.n8aoPass);
-    }
-    this.composer?.dispose();
-    this.bloomEffect?.dispose();
-    this.toneMappingEffect?.dispose();
-    this.smaaEffect?.dispose();
+    this.releaseResources();
   }
 }

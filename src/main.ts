@@ -52,7 +52,13 @@ function byId<T extends HTMLElement = HTMLElement>(id: string): T {
 const loadingBar = document.querySelector<HTMLElement>('#loading .bar div')!;
 const loadingText = document.querySelector<HTMLElement>('#loading p')!;
 const progress = (p, text) => { loadingBar.style.width = p + '%'; loadingText.textContent = text; };
-const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+// 切后台/遮挡窗口时 requestAnimationFrame 会被浏览器暂停，用 80ms 超时兜底避免加载页永久挂起
+const nextFrame = () => new Promise<void>((resolve) => {
+  let done = false;
+  const finish = () => { if (!done) { done = true; resolve(); } };
+  requestAnimationFrame(finish);
+  setTimeout(finish, 80);
+});
 
 // 各楼层显示方式对应的剖切高度：整栋不剖切；只看一层切在一层天花板下；看二层切掉屋顶
 const CUT: Record<string, number> = { all: 100, 0: FLOORS[1].y - 0.25, 1: FLOORS[1].y * 2 - 0.35 };
@@ -305,36 +311,35 @@ export async function startApp() {
   for (const f of imported.failed) app.log('err', `导入模型 ${f.id} 加载失败：${f.error}`);
 
   progress(90, '编译着色器…'); await nextFrame();
-  // 同时预热夜景（sun.castShadow=false）、剖切双面、数字孪生半透明与白天着色器变体，消除运行期首次切换卡顿
+  // 分帧预热夜景（sun.castShadow=false）、剖切双面、数字孪生半透明与白天着色器变体，
+  // 避免单帧同步阻塞过久触发浏览器假死/GPU 看门狗，同时消除运行期首次切换卡顿
   const initHour = clock.hour;
   clock.setTime(22);
   smart.windowGlow();
   renderer.compile(scene, camera);
-  renderer.render(scene, camera);
-  if (postfx.active) {
-    postfx.setTwinMode(false);
-    postfx.render(0);
-  }
+  await nextFrame();
+
   clock.setTime(initHour);
   smart.windowGlow();
   setSectionDoubleSide(true);
   renderer.compile(scene, camera);
+  await nextFrame();
+
   smart.setTwin(true, true);
   if (contactShadows) contactShadows.visible = false;
   renderer.compile(scene, camera);
-  renderer.render(scene, camera);
-  if (postfx.active) {
-    postfx.setTwinMode(true);
-    postfx.render(0);
-  }
+  await nextFrame();
+
   smart.setTwin(false, true);
   if (contactShadows) contactShadows.visible = true;
   setSectionDoubleSide(false);
   renderer.compile(scene, camera);
-  renderer.render(scene, camera);
+  progress(96, '预热后处理与首帧渲染…'); await nextFrame();
   if (postfx.active) {
     postfx.setTwinMode(false);
     postfx.render(0);
+  } else {
+    renderer.render(scene, camera);
   }
   document.getElementById('loading')?.remove();
 
