@@ -70,6 +70,7 @@ interface Feature {
   leave?(): void;
   /** 一键复位时调用：立即结束本页所有进行中的演示 */
   reset?(): void;
+  dispose?(): void;
   update?(dt: number, active: boolean): void;
   slowUpdate?(dt: number, active: boolean): void;
   onSelect?(object: THREE.Object3D | null): void;
@@ -316,30 +317,22 @@ export async function startApp() {
   initialState = captureInitialState(app);
   for (const f of imported.failed) app.log('err', `导入模型 ${f.id} 加载失败：${f.error}`);
 
-  progress(90, '编译着色器…'); await nextFrame();
-  // 分帧预热夜景（sun.castShadow=false）、剖切双面、数字孪生半透明与白天着色器变体，
-  // 避免单帧同步阻塞过久触发浏览器假死/GPU 看门狗，同时消除运行期首次切换卡顿
-  const initHour = clock.hour;
-  clock.setTime(22);
+  progress(90, '编译着色器与预热首帧…'); await nextFrame();
+  // 昼夜环境贴图已统一为同尺寸 512 CubeUV 且 sun.castShadow 恒为 true（夜间停更阴影贴图），
+  // 无需多态反复切换销毁着色器缓存；仅临时显隐运行期才首次出现的角色与雨粒做一次精准管线预编译即可。
+  const intruderWasVisible = people.intruder.object.visible;
+  const playerWasVisible = people.player.object.visible;
+  const rainWasVisible = env.rain.visible;
+  people.intruder.object.visible = true;
+  people.player.object.visible = true;
+  env.rain.visible = true;
   smart.windowGlow();
-  renderer.compile(scene, camera);
+  postfx.precompile();
   await nextFrame();
 
-  clock.setTime(initHour);
-  smart.windowGlow();
-  setSectionDoubleSide(true);
-  renderer.compile(scene, camera);
-  await nextFrame();
-
-  smart.setTwin(true, true);
-  if (contactShadows) contactShadows.visible = false;
-  renderer.compile(scene, camera);
-  await nextFrame();
-
-  smart.setTwin(false, true);
-  if (contactShadows) contactShadows.visible = true;
-  setSectionDoubleSide(false);
-  renderer.compile(scene, camera);
+  people.intruder.object.visible = intruderWasVisible;
+  people.player.object.visible = playerWasVisible;
+  env.rain.visible = rainWasVisible;
   progress(96, '预热后处理与首帧渲染…'); await nextFrame();
   if (postfx.active) {
     postfx.setTwinMode(false);
@@ -465,6 +458,7 @@ export async function startApp() {
     dashboard.dispose();
     for (const label of app.labels) label.removeFromParent();
     app.labels.length = 0;
+    for (const t of tabs) t.feature.dispose?.();
     detailCull.restore();
     postfx.dispose();
     env.dispose();

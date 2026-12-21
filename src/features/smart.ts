@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { disposeObjectResources } from '../modules/runtime.js';
 import { INDOOR_ROOMS as ROOMS, roomById, FLOORS } from '../scene/layout.js';
+import { sectionPlane } from '../scene/common.js';
 import { STATUS_COLOR, STATUS_TEXT } from '../scene/devices.js';
 import { Emitter } from '../systems/particles.js';
 import { StatusPins } from '../systems/statusPins.js';
@@ -26,7 +27,9 @@ export class SmartFeature {
   declare autoRainClose: any;
   declare devHtml: any;
   declare devList: any;
-  declare fadeMats: any;
+  declare twinTargets: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[]; castShadow: boolean; receiveShadow: boolean; isHouse: boolean }[] | null;
+  declare twinHouseMat: THREE.MeshLambertMaterial | null;
+  declare twinFurnitureMat: THREE.MeshBasicMaterial | null;
   declare faultId: any;
   declare faultOriginalControls: any;
   declare gas: any;
@@ -485,30 +488,72 @@ export class SmartFeature {
     const app = this.app;
     this.twin = on;
     this.pins.visible = on;
-    if (!this.fadeMats) {
-      // 收集建筑和家具用到的所有材质
-      const set = new Set<THREE.Material>(), outdoor = new Set<THREE.Material>();
-      // 室外环境（树、草地）也用到了一些相同的材质，这些材质不做透明化，否则树冠会一起"消失"
-      app.sceneLayers.outdoor.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => outdoor.add(m)); });
-      for (const root of [app.sceneLayers.house, app.sceneLayers.furniture]) root.traverse((o) => { const mesh = o as THREE.Mesh; if (mesh.isMesh) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => { if (!outdoor.has(m)) set.add(m); }); });
-      this.fadeMats = [...set].map((m) => ({
-        m,
-        transparent: m.transparent,
-        opacity: m.opacity,
-        depthWrite: m.depthWrite,
-        forceSinglePass: m.forceSinglePass,
-      }));
+    if (!this.twinTargets) {
+      // 室外环境（树、草地）若与房屋共享材质则排除，避免室外物体跟着透视化
+      const outdoor = new Set<THREE.Material>();
+      app.sceneLayers.outdoor.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((m) => outdoor.add(m));
+      });
+      this.twinTargets = [];
+      const collect = (root: THREE.Object3D, isHouse: boolean) => {
+        root.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh || mesh.userData.noPick) return;
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          if (mats.some((m) => outdoor.has(m))) return;
+          this.twinTargets!.push({
+            mesh,
+            mat: mesh.material,
+            castShadow: mesh.castShadow,
+            receiveShadow: mesh.receiveShadow,
+            isHouse,
+          });
+        });
+      };
+      collect(app.sceneLayers.house, true);
+      collect(app.sceneLayers.furniture, false);
+      // 共享两套轻量冰蓝玻璃透视材质（零贴图/法线/阴影采样，FrontSide 减半 overdraw，零原材质重编译）
+      this.twinHouseMat = new THREE.MeshLambertMaterial({
+        color: 0xa4c8eb,
+        emissive: 0x16324d,
+        emissiveIntensity: 0.42,
+        transparent: true,
+        opacity: 0.17,
+        depthWrite: false,
+        side: THREE.FrontSide,
+        clippingPlanes: [sectionPlane],
+      });
+      this.twinFurnitureMat = new THREE.MeshBasicMaterial({
+        color: 0x8fb4d6,
+        transparent: true,
+        opacity: 0.08,
+        depthWrite: false,
+        side: THREE.FrontSide,
+        clippingPlanes: [sectionPlane],
+      });
     }
-    for (const f of this.fadeMats) {
-      f.m.transparent = on ? true : f.transparent;
-      f.m.opacity = on ? Math.min(f.opacity, 0.12) : f.opacity;
-      f.m.depthWrite = on ? false : f.depthWrite;
-      // DoubleSide 建筑材质切半透明时开启单遍渲染，避免 Three.js 每帧拆成 BackSide/FrontSide 双遍重编译导致 ~800ms 卡顿与帧率腰斩
-      f.m.forceSinglePass = on ? true : f.forceSinglePass;
-      f.m.needsUpdate = true;
+    for (const t of this.twinTargets) {
+      if (on) {
+        t.mesh.material = t.isHouse ? this.twinHouseMat! : this.twinFurnitureMat!;
+        t.mesh.castShadow = false;
+        t.mesh.receiveShadow = false;
+      } else {
+        t.mesh.material = t.mat;
+        t.mesh.castShadow = t.castShadow;
+        t.mesh.receiveShadow = t.receiveShadow;
+      }
     }
     if (on && !silent) { app.viewFloor(1); app.flyTo([11.5, 10.5, 13.5], [1.0, 1.8, -0.5], 0.8); }
     this.twinToggle?.refresh();
+  }
+
+  dispose() {
+    this.twinHouseMat?.dispose();
+    this.twinHouseMat = null;
+    this.twinFurnitureMat?.dispose();
+    this.twinFurnitureMat = null;
+    this.twinTargets = null;
   }
 
   simulateFault() {

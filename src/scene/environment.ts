@@ -219,13 +219,39 @@ export class Environment {
   /** 异步加载打包内嵌的 CC0 HDRI（PMREM 预滤波）与室外新能源车 GLB（离线 data URL 共 <60ms） */
   async initEnvironment(): Promise<void> {
     if (!this.nightTarget) {
-      const eu = this.envSky.material.uniforms;
-      eu.sunPosition.value.set(0, -0.35, -0.94);
-      eu.turbidity.value = 3;
-      eu.rayleigh.value = 2.2;
-      eu.mieCoefficient.value = 0.004;
-      eu.mieDirectionalG.value = 0.8;
-      this.nightTarget = this.pmrem.fromScene(this.envScene);
+      // 生成与 512×256 白天 HDRI 同尺寸的深蓝夜空等距柱状纹理，使昼夜 PMREM 的 CubeUV 高度同为 512，
+      // 彻底避免昼夜切换时因 envMapCubeUVHeight 变化触发全场景着色器重编译
+      const w = 512, h = 256;
+      const data = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        const v = 1 - (y + 0.5) / h; // 0=南极地面, 0.5=地平线, 1=天顶
+        let r: number, g: number, b: number;
+        if (v >= 0.5) {
+          const t = (v - 0.5) * 2; // 0=地平线 -> 1=天顶
+          const k = Math.pow(t, 0.65);
+          r = Math.round(THREE.MathUtils.lerp(28, 10, k));
+          g = Math.round(THREE.MathUtils.lerp(42, 18, k));
+          b = Math.round(THREE.MathUtils.lerp(68, 40, k));
+        } else {
+          const t = v * 2; // 0=地面 -> 1=地平线
+          r = Math.round(THREE.MathUtils.lerp(12, 24, t));
+          g = Math.round(THREE.MathUtils.lerp(14, 34, t));
+          b = Math.round(THREE.MathUtils.lerp(18, 52, t));
+        }
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          data[i] = r;
+          data[i + 1] = g;
+          data[i + 2] = b;
+          data[i + 3] = 255;
+        }
+      }
+      const nightTex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+      nightTex.colorSpace = THREE.SRGBColorSpace;
+      nightTex.mapping = THREE.EquirectangularReflectionMapping;
+      nightTex.needsUpdate = true;
+      this.nightTarget = this.pmrem.fromEquirectangular(nightTex);
+      nightTex.dispose();
     }
 
     const loadHdri = async () => {
@@ -844,7 +870,13 @@ export class Environment {
     this.sun.target.updateMatrixWorld();
     this.sun.intensity = 3.55 * dayFactor * w.sun;
     this.sun.color.setRGB(1.0, 0.68 + 0.28 * warm, 0.42 + 0.47 * warm);
-    this.sun.castShadow = this.sun.intensity > 0.05;
+    // 保持 sun.castShadow 恒为 true 避免昼夜切换引起全场景着色器重编译，夜间改为停更阴影贴图省 GPU 开销
+    const sunActive = this.sun.intensity > 0.05;
+    this.sun.castShadow = true;
+    if (this.renderer.shadowMap.autoUpdate !== sunActive) {
+      this.renderer.shadowMap.autoUpdate = sunActive;
+      if (sunActive) this.renderer.shadowMap.needsUpdate = true;
+    }
 
     // 适度压低均质半球光，把明暗对比与暗部冷暖交给真实 HDRI IBL + N8AO；夜间保留清冷月光可读性
     this.hemi.intensity = 0.44 + 0.30 * dayFactor * (0.55 + 0.45 * w.sun);
@@ -916,7 +948,7 @@ export class Environment {
 
   /** 根据相机距离与焦点动态收紧太阳阴影视锥（鸟瞰 ±18m，室内近景/漫游收紧至 ±8.5m，并按阴影纹素量化防抖） */
   updateShadowFrustum(camera: THREE.Camera, focusTarget?: THREE.Vector3) {
-    if (!this.sun.castShadow) return;
+    if (!this.renderer.shadowMap.autoUpdate) return;
     const camPos = camera.position;
     const distToHouse = Math.hypot(camPos.x, camPos.y - 2.5, camPos.z);
     // 鸟瞰 >=24m 时全覆盖 ±18m；近景 <=10m 时收紧到 ±8.5m，同为 2048 阴影贴图下室内锐度翻倍
