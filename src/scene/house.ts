@@ -513,7 +513,7 @@ function buildOpening(wd, op, alongX, c, fy) {
     if (op.bottom > 0) group.add(box(w + 0.1, 0.04, WALL_T + 0.1, 'marble', 0, -0.04, 0));
     // 夜间窗户透光：外墙窗户内侧放一块只朝外的暖色发光面，房间开灯且天黑时从室外看窗户是亮的
     if (ext) {
-      const glow = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.16, h - 0.16), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+      const glow = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.16, h - 0.16), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0, depthWrite: false, toneMapped: true }));
       glow.position.set(0, h / 2, outSign * 0.07); // 在玻璃外侧一点点，避免被深色玻璃压暗
       if (outSign < 0) glow.rotation.y = Math.PI;
       glow.userData.noPick = true; glow.userData.dynamic = true;

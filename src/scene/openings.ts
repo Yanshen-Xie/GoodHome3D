@@ -42,8 +42,14 @@ function handleFor(opening: HouseOpening): OpeningHandle {
   };
   if (glow) {
     handle.setNightGlow = (opacity, color) => {
-      glow.material.opacity = THREE.MathUtils.clamp(opacity, 0, 1);
-      if (color) glow.material.color.copy(color);
+      const clamped = THREE.MathUtils.clamp(opacity, 0, 1);
+      glow.material.opacity = clamped;
+      if (color) {
+        // 夜间亮起时给予柔和 HDR 增益（1.55×），越过 Bloom 阈值产生温暖窗透光晕，直出经 ACES 后也自然柔和
+        glow.material.color.copy(color).multiplyScalar(clamped > 0.01 ? 1.55 : 1);
+      } else {
+        glow.material.color.setHex(0xffd9a0).multiplyScalar(clamped > 0.01 ? 1.55 : 1);
+      }
     };
   }
   return Object.freeze(handle);

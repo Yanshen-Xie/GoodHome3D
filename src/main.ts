@@ -26,6 +26,8 @@ import { SceneModuleHost } from './modules/host.js';
 import { mergeStatic } from './systems/optimize.js';
 import { buildSceneBVH, disposeSceneBVH } from './systems/bvh.js';
 import { IndoorDetailCuller } from './systems/detailCull.js';
+import { PostFXPipeline } from './systems/postfx.js';
+import { buildFurnitureContactShadows } from './systems/contactShadows.js';
 import { el, toast, disposeAllCharts, resizeAllCharts, resizeChartsIn } from './ui/ui.js';
 import { Disposer } from './systems/disposer.js';
 import { captureInitialState, restoreInitialState } from './systems/demoReset.js';
@@ -80,7 +82,7 @@ export async function startApp() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;  // 软阴影
   renderer.localClippingEnabled = true;                // 材质级剖切（分层查看）
   renderer.toneMapping = THREE.ACESFilmicToneMapping;   // 电影级色调映射
-  renderer.toneMappingExposure = 0.68;
+  renderer.toneMappingExposure = 0.78;
   container.append(renderer.domElement);
   const labelRenderer = new CSS2DRenderer();
   labelRenderer.setSize(window.innerWidth, window.innerHeight);
@@ -95,6 +97,8 @@ export async function startApp() {
   progress(8, '生成导航网格与室外环境…'); await nextFrame();
   const nav = new NavWorld(STAIR, FLOORS.map((f) => f.y));
   const env = new Environment(scene, renderer, nav);
+  progress(15, '预滤波 HDRI 环境光照…'); await nextFrame();
+  await env.initEnvironment();
   progress(22, '搭建两层房屋主体、楼梯、电梯与坡屋顶…'); await nextFrame();
   const house = buildHouse(nav);
   scene.add(house.root);
@@ -131,6 +135,8 @@ export async function startApp() {
     for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (!m.clippingPlanes) m.clippingPlanes = [sectionPlane];
   });
   nav.buildClearance();
+  // 为主要落地家具生成单 Draw Call 底部软接触影（挂在 house.details，不干扰家具遍历与射线检测）
+  const contactShadows = buildFurnitureContactShadows(moduleHost, house.details);
   // 静态几何合并：同一件物体里同材质的网格合并为一个，大幅减少绘制调用
   // （调试用：网址后加 ?nomerge 可跳过合并，便于逐件检查模型）
   const merged = location.search.includes('nomerge') ? 0 : [house.root, furniture.root, devices.root, env.group].reduce((s, r) => s + mergeStatic(r), 0);
@@ -148,6 +154,7 @@ export async function startApp() {
   clock.setTime(clock.hour); // 先算好太阳位置，功能页初始化时就能读到
   const rig = new CameraRig(camera, renderer.domElement, nav);
   rig.controls.target.set(...VIEWPOINTS[0].target);
+  const postfx = new PostFXPipeline(renderer, scene, camera);
 
   // 楼层显示与剖切：手动剖切高度优先，否则按当前显示的楼层
   let view: FloorView = 'all';
@@ -261,6 +268,8 @@ export async function startApp() {
     setQuality(high: boolean) {
       app.highQuality = high;
       renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
+      postfx.setEnabled(high);
+      postfx.setSize(window.innerWidth, window.innerHeight);
       env.sun.shadow.mapSize.set(high ? 2048 : 1024, high ? 2048 : 1024);
       env.sun.shadow.map?.dispose();
       env.sun.shadow.map = null;
@@ -302,17 +311,31 @@ export async function startApp() {
   smart.windowGlow();
   renderer.compile(scene, camera);
   renderer.render(scene, camera);
+  if (postfx.active) {
+    postfx.setTwinMode(false);
+    postfx.render(0);
+  }
   clock.setTime(initHour);
   smart.windowGlow();
   setSectionDoubleSide(true);
   renderer.compile(scene, camera);
   smart.setTwin(true, true);
+  if (contactShadows) contactShadows.visible = false;
   renderer.compile(scene, camera);
   renderer.render(scene, camera);
+  if (postfx.active) {
+    postfx.setTwinMode(true);
+    postfx.render(0);
+  }
   smart.setTwin(false, true);
+  if (contactShadows) contactShadows.visible = true;
   setSectionDoubleSide(false);
   renderer.compile(scene, camera);
   renderer.render(scene, camera);
+  if (postfx.active) {
+    postfx.setTwinMode(false);
+    postfx.render(0);
+  }
   document.getElementById('loading')?.remove();
 
   // ---------- 主循环 ----------
@@ -322,7 +345,17 @@ export async function startApp() {
   scheduler.every('门窗', (dt) => house.openings.update(dt));
   scheduler.every('场景模块', (dt) => moduleHost.update(dt));
   scheduler.every('人物', (dt) => people.update(dt));
-  scheduler.every('室外环境', (dt) => env.update(dt, camera));
+  const shadowFocus = new THREE.Vector3();
+  const walkForward = new THREE.Vector3();
+  scheduler.every('室外环境', (dt) => {
+    if (rig.mode === 'walk') {
+      camera.getWorldDirection(walkForward);
+      shadowFocus.copy(camera.position).addScaledVector(walkForward, 3);
+    } else {
+      shadowFocus.copy(rig.controls.target);
+    }
+    env.update(dt, camera, shadowFocus);
+  });
   scheduler.every('摄像机', (dt) => rig.update(dt));
   for (const t of tabs) scheduler.every('功能页 ' + t.id, (dt) => t.feature.update?.(dt, t.id === app.activeTab));
   scheduler.every('选中框', () => app.selection.update());
@@ -366,7 +399,11 @@ export async function startApp() {
       app.labels[kept++] = l;
     }
     app.labels.length = kept;
-    renderer.render(scene, camera);
+    const isTwin = !!smart.twin;
+    if (contactShadows) contactShadows.visible = !isTwin;
+    postfx.setTwinMode(isTwin);
+    postfx.updateForCamera(Math.hypot(camera.position.x, camera.position.y - 2.5, camera.position.z));
+    postfx.render(dt);
     labelRenderer.render(scene, camera);
     // 帧率按真实时间统计；用限制后的 dt 会在低于 20 FPS 时把帧率算高，也会抹掉卡顿
     const perf = app.perf;
@@ -389,6 +426,7 @@ export async function startApp() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    postfx.setSize(window.innerWidth, window.innerHeight);
     labelRenderer.setSize(window.innerWidth, window.innerHeight);
     app.dashboard.resize();
     resizeAllCharts();
@@ -411,6 +449,8 @@ export async function startApp() {
     for (const label of app.labels) label.removeFromParent();
     app.labels.length = 0;
     detailCull.restore();
+    postfx.dispose();
+    env.dispose();
     disposeSceneGraph(scene);
     renderer.dispose();
     renderer.forceContextLoss();

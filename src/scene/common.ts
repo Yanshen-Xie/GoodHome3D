@@ -95,7 +95,22 @@ const defs = {
   soil: { color: 0x4a3526, roughness: 1 },
   solar: { map: 'solarPanel', color: 0xffffff, roughness: 0.18, metalness: 0.3 },
   mirror: { color: 0xdfe8ee, roughness: 0.02, metalness: 1 },
-  glass: { color: 0xa9c9d8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.28, depthWrite: false, section: true, side: THREE.DoubleSide },
+  glass: {
+    physical: true,
+    color: 0xd8eaf2,
+    roughness: 0.04,
+    metalness: 0.0,
+    ior: 1.5,
+    reflectivity: 0.92,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 1.65,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    section: true,
+    side: THREE.DoubleSide,
+  },
   water: { color: 0x3d7ea6, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.8 },
   stone: { map: 'exteriorWall', normal: 3, color: 0xbdb6aa, roughness: 0.9 },
 };
@@ -111,8 +126,8 @@ export function mat(name) {
   if (mats.has(name)) return mats.get(name);
   const d = defs[name];
   if (!d) throw new Error('未知材质: ' + name);
-  const { map, section, normal, ...rest } = d;
-  const m = new THREE.MeshStandardMaterial(rest);
+  const { map, section, normal, physical, ...rest } = d;
+  const m = physical ? new THREE.MeshPhysicalMaterial(rest) : new THREE.MeshStandardMaterial(rest);
   if (map) { m.map = getTexture(map); if (m.map) sharedTextures.add(m.map); }
   if (map && normal) { m.normalMap = getNormal(map, normal); if (m.normalMap) sharedTextures.add(m.normalMap); } // 法线贴图：凹凸质感
   if (section) {

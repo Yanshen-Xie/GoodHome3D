@@ -1,6 +1,8 @@
-// 室外环境与光照：天空盒、太阳（主光源+阴影）、环境光、草地、道路、树木、围栏、远山、雨。
+// 室外环境与光照：天空盒、真实 CC0 HDRI 环境反射、太阳（动态视锥软阴影）、环境光、草地、道路、树木、围栏、远山、雨。
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import skyHdriUrl from '../assets/env/kloofendal_partly_cloudy_512.hdr?url';
 import { mat, box, cylinder, setInfo, worldPlaneUV, isSharedMaterial } from './common.js';
 import { RAIN_TANK, DRIVEWAY } from './layout.js';
 
@@ -38,6 +40,8 @@ export class Environment {
   declare envScene: any;
   declare envSky: any;
   declare envTarget: any;
+  declare hdriTarget: THREE.WebGLRenderTarget | null;
+  declare nightTarget: THREE.WebGLRenderTarget | null;
   declare fence: any;
   declare group: any;
   declare hemi: any;
@@ -51,10 +55,13 @@ export class Environment {
   declare rainTank: any;
   declare renderer: any;
   declare scene: any;
+  declare shadowCenter: THREE.Vector3;
+  declare shadowHalf: number;
   declare sky: any;
   declare state: any;
   declare streetLamps: any;
   declare sun: any;
+  declare sunDir: THREE.Vector3;
 
   constructor(scene, renderer, nav) {
     this.scene = scene;
@@ -72,28 +79,34 @@ export class Environment {
     u.mieDirectionalG.value = 0.85;
     scene.add(this.sky);
 
-    // ---- 主光源：太阳（平行光 + 软阴影） ----
-    this.sun = new THREE.DirectionalLight(0xfff2e0, 3);
+    // ---- 主光源：太阳（平行光 + 动态收紧软阴影） ----
+    this.sun = new THREE.DirectionalLight(0xfff2e0, 3.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = -16; sc.right = 16; sc.top = 16; sc.bottom = -16; sc.near = 1; sc.far = 120;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
+    sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 130;
+    this.sun.shadow.bias = -0.00035;
+    this.sun.shadow.normalBias = 0.028;
     scene.add(this.sun, this.sun.target);
+    this.sunDir = new THREE.Vector3(0.4, 0.8, 0.4).normalize();
+    this.shadowCenter = new THREE.Vector3(0, 0, 0);
+    this.shadowHalf = 18;
 
-    // ---- 环境光：半球光（天空色 + 地面反射色） ----
-    this.hemi = new THREE.HemisphereLight(0xcfe3ff, 0x6b5b45, 0.9);
+    // ---- 环境光：半球光（冷天光 + 暖地面反弹，避免暗部死灰） ----
+    this.hemi = new THREE.HemisphereLight(0xbcd6f8, 0x6e5c47, 0.65);
     scene.add(this.hemi);
 
-    // 环境贴图：由当前天空生成，用于玻璃、金属的反射
+    // 环境贴图：优先使用压缩 CC0 HDRI 生成 PMREM，夜间自动切换到深蓝夜空 PMREM
     this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.pmrem.compileEquirectangularShader();
     this.envScene = new THREE.Scene();
     this.envSky = new Sky();
     this.envSky.scale.setScalar(100);
-    Environment.dimSky(this.envSky, 0.4);
+    Environment.dimSky(this.envSky, 0.35);
     this.envScene.add(this.envSky);
     this.envTarget = null;
+    this.hdriTarget = null;
+    this.nightTarget = null;
     this.lastEnvKey = '';
 
     scene.fog = new THREE.Fog(0xb9cde0, 140, 700);
@@ -106,6 +119,46 @@ export class Environment {
 
     this.state = { hour: 10, day: 172, weather: 'sunny' };
     this.info = sunDirection(10, 172);
+  }
+
+  /** 异步加载打包内嵌的 CC0 晴朗微云 HDRI 并预滤波生成 PMREM（离线 data URL <50ms 完成） */
+  async initEnvironment(): Promise<void> {
+    if (!this.nightTarget) {
+      const eu = this.envSky.material.uniforms;
+      eu.sunPosition.value.set(0, -0.35, -0.94);
+      eu.turbidity.value = 3;
+      eu.rayleigh.value = 2.2;
+      eu.mieCoefficient.value = 0.004;
+      eu.mieDirectionalG.value = 0.8;
+      this.nightTarget = this.pmrem.fromScene(this.envScene);
+    }
+    try {
+      const loader = new RGBELoader();
+      loader.setDataType(THREE.HalfFloatType);
+      const hdrTex = await loader.loadAsync(skyHdriUrl);
+      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+      const old = this.hdriTarget;
+      this.hdriTarget = this.pmrem.fromEquirectangular(hdrTex);
+      hdrTex.dispose();
+      old?.dispose();
+      this.lastEnvKey = '';
+    } catch (err) {
+      console.warn('HDRI 加载失败，回退程序化天空环境贴图：', err);
+    }
+  }
+
+  /** 释放 PMREM 与未挂入主场景的环境贴图资源 */
+  dispose(): void {
+    this.scene.environment = null;
+    this.hdriTarget?.dispose();
+    this.hdriTarget = null;
+    this.nightTarget?.dispose();
+    this.nightTarget = null;
+    this.envTarget?.dispose();
+    this.envTarget = null;
+    this.envSky?.geometry?.dispose();
+    this.envSky?.material?.dispose();
+    this.pmrem?.dispose();
   }
 
   /** 为室外引用的共享材质建立独立室外副本（每种材质仅克隆一次），避免与室内剖切及数字孪生透明化互相污染 */
@@ -542,46 +595,120 @@ export class Environment {
     const w = WEATHER[weather];
     const s = sunDirection(hour, day);
     this.info = s;
+    this.sunDir.copy(s.dir);
     const elev = s.elevation;
-    // 太阳在地平线附近时逐渐变暗、变暖
+    // 太阳在地平线附近时逐渐变暗、变暖，拉开昼夜与黄金时刻的冷暖对比
     const dayFactor = THREE.MathUtils.smoothstep(elev, -4, 8);
-    const warm = THREE.MathUtils.smoothstep(elev, 0, 25);
+    const warm = THREE.MathUtils.smoothstep(elev, 0, 26);
 
-    this.sun.position.copy(s.dir).multiplyScalar(60);
-    this.sun.target.position.set(0, 0, 0);
-    this.sun.intensity = 3.2 * dayFactor * w.sun;
-    this.sun.color.setRGB(1, 0.72 + 0.26 * warm, 0.5 + 0.42 * warm);
+    this.sun.position.copy(this.shadowCenter).addScaledVector(s.dir, 60);
+    this.sun.target.position.copy(this.shadowCenter);
+    this.sun.target.updateMatrixWorld();
+    this.sun.intensity = 3.55 * dayFactor * w.sun;
+    this.sun.color.setRGB(1.0, 0.68 + 0.28 * warm, 0.42 + 0.47 * warm);
     this.sun.castShadow = this.sun.intensity > 0.05;
 
-    this.hemi.intensity = 0.5 + 0.45 * dayFactor * (0.6 + 0.4 * w.sun); // 夜间保留一些月光，关灯后也能看清室内布局
-    this.hemi.color.setRGB(0.45 + 0.4 * dayFactor, 0.52 + 0.4 * dayFactor, 0.8 + 0.2 * dayFactor);
+    // 适度压低均质半球光，把明暗对比与暗部冷暖交给真实 HDRI IBL + N8AO；夜间保留清冷月光可读性
+    this.hemi.intensity = 0.44 + 0.30 * dayFactor * (0.55 + 0.45 * w.sun);
+    this.hemi.color.setRGB(
+      0.38 + 0.40 * dayFactor,
+      0.46 + 0.40 * dayFactor,
+      0.72 + 0.28 * dayFactor,
+    );
+    this.hemi.groundColor.setRGB(
+      0.18 + 0.26 * dayFactor,
+      0.17 + 0.20 * dayFactor,
+      0.18 + 0.12 * dayFactor,
+    );
 
     const u = this.sky.material.uniforms;
     u.sunPosition.value.copy(s.dir);
     u.turbidity.value = w.turbidity;
     u.rayleigh.value = w.rayleigh;
-    const fogDay = new THREE.Color(0xb9cde0).multiplyScalar(0.12 + 0.88 * dayFactor * (weather === 'sunny' ? 1 : 0.8));
+    const fogDay = new THREE.Color(weather === 'sunny' ? 0xc2d5e8 : 0xa5b4c4).multiplyScalar(0.11 + 0.89 * dayFactor * (weather === 'sunny' ? 1 : 0.78));
     this.scene.fog.color.copy(fogDay);
     this.rain.visible = weather === 'rainy';
-    for (const m of this.streetLamps) m.emissiveIntensity = dayFactor < 0.3 ? 3 : 0;
+    for (const m of this.streetLamps) m.emissiveIntensity = dayFactor < 0.3 ? 3.2 : 0;
 
-    // 天空变化较大时才重新生成环境贴图（比较耗时）
-    const key = `${Math.round(hour * 2)}_${day}_${weather}`;
-    if (key !== this.lastEnvKey) {
-      this.lastEnvKey = key;
-      const eu = this.envSky.material.uniforms;
-      eu.sunPosition.value.copy(s.dir); eu.turbidity.value = w.turbidity; eu.rayleigh.value = w.rayleigh;
-      eu.mieCoefficient.value = 0.005; eu.mieDirectionalG.value = 0.8;
-      const old = this.envTarget;
-      this.envTarget = this.pmrem.fromScene(this.envScene);
-      this.scene.environment = this.envTarget.texture;
-      this.scene.environmentIntensity = 0.25 + 0.35 * dayFactor;
-      old?.dispose();
+    // 环境贴图：白天用预滤波 CC0 HDRI 并随太阳方位角旋转对齐反射高光；夜间自动切深蓝夜空 PMREM
+    if (this.hdriTarget) {
+      const useNight = dayFactor < 0.08 && !!this.nightTarget;
+      const desiredTex = useNight ? this.nightTarget!.texture : this.hdriTarget.texture;
+      if (this.scene.environment !== desiredTex) {
+        this.scene.environment = desiredTex;
+      }
+      const weatherEnv = weather === 'sunny' ? 1.0 : weather === 'cloudy' ? 0.74 : 0.54;
+      this.scene.environmentIntensity = useNight
+        ? 0.18
+        : (0.28 + 0.68 * dayFactor) * weatherEnv;
+      if (this.scene.environmentRotation) {
+        this.scene.environmentRotation.set(0, -THREE.MathUtils.degToRad(s.azimuth), 0);
+      }
+    } else {
+      // 回退：HDRI 未就绪或加载失败时使用程序化天空生成 PMREM
+      const key = `${Math.round(hour * 2)}_${day}_${weather}`;
+      if (key !== this.lastEnvKey) {
+        this.lastEnvKey = key;
+        const eu = this.envSky.material.uniforms;
+        eu.sunPosition.value.copy(s.dir); eu.turbidity.value = w.turbidity; eu.rayleigh.value = w.rayleigh;
+        eu.mieCoefficient.value = 0.005; eu.mieDirectionalG.value = 0.8;
+        const old = this.envTarget;
+        this.envTarget = this.pmrem.fromScene(this.envScene);
+        this.scene.environment = this.envTarget.texture;
+        this.scene.environmentIntensity = 0.25 + 0.35 * dayFactor;
+        old?.dispose();
+      }
     }
     return s;
   }
 
-  update(dt, camera) {
+  /** 根据相机距离与焦点动态收紧太阳阴影视锥（鸟瞰 ±18m，室内近景/漫游收紧至 ±8.5m，并按阴影纹素量化防抖） */
+  updateShadowFrustum(camera: THREE.Camera, focusTarget?: THREE.Vector3) {
+    if (!this.sun.castShadow) return;
+    const camPos = camera.position;
+    const distToHouse = Math.hypot(camPos.x, camPos.y - 2.5, camPos.z);
+    // 鸟瞰 >=24m 时全覆盖 ±18m；近景 <=10m 时收紧到 ±8.5m，同为 2048 阴影贴图下室内锐度翻倍
+    const zoom = THREE.MathUtils.clamp((distToHouse - 10) / 14, 0, 1);
+    const targetHalf = THREE.MathUtils.lerp(8.5, 18, zoom);
+    // 量化半宽至 0.5m 步长，减少投影矩阵高频变动
+    const snappedHalf = Math.round(targetHalf * 2) / 2;
+
+    let fx = 0, fy = 0, fz = 0;
+    if (focusTarget) {
+      const follow = 1 - zoom;
+      fx = THREE.MathUtils.clamp(focusTarget.x * follow, -7.5, 7.5);
+      fy = THREE.MathUtils.clamp(focusTarget.y * follow, 0, 5.0);
+      fz = THREE.MathUtils.clamp(focusTarget.z * follow, -5.5, 5.5);
+    }
+    // 按 0.5m 量化中心，消除镜头微移带来的阴影边缘游泳闪烁
+    const snapStep = 0.5;
+    fx = Math.round(fx / snapStep) * snapStep;
+    fy = Math.round(fy / snapStep) * snapStep;
+    fz = Math.round(fz / snapStep) * snapStep;
+
+    const halfChanged = Math.abs(snappedHalf - this.shadowHalf) > 0.01;
+    const centerChanged =
+      Math.abs(fx - this.shadowCenter.x) > 0.01 ||
+      Math.abs(fy - this.shadowCenter.y) > 0.01 ||
+      Math.abs(fz - this.shadowCenter.z) > 0.01;
+
+    if (halfChanged || centerChanged) {
+      this.shadowHalf = snappedHalf;
+      this.shadowCenter.set(fx, fy, fz);
+      const sc = this.sun.shadow.camera;
+      sc.left = -snappedHalf;
+      sc.right = snappedHalf;
+      sc.top = snappedHalf;
+      sc.bottom = -snappedHalf;
+      sc.updateProjectionMatrix();
+      this.sun.position.copy(this.shadowCenter).addScaledVector(this.sunDir, 60);
+      this.sun.target.position.copy(this.shadowCenter);
+      this.sun.target.updateMatrixWorld();
+    }
+  }
+
+  update(dt, camera, focusTarget?: THREE.Vector3) {
+    this.updateShadowFrustum(camera, focusTarget);
     if (this.rain.visible) {
       const p = this.rain.geometry.attributes.position;
       const a = p.array;
