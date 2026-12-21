@@ -1,11 +1,18 @@
 import * as THREE from 'three';
-import { FLOORS, floorOfY, roomAt, stairHeight } from '../scene/layout.js';
+import { ELEVATOR, FLOORS, floorOfY, roomAt, roomById, stairHeight } from '../scene/layout.js';
 import { IMPORTED_ASSETS } from '../scene/importedAssets.js';
 import type { DeviceRegistry } from '../scene/deviceRegistry.js';
 import type { Person, People } from '../characters/people.js';
 import type { NavWorld } from './nav.js';
-import { MODULE_CAPABILITY } from '../modules/contracts.js';
-import type { BooleanControlCapability, OpeningsService, SceneModuleContract } from '../modules/contracts.js';
+import { DEVICE_CAPABILITY, MODULE_CAPABILITY } from '../modules/contracts.js';
+import type {
+  BooleanControlCapability,
+  ElevatorCapability,
+  LightingCapability,
+  OpeningHandle,
+  OpeningsService,
+  SceneModuleContract,
+} from '../modules/contracts.js';
 
 interface Seat {
   x: number;
@@ -15,6 +22,25 @@ interface Seat {
   name: string;
   room: string;
   solid: boolean;
+}
+
+interface DoorEntry {
+  door: OpeningHandle;
+  center: THREE.Vector3;
+  normal: THREE.Vector3;
+  width: number;
+  height: number;
+  name: string;
+}
+
+interface ElevatorRide {
+  phase: 'calling' | 'boarding' | 'moving' | 'exiting';
+  fromFloor: number;
+  toFloor: number;
+  t: number;
+  startX: number;
+  startZ: number;
+  startY: number;
 }
 
 export interface WalkWorld {
@@ -27,12 +53,32 @@ export interface WalkWorld {
 
 const actions = { idle: '站立', walk: '行走', run: '奔跑', sit: '坐姿' };
 const stepHeight = 0.45;
+const ELEVATOR_CAR_X = ELEVATOR.doorX;
+const ELEVATOR_CAR_Z = (ELEVATOR.z0 + ELEVATOR.z1) / 2;
+const ELEVATOR_LANDING_Z = ELEVATOR.z1 + 0.65;
+
+const SPECIAL_DOOR_NAMES: Record<string, string> = {
+  'door-entry': '南主入户门',
+  'door-back': '北后门',
+  'door-living': '客厅落地门',
+  'door-balcony': '南阳台推拉门',
+  'door-kitchen': '厨房防火门',
+  'door-elder-bath': '套内卫浴门',
+};
+
+function friendlyDoorName(door: OpeningHandle): string {
+  const exact = SPECIAL_DOOR_NAMES[door.id];
+  if (exact) return exact;
+  const room = roomById(door.room)?.name;
+  return room ? room + '门' : '房门';
+}
 
 export class CharacterWalk {
   readonly keys = new Set<string>();
   readonly player: Person;
   private readonly seats: Seat[] = [];
-  private readonly doors;
+  private readonly doors: DoorEntry[];
+  private readonly elevator?: ElevatorCapability;
   private readonly ray = new THREE.Raycaster();
   private readonly anchor = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
@@ -45,8 +91,12 @@ export class CharacterWalk {
   private room = roomAt(1.4, 3.5);
   private tv?: BooleanControlCapability;
   private curtain?: BooleanControlCapability;
+  private lights: LightingCapability[] = [];
   private seat?: Seat;
+  private elevatorRide?: ElevatorRide;
   nearby?: Seat;
+  nearbyDoor?: DoorEntry;
+  nearElevator = false;
   thirdPerson = true;
   yaw = 0;
   pitch = 0;
@@ -58,7 +108,12 @@ export class CharacterWalk {
 
   constructor(private camera: THREE.PerspectiveCamera, private nav: NavWorld, private world: WalkWorld) {
     this.player = world.people.player;
-    this.doors = world.openings.list(['door', 'slide']).map(door => ({ door, ...door.getFrame() }));
+    this.elevator = world.registry.getElevator('elevator');
+    this.doors = world.openings.list(['door', 'slide']).map(door => ({
+      door,
+      ...door.getFrame(),
+      name: friendlyDoorName(door),
+    }));
     for (const item of IMPORTED_ASSETS) {
       if (!item.seats || !world.furniture.some(m => m.id === item.id)) continue;
       const yaw = THREE.MathUtils.degToRad(item.rotationDeg ?? 0);
@@ -87,6 +142,7 @@ export class CharacterWalk {
 
   place(x: number, z: number, ground: number, yaw: number) {
     this.setSeat(undefined);
+    this.elevatorRide = undefined;
     this.sitBlend = 0;
     this.yaw = yaw;
     this.pitch = this.thirdPerson ? -0.26 : -0.05;
@@ -95,6 +151,7 @@ export class CharacterWalk {
     this.player.object.rotation.y = yaw + Math.PI;
     this.player.pose = 'idle';
     this.refreshRoom();
+    this.refreshProximity();
   }
 
   private updateLens() {
@@ -112,7 +169,15 @@ export class CharacterWalk {
     this.camera.updateProjectionMatrix();
     this.clearInput();
     this.setSeat(undefined);
+    if (this.elevatorRide) {
+      const f = this.player.floor;
+      this.player.setPosition(ELEVATOR_CAR_X, ELEVATOR_LANDING_Z, f, FLOORS[f].y);
+      this.ground = FLOORS[f].y;
+      this.elevatorRide = undefined;
+    }
     this.nearby = undefined;
+    this.nearbyDoor = undefined;
+    this.nearElevator = false;
     this.sitBlend = 0;
     this.player.pose = 'idle';
     this.player.running = false;
@@ -122,9 +187,32 @@ export class CharacterWalk {
 
   get rising() { return !!this.seat && !this.seated; }
   get seated() { return this.player.pose === 'sit'; }
+  get ridingElevator() { return !!this.elevatorRide; }
   get location() { return this.room ? FLOORS[this.room.floor].name + ' · ' + this.room.name : '室外'; }
   get tvLabel() { return this.tv ? (this.tv.getState() ? '关闭电视' : '打开电视') : ''; }
   get curtainLabel() { return this.curtain ? (this.curtain.getState() ? '合上窗帘' : '拉开窗帘') : ''; }
+  get doorLabel() {
+    if (this.elevatorRide || !this.nearbyDoor) return '';
+    return (this.nearbyDoor.door.isOpen() ? '关闭' : '打开') + this.nearbyDoor.name;
+  }
+  get lightLabel() {
+    if (!this.lights.length) return '';
+    return this.lights.some((l) => l.isOn()) ? '关闭房间灯' : '打开房间灯';
+  }
+  get elevatorDisabled() { return !!this.elevatorRide || this.isElevatorFaulted(); }
+  get elevatorLabel() {
+    if (this.elevatorRide) {
+      if (this.elevatorRide.phase === 'calling') return '候梯中…';
+      return this.elevatorRide.toFloor > this.elevatorRide.fromFloor ? '乘梯上行中…' : '乘梯下行中…';
+    }
+    if (!this.nearElevator || !this.elevator) return '';
+    if (this.isElevatorFaulted()) return '电梯停用（消防联动）';
+    return this.player.floor === 0 ? '乘电梯上二层' : '乘电梯下一层';
+  }
+
+  private isElevatorFaulted() {
+    return this.world.registry.getStatus('elevator') === 'fault';
+  }
 
   private refreshRoom() {
     this.room = roomAt(this.player.x, this.player.z, this.player.floor);
@@ -133,6 +221,48 @@ export class CharacterWalk {
       ?.module.getCapability<BooleanControlCapability>(MODULE_CAPABILITY.control);
     this.tv = control('tv');
     this.curtain = control('curtain');
+    const lights = devices
+      .filter((d) => d.type === 'light' || d.type === 'lamp')
+      .map((d) => d.module.getCapability<LightingCapability>(DEVICE_CAPABILITY.lighting))
+      .filter((l): l is LightingCapability => !!l);
+    // 一层楼梯间共享二层挑空楼梯间吊灯
+    if (!lights.length && this.room?.id === 'stair1') {
+      const stairLight = this.world.registry.getLighting('light-stair');
+      if (stairLight) lights.push(stairLight);
+    }
+    this.lights = lights;
+  }
+
+  private nearestDoor(): DoorEntry | undefined {
+    const p = this.player;
+    let closest: DoorEntry | undefined;
+    let limit = 1.55;
+    for (const entry of this.doors) {
+      if (entry.door.floor !== p.floor) continue;
+      const dx = p.x - entry.center.x, dz = p.z - entry.center.z;
+      const perp = Math.abs(dx * entry.normal.x + dz * entry.normal.z);
+      const along = Math.abs(dx * entry.normal.z - dz * entry.normal.x);
+      const dist = Math.hypot(perp, Math.max(0, along - entry.width * 0.45));
+      if (dist < limit) {
+        limit = dist;
+        closest = entry;
+      }
+    }
+    return closest;
+  }
+
+  private isNearElevator(): boolean {
+    if (!this.elevator || this.seat) return false;
+    const p = this.player;
+    const onLandingY = Math.abs(this.ground - FLOORS[p.floor].y) < 0.25;
+    if (!onLandingY) return false;
+    return Math.hypot(p.x - ELEVATOR_CAR_X, p.z - ELEVATOR_LANDING_Z) < 1.55;
+  }
+
+  private refreshProximity() {
+    this.nearby = this.seat ?? this.nearestSeat();
+    this.nearbyDoor = this.nearestDoor();
+    this.nearElevator = this.isNearElevator();
   }
 
   private nearestSeat() {
@@ -163,7 +293,10 @@ export class CharacterWalk {
       this.updateLens();
       this.pitch = this.thirdPerson ? -0.26 : -0.05;
       if (this.seated) this.frameSeat();
-    } else if (code === 'KeyF') {
+      return;
+    }
+    if (this.elevatorRide) return;
+    if (code === 'KeyF') {
       if (this.seated) this.rise();
       else if (!this.seat) {
         const seat = this.nearestSeat();
@@ -177,6 +310,34 @@ export class CharacterWalk {
     } else if (code === 'KeyR' || code === 'KeyC') {
       const control = code === 'KeyR' ? this.tv : this.curtain;
       control?.setState(!control.getState());
+    } else if (code === 'KeyG') {
+      const target = this.nearbyDoor ?? this.nearestDoor();
+      if (target) target.door.setOpen(!target.door.isOpen());
+    } else if (code === 'KeyL') {
+      if (!this.lights.length) return;
+      const anyOn = this.lights.some((l) => l.isOn());
+      for (const light of this.lights) light.setOn(!anyOn);
+    } else if (code === 'KeyT') {
+      if (this.seat || !this.elevator || this.isElevatorFaulted() || !this.isNearElevator()) return;
+      const fromFloor = this.player.floor;
+      const toFloor = fromFloor === 0 ? 1 : 0;
+      const alreadyHereOpen = !this.elevator.isMoving()
+        && this.elevator.getCurrentFloor() === fromFloor
+        && (this.elevator.getDoorOpen?.() ?? 0) > 0.7;
+      if (!alreadyHereOpen) {
+        if (!this.elevator.call(fromFloor)) return;
+      }
+      this.elevatorRide = {
+        phase: alreadyHereOpen ? 'boarding' : 'calling',
+        fromFloor,
+        toFloor,
+        t: 0,
+        startX: this.player.x,
+        startZ: this.player.z,
+        startY: FLOORS[fromFloor].y,
+      };
+      this.yaw = 0;
+      this.pitch = this.thirdPerson ? -0.18 : -0.04;
     }
   }
 
@@ -222,10 +383,95 @@ export class CharacterWalk {
     for (const { door, center, normal, width } of this.doors) {
       if (door.floor !== floorOfY(y) || door.getOpenRatio() > 0.75) continue;
       const dx = x - center.x, dz = z - center.z;
-      if (Math.abs(dx * normal.x + dz * normal.z) < r + 0.06 &&
-          Math.abs(dx * normal.z - dz * normal.x) < width / 2 + r) return null;
+      const nextPerp = Math.abs(dx * normal.x + dz * normal.z);
+      const nextAlong = Math.abs(dx * normal.z - dz * normal.x);
+      if (nextPerp < r + 0.06 && nextAlong < width / 2 + r) {
+        // 若角色随手关门时恰好踩在门缝内，允许向远离门面的方向脱身，避免卡死
+        const curPerp = Math.abs((this.player.x - center.x) * normal.x + (this.player.z - center.z) * normal.z);
+        if (curPerp < r + 0.06 && nextPerp > curPerp + 1e-4) continue;
+        return null;
+      }
     }
     return y;
+  }
+
+  private updateElevatorRide(dt: number) {
+    const ride = this.elevatorRide!;
+    const p = this.player;
+    const elevator = this.elevator!;
+    // 消防联动导致电梯故障时立即安全退回当前楼层厅口，防止被困井道
+    if (this.isElevatorFaulted()) {
+      const safeFloor = p.floor;
+      this.ground = FLOORS[safeFloor].y;
+      p.setPosition(ELEVATOR_CAR_X, ELEVATOR_LANDING_Z, safeFloor, this.ground);
+      p.pose = 'idle';
+      this.elevatorRide = undefined;
+      this.refreshRoom();
+      return;
+    }
+
+    const carY = elevator.getCarY ? elevator.getCarY() : FLOORS[elevator.getCurrentFloor()].y;
+    const doorOpen = elevator.getDoorOpen ? elevator.getDoorOpen() : (elevator.isMoving() ? 0 : 1);
+
+    if (ride.phase === 'calling') {
+      p.pose = 'idle';
+      p.object.rotation.y = Math.PI;
+      p.activity = '候梯中';
+      if (!elevator.isMoving() && elevator.getCurrentFloor() === ride.fromFloor && doorOpen >= 0.75) {
+        ride.phase = 'boarding';
+        ride.t = 0;
+        ride.startX = p.x;
+        ride.startZ = p.z;
+        ride.startY = FLOORS[ride.fromFloor].y;
+      }
+    } else if (ride.phase === 'boarding') {
+      ride.t = Math.min(1, ride.t + dt / 0.65);
+      const k = THREE.MathUtils.smoothstep(ride.t, 0, 1);
+      const nx = THREE.MathUtils.lerp(ride.startX, ELEVATOR_CAR_X, k);
+      const nz = THREE.MathUtils.lerp(ride.startZ, ELEVATOR_CAR_Z, k);
+      const ny = THREE.MathUtils.lerp(ride.startY + 0.02, carY + 0.08, k);
+      p.object.position.set(nx, ny, nz);
+      p.object.rotation.y = Math.PI;
+      p.pose = 'walk';
+      p.activity = '进入电梯';
+      if (ride.t >= 1) {
+        ride.phase = 'moving';
+        ride.t = 0;
+        p.object.rotation.y = 0;
+        this.yaw = Math.PI;
+        this.pitch = this.thirdPerson ? -0.14 : -0.04;
+        elevator.call(ride.toFloor);
+      }
+    } else if (ride.phase === 'moving') {
+      p.object.position.set(ELEVATOR_CAR_X, carY + 0.08, ELEVATOR_CAR_Z);
+      p.object.rotation.y = 0;
+      this.ground = carY;
+      p.floor = floorOfY(carY);
+      p.pose = 'idle';
+      p.activity = ride.toFloor > ride.fromFloor ? '乘梯上行' : '乘梯下行';
+      if (!elevator.isMoving() && elevator.getCurrentFloor() === ride.toFloor && doorOpen >= 0.75) {
+        ride.phase = 'exiting';
+        ride.t = 0;
+        ride.startY = FLOORS[ride.toFloor].y;
+      }
+    } else if (ride.phase === 'exiting') {
+      ride.t = Math.min(1, ride.t + dt / 0.65);
+      const k = THREE.MathUtils.smoothstep(ride.t, 0, 1);
+      const nz = THREE.MathUtils.lerp(ELEVATOR_CAR_Z, ELEVATOR_LANDING_Z, k);
+      const ny = THREE.MathUtils.lerp(ride.startY + 0.08, ride.startY + 0.02, k);
+      p.object.position.set(ELEVATOR_CAR_X, ny, nz);
+      p.object.rotation.y = 0;
+      p.pose = 'walk';
+      p.activity = '走出电梯';
+      if (ride.t >= 1) {
+        this.ground = ride.startY;
+        p.setPosition(ELEVATOR_CAR_X, ELEVATOR_LANDING_Z, ride.toFloor, this.ground);
+        p.object.rotation.y = 0;
+        p.pose = 'idle';
+        this.elevatorRide = undefined;
+        this.refreshRoom();
+      }
+    }
   }
 
   private move(dt: number, forward: number, right: number) {
@@ -251,6 +497,17 @@ export class CharacterWalk {
 
   update(dt: number) {
     const k = this.keys, p = this.player;
+    if (this.elevatorRide) {
+      this.updateElevatorRide(dt);
+      p.running = false;
+      p.play(p.pose, 0.16);
+      p.mixer.update(dt);
+      p.updateInfo();
+      this.refreshProximity();
+      this.updateCamera(dt);
+      this.onChange?.();
+      return;
+    }
     const axis = (key: string, arrow: string) => Number(k.has(key) || k.has(arrow));
     const f = axis('KeyW', 'ArrowUp') - axis('KeyS', 'ArrowDown');
     const s = axis('KeyD', 'ArrowRight') - axis('KeyA', 'ArrowLeft');
@@ -272,7 +529,7 @@ export class CharacterWalk {
     p.play(p.pose, this.seat ? 0.42 : 0.16);
     p.mixer.update(dt);
     p.updateInfo();
-    this.nearby = this.seat ?? this.nearestSeat();
+    this.refreshProximity();
     this.updateCamera(dt);
     this.onChange?.();
   }

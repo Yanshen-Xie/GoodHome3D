@@ -670,10 +670,11 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
     type: 'button', onclick: () => walk.action('Key' + key),
   }, el('kbd', {}, key), el('span'));
   const viewButton = walkAction('V'), seatButton = walkAction('F');
+  const doorButton = walkAction('G'), lightButton = walkAction('L'), elevatorButton = walkAction('T');
   const tvButton = walkAction('R'), curtainButton = walkAction('C');
   help.replaceChildren(
-    el('div', { class: 'walk-actions' }, status, viewButton, seatButton, tvButton, curtainButton),
-    el('div', { class: 'walk-keys' }, 'WASD / 方向键 移动　Shift 奔跑　拖动 / Q E 转向　Esc 退出'),
+    el('div', { class: 'walk-actions' }, status, viewButton, seatButton, doorButton, lightButton, elevatorButton, tvButton, curtainButton),
+    el('div', { class: 'walk-keys' }, 'WASD / 方向键 移动　Shift 奔跑　拖动 / Q E 转向　G 开关门　L 开关灯　T 乘电梯　Esc 退出'),
   );
   function syncAction(button: HTMLButtonElement, label: string) {
     const span = button.lastElementChild!;
@@ -687,8 +688,12 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
     syncAction(viewButton, walk.thirdPerson ? '切到第一人称' : '切到第三人称');
     const seatLabel = walk.nearby ? '坐下 · ' + walk.nearby.name : '靠近座椅坐下';
     syncAction(seatButton, walk.seated ? '起身' : seatLabel);
-    const disabled = !walk.nearby || walk.rising;
+    const disabled = !walk.nearby || walk.rising || walk.ridingElevator;
     if (seatButton.disabled !== disabled) seatButton.disabled = disabled;
+    syncAction(doorButton, walk.doorLabel);
+    syncAction(lightButton, walk.lightLabel);
+    syncAction(elevatorButton, walk.elevatorLabel);
+    if (elevatorButton.disabled !== walk.elevatorDisabled) elevatorButton.disabled = walk.elevatorDisabled;
     syncAction(tvButton, walk.tvLabel);
     syncAction(curtainButton, walk.curtainLabel);
     byId('crosshair').classList.toggle('show', !walk.thirdPerson);
