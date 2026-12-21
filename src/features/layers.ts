@@ -1,19 +1,48 @@
 // 分层查看：楼层显示、剖切高度、图层开关、环境参数热力图（每层一张）、活动热力图、地下蓄水池剖切。
 import * as THREE from 'three';
-import { INDOOR_ROOMS, roomCenter, roomAt, floorOfY, FLOORS, type Room } from '../scene/layout.js';
+import { FLOORS, INDOOR_ROOMS, LANDMARKS, RAIN_TANK, STOVE, floorOfY, inRoom, roomAt, roomCenter, type Room, type RoomAnchorX, type RoomAnchorZ } from '../scene/layout.js';
 import { sectionPlane } from '../scene/common.js';
 import { METRICS, type EnvMetricKey } from '../systems/envModel.js';
 import { colorMap } from '../systems/heatmap.js';
 import { section, subTabs, toggle, slider, buttonGroup, button, el, type Refreshable } from '../ui/ui.js';
 import type { HeatmapControl, HeatmapMetric, LayersServices } from './services.js';
 
-// “三口之家 + 老人”一天的典型作息：[成员, 楼层, 地点(x,z), 小时, 是否睡眠]
-// 睡眠时基本不走动，按较低权重计入活动热力
+// “三口之家 + 老人”一天的典型作息：按房间相对坐标推导，睡眠时按较低权重计入活动热力
+const daySpot = (
+  who: string,
+  roomId: string,
+  ax: RoomAnchorX,
+  az: RoomAnchorZ,
+  hours: number,
+  sleep?: boolean,
+): [string, number, [number, number], number, boolean?] => {
+  const s = inRoom(roomId, ax, az);
+  return [who, s.floor, [s.x, s.z], hours, sleep];
+};
+
 const FAMILY_DAY: [string, number, [number, number], number, boolean?][] = [
-  ['爸爸', 1, [-5.3, -3.6], 8, true], ['爸爸', 0, [2.75, -1.9], 1.5], ['爸爸', 0, [-6.0, 3.1], 2.5], ['爸爸', 1, [-5.6, 3.8], 2], ['爸爸', 1, [2.3, -2.5], 0.8],
-  ['妈妈', 1, [-5.3, -3.6], 8, true], ['妈妈', 0, [6.2, -2.45], 2.2], ['妈妈', 0, [6.0, -4.1], 1.0], ['妈妈', 0, [2.75, -1.9], 1.5], ['妈妈', 0, [-6.0, 3.1], 2.0], ['妈妈', 0, [-5.8, 0.25], 0.8], ['妈妈', 1, [0.4, 2.3], 1.5],
-  ['孩子', 1, [4.05, -4.1], 9, true], ['孩子', 1, [5.8, -3.6], 3], ['孩子', 0, [2.3, -1.9], 1.5], ['孩子', 1, [0.4, 3.2], 2.0], ['孩子', 1, [0.0, 6.2], 0.8],
-  ['老人', 0, [4.8, 3.6], 10, true], ['老人', 0, [3.8, 4.4], 2.5], ['老人', 0, [-6.0, 3.6], 3], ['老人', 0, [3.2, -1.9], 1.5], ['老人', 0, [4.6, 0.4], 1.0],
+  daySpot('爸爸', 'master', { fromW: 2.2 }, { fromN: 1.9 }, 8, true),
+  daySpot('爸爸', 'dining', { fromCX: 0 }, { fromS: 0.9 }, 1.5),
+  daySpot('爸爸', 'living', { fromW: 1.5 }, { fromCZ: -0.05 }, 2.5),
+  daySpot('爸爸', 'study', { fromW: 1.9 }, { fromS: 1.7 }, 2),
+  daySpot('爸爸', 'bath2', { fromW: 1.3 }, { fromS: 1.5 }, 0.8),
+  daySpot('妈妈', 'master', { fromW: 2.2 }, { fromN: 1.9 }, 8, true),
+  daySpot('妈妈', 'kitchen', { fromE: 1.3 }, { fromS: 1.45 }, 2.2),
+  daySpot('妈妈', 'kitchen', { fromCX: 0 }, { fromN: 1.4 }, 1.0),
+  daySpot('妈妈', 'dining', { fromCX: 0 }, { fromS: 0.9 }, 1.5),
+  daySpot('妈妈', 'living', { fromW: 1.5 }, { fromCZ: -0.05 }, 2.0),
+  daySpot('妈妈', 'utility', { fromW: 1.7 }, { fromS: 0.55 }, 0.8),
+  daySpot('妈妈', 'family', { fromCX: 0.4 }, { fromN: 1.5 }, 1.5),
+  daySpot('孩子', 'kid', { fromW: 0.75 }, { fromN: 1.4 }, 9, true),
+  daySpot('孩子', 'kid', { fromW: 2.5 }, { fromN: 1.9 }, 3),
+  daySpot('孩子', 'dining', { fromW: 1.3 }, { fromS: 0.9 }, 1.5),
+  daySpot('孩子', 'family', { fromCX: 0.4 }, { fromCZ: 0.05 }, 2.0),
+  daySpot('孩子', 'balcony', { fromCX: 0 }, { fromN: 0.7 }, 0.8),
+  daySpot('老人', 'elder', { fromW: 1.8 }, { fromN: 2.2 }, 10, true),
+  daySpot('老人', 'elder', { fromW: 0.8 }, { fromS: 1.1 }, 2.5),
+  daySpot('老人', 'living', { fromW: 1.5 }, { fromS: 1.9 }, 3),
+  daySpot('老人', 'dining', { fromE: 1.3 }, { fromS: 0.9 }, 1.5),
+  daySpot('老人', 'bath1', { fromW: 1.6 }, { fromS: 1.0 }, 1.0),
 ];
 
 /** 热力图的局部差异源：在 (x, z) 半径 r 内把数值拉向 value */
@@ -122,14 +151,13 @@ export class LayersFeature implements HeatmapControl {
     const fire = app.home.fireActive;
     if (fire || app.people.list.some((p) => p.activity.includes('做饭'))) {
       const v = { temp: fire ? 60 : env.rooms.kitchen.temp + 4, rh: env.rooms.kitchen.rh + 10, pm: fire ? 500 : env.rooms.kitchen.pm + 60, co2: 1400, noise: 55 }[metric];
-      add(7.08, -4.15, 0, fire ? 3.5 : 1.6, v);
+      add(STOVE.x, STOVE.z, STOVE.floor, fire ? 3.5 : 1.6, v);
     }
     if (metric === 'co2' || metric === 'noise') for (const p of app.people.list) if (p.room && p.object.visible && env.rooms[p.room]) add(p.x, p.z, p.floor, 1.4, metric === 'co2' ? env.rooms[p.room].co2 + 350 : env.rooms[p.room].noise + 8);
     const ventilation = registry.getVentilation('fresh-air');
     if (metric === 'pm' && ventilation?.isOn()) for (const v of ventilation.getOutlets?.() ?? []) add(v.x, v.z, v.floor, 1.3, 3);
     if (metric === 'temp' && app.sun.elevation > 5 && app.clock.weather !== 'rainy' && !app.home.shadingOn) {
-      const sunSpots: readonly [number, string, number][] = [[-4.6, 'living', 0], [1.4, 'hall1', 0], [5.25, 'elder', 0], [-5.3, 'study', 1], [-0.2, 'family', 1], [5.3, 'guest', 1]];
-      for (const [x, room, f] of sunSpots) add(x, 4.3, f, 1.6, env.rooms[room].temp + 2.5 * app.sunFactor);
+      for (const s of LANDMARKS.sunSpots) add(s.x, s.z, s.floor, 1.6, env.rooms[s.room].temp + 2.5 * app.sunFactor);
     }
     return out;
   }
@@ -169,7 +197,7 @@ export class LayersFeature implements HeatmapControl {
       layer('家具', layers.furniture),
       layer('智能设备与设施', layers.devices),
       layer('室外环境', layers.outdoor),
-      toggle('地下雨水蓄水池剖切', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([13.2, 6.3, 4.4], [10.5, -0.7, 7.4]); }),
+      toggle('地下雨水蓄水池剖切', () => app.outdoor.isTankSectionVisible(), (v) => { app.outdoor.showTankSection(v); if (v) app.flyTo([RAIN_TANK.x + 2.7, 6.3, RAIN_TANK.z - 3.0], [RAIN_TANK.x, -0.7, RAIN_TANK.z]); }),
     ];
     s1.append(...this.layerToggles);
 

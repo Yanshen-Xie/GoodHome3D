@@ -5,7 +5,7 @@
 //  4. 数字孪生运维：建筑半透明、设备按状态着色、模拟故障并自动定位
 import * as THREE from 'three';
 import { disposeObjectResources } from '../modules/runtime.js';
-import { INDOOR_ROOMS as ROOMS, roomById, FLOORS } from '../scene/layout.js';
+import { FLOORS, INDOOR_ROOMS as ROOMS, LANDMARKS, STOVE, requireRoom } from '../scene/layout.js';
 import { sectionPlane } from '../scene/common.js';
 import { STATUS_COLOR, STATUS_TEXT } from '../scene/devices.js';
 import { Emitter } from '../systems/particles.js';
@@ -79,7 +79,7 @@ export class SmartFeature {
     this.tvTex.colorSpace = THREE.SRGBColorSpace;
     app.devices.registry.getDisplay('tv')?.setTexture(this.tvTex);
     this.tvLight = new THREE.PointLight(0x88aaff, 0, 6, 2);
-    this.tvLight.position.set(-4.1, 1.4, 3.1);
+    this.tvLight.position.set(LANDMARKS.tvLiving.x - 0.94, 1.4, LANDMARKS.tvLiving.z);
     app.scene.add(this.tvLight);
     // 二层家庭起居室电视画面与背光灯（可独立开关控制）
     const c2 = document.createElement('canvas'); c2.width = 256; c2.height = 144;
@@ -88,24 +88,25 @@ export class SmartFeature {
     this.tvFamilyTex.colorSpace = THREE.SRGBColorSpace;
     app.devices.registry.getDisplay('tv-family')?.setTexture(this.tvFamilyTex);
     this.tvFamilyLight = new THREE.PointLight(0x88b8ff, 0, 6, 2);
-    this.tvFamilyLight.position.set(1.9, 4.45, 3.15);
+    this.tvFamilyLight.position.set(LANDMARKS.tvFamily.x - 0.96, FLOORS[1].y + 1.25, LANDMARKS.tvFamily.z);
     app.scene.add(this.tvFamilyLight);
     this.drawTV();
     this.drawFamilyTV();
     this.tvLight.intensity = 0;
     this.tvFamilyLight.intensity = 0;
     // 燃气泄漏粒子：淡黄色半透明团雾，从灶台扩散并向上聚集
+    const kitchen = requireRoom('kitchen');
     this.gas = new Emitter(app.scene, {
       count: 700, rate: 90, life: [5, 8], size: [0.3, 1.3], alpha: [0.35, 0],
       colors: [new THREE.Color(0.95, 0.9, 0.35), new THREE.Color(0.85, 0.85, 0.55)],
-      spawn: (p) => { p.x = 7.0 + (Math.random() - 0.5) * 0.4; p.y = 1.0; p.z = -4.15 + (Math.random() - 0.5) * 0.4; p.vx = -Math.random() * 0.5; p.vy = 0.3 + Math.random() * 0.3; p.vz = (Math.random() - 0.5) * 0.6; },
+      spawn: (p) => { p.x = STOVE.x - 0.08 + (Math.random() - 0.5) * 0.4; p.y = 1.0; p.z = STOVE.z + (Math.random() - 0.5) * 0.4; p.vx = -Math.random() * 0.5; p.vy = 0.3 + Math.random() * 0.3; p.vz = (Math.random() - 0.5) * 0.6; },
       force: (p, dt) => {
         if (this.gasVent) { p.vx += dt * 1.2; p.vz -= dt * 0.6; } // 开窗排风后被吹向东/北侧窗户
         if (p.y > 2.7) { p.y = 2.7; p.vy = 0; }
-        if (p.x < 4.7) { p.x = 4.7; p.vx = Math.abs(p.vx); }
-        if (p.z < -5.3 && !this.gasVent) { p.z = -5.3; p.vz = Math.abs(p.vz); }
-        if (p.z > -1.2) { p.z = -1.2; p.vz = -Math.abs(p.vz); }
-        if (p.x > 7.3 && !this.gasVent) { p.x = 7.3; p.vx = -Math.abs(p.vx); }
+        if (p.x < kitchen.x0 + 0.2) { p.x = kitchen.x0 + 0.2; p.vx = Math.abs(p.vx); }
+        if (p.z < kitchen.z0 + 0.2 && !this.gasVent) { p.z = kitchen.z0 + 0.2; p.vz = Math.abs(p.vz); }
+        if (p.z > kitchen.z1 - 0.2) { p.z = kitchen.z1 - 0.2; p.vz = -Math.abs(p.vz); }
+        if (p.x > kitchen.x1 - 0.2 && !this.gasVent) { p.x = kitchen.x1 - 0.2; p.vx = -Math.abs(p.vx); }
       },
     });
     this.gasLevel = 0;
@@ -200,7 +201,7 @@ export class SmartFeature {
       if (!p.object.visible) continue;
       p.mode = 'stop'; p.activity = '出门';
       // 走到门外时如果还是"离家"模式就隐藏；中途切换了模式则留在原地，由 bringPeopleHome 叫回
-      p.goTo(1.4, 7.6, { floor: 0, onArrive: () => { if (this.mode === 'away') { p.object.visible = false; p.activity = '不在家'; } } });
+      p.goTo(LANDMARKS.entryApproach.x, LANDMARKS.entryApproach.z, { floor: 0, onArrive: () => { if (this.mode === 'away') { p.object.visible = false; p.activity = '不在家'; } } });
     }
     const entry = this.app.openings.require('door-entry');
     entry.setOpen(true);
@@ -212,7 +213,7 @@ export class SmartFeature {
     app.people.list.forEach((p, i) => {
       const leaving = p.activity === '出门' || p.activity === '不在家';
       if (p.object.visible && !leaving) return;
-      if (!p.object.visible) { p.object.visible = true; p.setPosition(1.4 + (i - 1) * 0.6, 8.2, 0); }
+      if (!p.object.visible) { p.object.visible = true; p.setPosition(LANDMARKS.entryApproach.x + (i - 1) * 0.6, LANDMARKS.entryApproach.z + 0.6, 0); }
       entry.setOpen(true);
       p.mode = 'stop';
       p.activity = '回家';
@@ -406,10 +407,10 @@ export class SmartFeature {
     const app = this.app;
     if (this.leak) return;
     this.leak = { t: 0, stage: 0 };
-    const r = roomById('bath2');
+    const leakSpot = LANDMARKS.bath2LeakSpot;
     this.puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshStandardMaterial({ color: 0x4a90c8, transparent: true, opacity: 0.6, roughness: 0.05, metalness: 0.2 }));
     this.puddle.rotation.x = -Math.PI / 2;
-    this.puddle.position.set(2.3, FLOORS[1].y + 0.025, -3.5);
+    this.puddle.position.set(leakSpot.x, FLOORS[leakSpot.floor].y + 0.025, leakSpot.z);
     this.puddle.scale.setScalar(0.05);
     this.puddle.userData.noPick = true;
     app.scene.add(this.puddle);

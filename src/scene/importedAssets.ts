@@ -12,7 +12,7 @@ import { createExternalModelModule } from '../modules/externalModel.js';
 import type { ExternalModelCache } from '../modules/externalModel.js';
 import type { ModuleInfo, SceneModuleContract } from '../modules/contracts';
 import type { SceneModuleHost } from '../modules/host.js';
-import { FLOORS } from './layout.js';
+import { FLOORS, LANDMARKS, inRoom, type RoomAnchorX, type RoomAnchorZ } from './layout.js';
 import { sectionPlane, setInfo } from './common.js';
 import sofaLivingUrl from '../assets/models/sofa_living.glb?url';
 import coffeeTableUrl from '../assets/models/coffee_table.glb?url';
@@ -66,241 +66,246 @@ export interface ImportedAssetPlacement {
   readonly replaces?: readonly string[];
 }
 
-/** 正式场景里的导入模型清单；空着时整屋和原来完全一样 */
+const roomPose = (roomId: string, ax: RoomAnchorX, az: RoomAnchorZ) => {
+  const s = inRoom(roomId, ax, az);
+  return { floor: s.floor, x: s.x, z: s.z };
+};
+
+/** 正式场景里的导入模型清单（均按房间相对锚点与共用家具地标推导）；空着时整屋和原来完全一样 */
 export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
   {
-    id: 'blender-sofa-living', seats: [-0.36, 0.36], seatForward: 0.20, asset: sofaLivingUrl, floor: 0, x: -6.94, z: 3.1, rotationDeg: 90, solid: true,
+    id: 'blender-sofa-living', seats: [-0.36, 0.36], seatForward: 0.20, asset: sofaLivingUrl, ...roomPose('living', { fromW: 0.56 }, { fromCZ: -0.05 }), rotationDeg: 90, solid: true,
     info: { name: '三人布艺沙发', category: '家具', room: 'living', func: 'Blender 规范导出，圆角坐垫、座高 45cm，便于老人起坐' },
     replaces: ['三人布艺沙发-1'],
   },
   {
-    id: 'blender-coffee-table-living', asset: coffeeTableUrl, floor: 0, x: -5.1, z: 3.1, rotationDeg: 0, solid: true,
+    id: 'blender-coffee-table-living', asset: coffeeTableUrl, ...roomPose('living', { fromW: 2.4 }, { fromCZ: -0.05 }), rotationDeg: 0, solid: true,
     info: { name: '圆角大理石茶几', category: '家具 / 适老', room: 'living', func: '圆形无锐角防磕碰，留足通道与 ∅1.5m 轮椅回转空间' },
     replaces: ['圆角茶几-1'],
   },
   {
-    id: 'blender-armchair-living', seats: [0], asset: armchairLivingUrl, floor: 0, x: -5.3, z: 1.7, rotationDeg: 30, solid: true,
+    id: 'blender-armchair-living', seats: [0], asset: armchairLivingUrl, ...roomPose('living', { fromW: 2.2 }, { fromN: 0.9 }), rotationDeg: 30, solid: true,
     info: { name: '单人扶手椅', category: '家具', room: 'living', func: '橡木实木扶手，辅助老人起坐' },
     replaces: ['单人扶手椅-1'],
   },
   {
-    id: 'blender-dining-table', asset: diningTableUrl, floor: 0, x: 2.75, z: -3.1, rotationDeg: 0, solid: true,
+    id: 'blender-dining-table', asset: diningTableUrl, floor: 0, x: LANDMARKS.diningTable.x, z: LANDMARKS.diningTable.z, rotationDeg: 0, solid: true,
     info: { name: '实木餐桌', category: '家具', room: 'dining', func: '1.5m 四人实木餐桌，适配餐厨区动线' },
     replaces: ['实木餐桌-1'],
   },
   {
-    id: 'blender-elder-bed', asset: elderBedUrl, floor: 0, x: 6.42, z: 3.6, rotationDeg: 270, solid: true,
+    id: 'blender-elder-bed', asset: elderBedUrl, ...roomPose('elder', { fromE: 1.08 }, { fromN: 2.2 }), rotationDeg: 270, solid: true,
     info: { name: '适老单人床', category: '家具 / 适老', room: 'elder', func: '床高适中、配侧边起身扶手，朝南双面采光' },
     replaces: ['护理床-1'],
   },
   {
-    id: 'blender-armchair-elder', seats: [0], asset: armchairLivingUrl, floor: 0, x: 3.68, z: 4.72, rotationDeg: 150, solid: true,
+    id: 'blender-armchair-elder', seats: [0], asset: armchairLivingUrl, ...roomPose('elder', { fromW: 0.68 }, { fromS: 0.78 }), rotationDeg: 150, solid: true,
     info: { name: '起身辅助椅', category: '家具 / 适老', room: 'elder', func: '高座面配实木扶手，方便老人起坐休息' },
     replaces: ['起身辅助椅-1'],
   },
   {
-    id: 'blender-sofa-family', seats: [-0.36, 0.36], seatForward: 0.20, asset: sofaLivingUrl, floor: 1, x: -2.44, z: 3.15, rotationDeg: 90, solid: true,
+    id: 'blender-sofa-family', seats: [-0.36, 0.36], seatForward: 0.20, asset: sofaLivingUrl, ...roomPose('family', { fromW: 0.56 }, { fromCZ: 0 }), rotationDeg: 90, solid: true,
     info: { name: '起居室沙发', category: '家具', room: 'family', func: '二层家庭起居区三人沙发' },
     replaces: ['起居室沙发-1'],
   },
   {
-    id: 'blender-coffee-table-family', asset: coffeeTableUrl, floor: 1, x: -0.7, z: 3.15, rotationDeg: 0, solid: true,
+    id: 'blender-coffee-table-family', asset: coffeeTableUrl, ...roomPose('family', { fromCX: -0.7 }, { fromCZ: 0 }), rotationDeg: 0, solid: true,
     info: { name: '起居室圆角茶几', category: '家具', room: 'family', func: '二层起居区大理石圆面茶几' },
     replaces: ['furniture-17'],
   },
   {
-    id: 'blender-study-desk', asset: studyDeskUrl, floor: 1, x: -5.6, z: 4.95, rotationDeg: 0, solid: true,
+    id: 'blender-study-desk', asset: studyDeskUrl, ...roomPose('study', { fromW: 1.9 }, { fromS: 0.55 }), rotationDeg: 0, solid: true,
     info: { name: '实木书桌', category: '家具', room: 'study', func: '朝南靠窗书桌，自然采光充足' },
     replaces: ['书桌-1'],
   },
   {
-    id: 'blender-armchair-study', seats: [0], asset: armchairLivingUrl, floor: 1, x: -6.75, z: 1.8, rotationDeg: 40, solid: true,
+    id: 'blender-armchair-study', seats: [0], asset: armchairLivingUrl, ...roomPose('study', { fromW: 0.75 }, { fromN: 1.0 }), rotationDeg: 40, solid: true,
     info: { name: '阅读椅', category: '家具', room: 'study', func: '二层书房实木阅读扶手椅' },
     replaces: ['阅读椅-1'],
   },
   // ===== 第二批：全屋卧室床、书架、二层电视柜+电视、双品种写实绿植 =====
   {
-    id: 'blender-master-bed', asset: masterBedUrl, floor: 1, x: -5.3, z: -4.38, rotationDeg: 0, solid: true,
+    id: 'blender-master-bed', asset: masterBedUrl, ...roomPose('master', { fromW: 2.2 }, { fromN: 1.12 }), rotationDeg: 0, solid: true,
     info: { name: '主卧双人床', category: '家具', room: 'master', func: '现代软包双人床（1.84×2.02m，低靠背不挡窗）' },
     replaces: ['双人床-1'],
   },
   {
-    id: 'blender-guest1-bed', asset: guestBedUrl, floor: 0, x: -6.39, z: -3.3, rotationDeg: 90, solid: true,
+    id: 'blender-guest1-bed', asset: guestBedUrl, ...roomPose('guest1', { fromW: 1.11 }, { fromN: 2.2 }), rotationDeg: 90, solid: true,
     info: { name: '一层客床', category: '家具', room: 'guest1', func: '带储物现代双人床（1.8×2.0m，低靠背居中对齐西窗），陪护与客用卧室' },
     replaces: ['一层客床-1'],
   },
   {
-    id: 'blender-guest2-bed', asset: guestBedUrl, floor: 1, x: 4.11, z: 3.3, rotationDeg: 90, solid: true,
+    id: 'blender-guest2-bed', asset: guestBedUrl, ...roomPose('guest', { fromW: 1.11 }, { fromN: 2.5 }), rotationDeg: 90, solid: true,
     info: { name: '二层客床', category: '家具', room: 'guest', func: '带储物现代双人床（1.8×2.0m）' },
     replaces: ['客床-1'],
   },
   {
-    id: 'blender-kid-bed', asset: kidBedUrl, floor: 1, x: 4.18, z: -4.39, rotationDeg: 0, solid: true,
+    id: 'blender-kid-bed', asset: kidBedUrl, ...roomPose('kid', { fromW: 0.88 }, { fromN: 1.11 }), rotationDeg: 0, solid: true,
     info: { name: '儿童床', category: '家具 / 安全', room: 'kid', func: '饱满舒适单人床，圆润床头栏杆不挡采光窗' },
     replaces: ['儿童床-带护栏-1', 'furniture-10'],
   },
   {
-    id: 'blender-kid-desk', asset: studyDeskUrl, floor: 1, x: 5.8, z: -5.0, rotationDeg: 0, scale: 0.96, solid: true,
+    id: 'blender-kid-desk', asset: studyDeskUrl, ...roomPose('kid', { fromW: 2.5 }, { fromN: 0.5 }), rotationDeg: 0, scale: 0.96, solid: true,
     info: { name: '儿童学习桌', category: '家具', room: 'kid', func: '靠窗实木学习桌，自然采光充足' },
     replaces: ['学习桌-1'],
   },
   {
-    id: 'blender-bookshelf-living', asset: bookshelfUrl, floor: 0, x: -6.7, z: 1.1, rotationDeg: 0, solid: true,
+    id: 'blender-bookshelf-living', asset: bookshelfUrl, ...roomPose('living', { fromW: 0.8 }, { fromN: 0.3 }), rotationDeg: 0, solid: true,
     info: { name: '客厅原木书架', category: '家具', room: 'living', func: '现代原木展示书架' },
     replaces: ['书架-1'],
   },
   {
-    id: 'blender-bookshelf-study-1', asset: bookshelfUrl, floor: 1, x: -3.3, z: 2.2, rotationDeg: 270, solid: true,
+    id: 'blender-bookshelf-study-1', asset: bookshelfUrl, ...roomPose('study', { fromE: 0.3 }, { fromN: 1.4 }), rotationDeg: 270, solid: true,
     info: { name: '书房书柜（北）', category: '家具', room: 'study', func: '现代原木定制书柜' },
     replaces: ['书柜-1'],
   },
   {
-    id: 'blender-bookshelf-study-2', asset: bookshelfUrl, floor: 1, x: -3.3, z: 3.6, rotationDeg: 270, solid: true,
+    id: 'blender-bookshelf-study-2', asset: bookshelfUrl, ...roomPose('study', { fromE: 0.3 }, { fromN: 2.8 }), rotationDeg: 270, solid: true,
     info: { name: '书房书柜（南）', category: '家具', room: 'study', func: '现代原木定制书柜' },
     replaces: ['书柜-2'],
   },
   {
-    id: 'blender-bookshelf-kid', asset: bookshelfUrl, floor: 1, x: 7.21, z: -1.68, rotationDeg: 270, scale: 0.92, solid: true,
+    id: 'blender-bookshelf-kid', asset: bookshelfUrl, ...roomPose('kid', { fromE: 0.29 }, { fromS: 0.68 }), rotationDeg: 270, scale: 0.92, solid: true,
     info: { name: '儿童书架', category: '家具', room: 'kid', func: '低矮易取放的原木儿童书架' },
     replaces: ['儿童书架-1'],
   },
   {
-    id: 'blender-family-tv-unit', asset: familyTvUnitUrl, floor: 1, x: 2.65, z: 3.15, rotationDeg: 270, solid: true,
+    id: 'blender-family-tv-unit', asset: familyTvUnitUrl, ...roomPose('family', { fromE: 0.35 }, { fromCZ: 0 }), rotationDeg: 270, solid: true,
     info: { name: '起居室实木电视柜', category: '家具', room: 'family', func: '现代 2.4m 低矮实木储物电视柜，上方配墙挂起居室智能电视' },
     replaces: ['电视柜-1'],
   },
   {
-    id: 'blender-plant-living-sw', asset: plant01Url, floor: 0, x: -6.95, z: 4.9, rotationDeg: 25, scale: 1.0, solid: true,
+    id: 'blender-plant-living-sw', asset: plant01Url, ...roomPose('living', { fromW: 0.55 }, { fromS: 0.6 }), rotationDeg: 25, scale: 1.0, solid: true,
     info: { name: '室内绿植（客厅西南）', category: '家具 / 软装', room: 'living', func: '写实盆栽绿植，改善室内观感与微环境' },
     replaces: ['furniture-2'],
   },
   {
-    id: 'blender-plant-living-se', asset: plant02Url, floor: 0, x: -0.45, z: 4.95, rotationDeg: 110, scale: 1.05, solid: true,
+    id: 'blender-plant-living-se', asset: plant02Url, ...roomPose('living', { fromE: 0.45 }, { fromS: 0.55 }), rotationDeg: 110, scale: 1.05, solid: true,
     info: { name: '室内绿植（客厅南）', category: '家具 / 软装', room: 'living', func: '写实观叶盆栽' },
     replaces: ['furniture-3'],
   },
   {
-    id: 'blender-plant-elder', asset: plant02Url, floor: 0, x: 7.05, z: 5.0, rotationDeg: 210, scale: 0.95, solid: true,
+    id: 'blender-plant-elder', asset: plant02Url, ...roomPose('elder', { fromE: 0.45 }, { fromS: 0.5 }), rotationDeg: 210, scale: 0.95, solid: true,
     info: { name: '室内绿植（老人房）', category: '家具 / 软装', room: 'elder', func: '写实观叶盆栽' },
     replaces: ['furniture-4'],
   },
   {
-    id: 'blender-plant-guest1', asset: plant01Url, floor: 0, x: -6.95, z: -4.95, rotationDeg: 150, scale: 0.85, solid: true,
+    id: 'blender-plant-guest1', asset: plant01Url, ...roomPose('guest1', { fromW: 0.55 }, { fromN: 0.55 }), rotationDeg: 150, scale: 0.85, solid: true,
     info: { name: '室内绿植（一层客房）', category: '家具 / 软装', room: 'guest1', func: '写实盆栽绿植' },
     replaces: ['furniture-5'],
   },
   {
-    id: 'blender-plant-master', asset: plant02Url, floor: 1, x: -7.08, z: -4.2, rotationDeg: 60, scale: 0.85, solid: true,
+    id: 'blender-plant-master', asset: plant02Url, ...roomPose('master', { fromW: 0.42 }, { fromN: 1.3 }), rotationDeg: 60, scale: 0.85, solid: true,
     info: { name: '室内绿植（主卧）', category: '家具 / 软装', room: 'master', func: '写实观叶盆栽' },
     replaces: ['furniture-9'],
   },
   {
-    id: 'blender-plant-family-e', asset: plant01Url, floor: 1, x: 2.45, z: 4.9, rotationDeg: 290, scale: 1.0, solid: true,
+    id: 'blender-plant-family-e', asset: plant01Url, ...roomPose('family', { fromE: 0.55 }, { fromS: 0.6 }), rotationDeg: 290, scale: 1.0, solid: true,
     info: { name: '室内绿植（起居室东）', category: '家具 / 软装', room: 'family', func: '写实盆栽绿植' },
     replaces: ['furniture-18'],
   },
   {
-    id: 'blender-plant-family-w', asset: plant02Url, floor: 1, x: -2.54, z: 4.9, rotationDeg: 35, scale: 0.8, solid: true,
+    id: 'blender-plant-family-w', asset: plant02Url, ...roomPose('family', { fromW: 0.46 }, { fromS: 0.6 }), rotationDeg: 35, scale: 0.8, solid: true,
     info: { name: '室内绿植（起居室西）', category: '家具 / 软装', room: 'family', func: '写实观叶盆栽' },
     replaces: ['furniture-19'],
   },
   {
-    id: 'blender-plant-hall2', asset: plant01Url, floor: 1, x: -7.0, z: -0.1, rotationDeg: 185, scale: 0.9, solid: true,
+    id: 'blender-plant-hall2', asset: plant01Url, ...roomPose('hall2', { fromW: 0.5 }, { fromCZ: 0 }), rotationDeg: 185, scale: 0.9, solid: true,
     info: { name: '室内绿植（二层走廊）', category: '家具 / 软装', room: 'hall2', func: '写实盆栽绿植' },
     replaces: ['furniture-21'],
   },
   // ===== 第三批：全屋 6 处立体装裱写实挂画（替换全部程序色块贴图画） =====
   {
-    id: 'blender-art-living', asset: wallArt02Url, floor: 0, x: -2.996, y: 1.15, z: 3.10, rotationDeg: 90, scale: 1.05, solid: false,
+    id: 'blender-art-living', asset: wallArt02Url, floor: 0, x: Math.round((LANDMARKS.tvLiving.x + 0.164) * 1e6) / 1e6, y: 1.15, z: LANDMARKS.tvLiving.z, rotationDeg: 90, scale: 1.05, solid: false,
     info: { name: '玄关现代木框风景画', category: '家具 / 软装', room: 'hall1', func: '实木装裱加白卡纸内衬水彩风景画，点缀入户门厅视线焦点' },
     replaces: ['装饰画-1'],
   },
   {
-    id: 'blender-art-dining', asset: wallArt01Url, floor: 0, x: 4.396, y: 1.28, z: -3.95, rotationDeg: 270, scale: 1.05, solid: false,
+    id: 'blender-art-dining', asset: wallArt01Url, ...roomPose('dining', { fromE: 0.104 }, { fromN: 1.55 }), y: 1.28, rotationDeg: 270, scale: 1.05, solid: false,
     info: { name: '餐厅田园风景油画', category: '家具 / 软装', room: 'dining', func: '雕花木框古典田园油画，营造温馨就餐氛围' },
     replaces: ['装饰画-2'],
   },
   {
-    id: 'blender-art-study', asset: wallArt03Url, floor: 1, x: -7.396, y: 1.32, z: 1.52, rotationDeg: 90, scale: 0.95, solid: false,
+    id: 'blender-art-study', asset: wallArt03Url, ...roomPose('study', { fromW: 0.104 }, { fromN: 0.72 }), y: 1.32, rotationDeg: 90, scale: 0.95, solid: false,
     info: { name: '书房古典建筑油画', category: '家具 / 软装', room: 'study', func: '竖幅立体雕花画框油画，搭配阅读角皮质扶手椅' },
     replaces: ['装饰画-3'],
   },
   {
-    id: 'blender-art-family', asset: wallArt02Url, floor: 1, x: -2.896, y: 1.22, z: 3.15, rotationDeg: 90, scale: 1.22, solid: false,
+    id: 'blender-art-family', asset: wallArt02Url, ...roomPose('family', { fromW: 0.104 }, { fromCZ: 0 }), y: 1.22, rotationDeg: 90, scale: 1.22, solid: false,
     info: { name: '起居室沙发背景装饰画', category: '家具 / 软装', room: 'family', func: '大幅实木框装裱印象派建筑风景画，居中呼应三人沙发' },
     replaces: ['装饰画-4'],
   },
   {
-    id: 'blender-art-guest2', asset: wallArt01Url, floor: 1, x: 3.104, y: 1.22, z: 3.30, rotationDeg: 90, scale: 1.05, solid: false,
+    id: 'blender-art-guest2', asset: wallArt01Url, ...roomPose('guest', { fromW: 0.104 }, { fromN: 2.5 }), y: 1.22, rotationDeg: 90, scale: 1.05, solid: false,
     info: { name: '二层客房床头油画', category: '家具 / 软装', room: 'guest', func: '床头中轴对称布置的古典田园风景油画' },
     replaces: ['装饰画-5'],
   },
   {
-    id: 'blender-art-hall2', asset: wallArt02Url, floor: 1, x: -5.65, y: 1.28, z: -0.896, rotationDeg: 0, scale: 0.95, solid: false,
+    id: 'blender-art-hall2', asset: wallArt02Url, ...roomPose('hall2', { fromW: 1.85 }, { fromN: 0.104 }), y: 1.28, rotationDeg: 0, scale: 0.95, solid: false,
     info: { name: '二层走廊装饰画', category: '家具 / 软装', room: 'hall2', func: '走廊墙面实木装裱风景挂画，丰富过渡空间层次' },
     replaces: ['装饰画-6'],
   },
   // ===== 第四批：餐厅写实餐椅/餐边柜/茶具，以及厨房、卫浴、设备间核心写实资产（保留坐便器 OBJ） =====
   {
-    id: 'blender-dining-chair-1', seats: [0], asset: diningChairUrl, floor: 0, x: 2.35, z: -3.86, rotationDeg: 0, solid: false,
+    id: 'blender-dining-chair-1', seats: [0], asset: diningChairUrl, floor: 0, x: LANDMARKS.diningChairs[0].x, z: LANDMARKS.diningChairs[0].z, rotationDeg: LANDMARKS.diningChairs[0].rotDeg, solid: false,
     info: { name: '实木餐椅（西北）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
     replaces: ['餐椅-obj-模型-1'],
   },
   {
-    id: 'blender-dining-chair-2', seats: [0], asset: diningChairUrl, floor: 0, x: 3.15, z: -3.86, rotationDeg: 0, solid: false,
+    id: 'blender-dining-chair-2', seats: [0], asset: diningChairUrl, floor: 0, x: LANDMARKS.diningChairs[1].x, z: LANDMARKS.diningChairs[1].z, rotationDeg: LANDMARKS.diningChairs[1].rotDeg, solid: false,
     info: { name: '实木餐椅（东北）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
     replaces: ['餐椅-obj-模型-2'],
   },
   {
-    id: 'blender-dining-chair-3', seats: [0], asset: diningChairUrl, floor: 0, x: 2.35, z: -2.34, rotationDeg: 180, solid: false,
+    id: 'blender-dining-chair-3', seats: [0], asset: diningChairUrl, floor: 0, x: LANDMARKS.diningChairs[2].x, z: LANDMARKS.diningChairs[2].z, rotationDeg: LANDMARKS.diningChairs[2].rotDeg, solid: false,
     info: { name: '实木餐椅（西南）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
     replaces: ['餐椅-obj-模型-3'],
   },
   {
-    id: 'blender-dining-chair-4', seats: [0], asset: diningChairUrl, floor: 0, x: 3.15, z: -2.34, rotationDeg: 180, solid: false,
+    id: 'blender-dining-chair-4', seats: [0], asset: diningChairUrl, floor: 0, x: LANDMARKS.diningChairs[3].x, z: LANDMARKS.diningChairs[3].z, rotationDeg: LANDMARKS.diningChairs[3].rotDeg, solid: false,
     info: { name: '实木餐椅（东南）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
     replaces: ['餐椅-obj-模型-4'],
   },
   {
-    id: 'blender-dining-sideboard', asset: sideboardUrl, floor: 0, x: 1.35, z: -3.1, rotationDeg: 90, solid: true,
+    id: 'blender-dining-sideboard', asset: sideboardUrl, ...roomPose('dining', { fromW: 0.35 }, { fromN: 2.4 }), rotationDeg: 90, solid: true,
     info: { name: '现代木质餐边柜', category: '家具', room: 'dining', func: '餐具收纳与备餐台，统一客餐厅实木质感' },
     replaces: ['餐边柜-1'],
   },
   {
-    id: 'blender-dining-teaset', asset: teaSetUrl, floor: 0, x: 2.75, y: 0.75, z: -3.10, rotationDeg: 0, solid: false,
+    id: 'blender-dining-teaset', asset: teaSetUrl, floor: 0, x: LANDMARKS.diningTable.x, y: 0.75, z: LANDMARKS.diningTable.z, rotationDeg: 0, solid: false,
     info: { name: '陶瓷茶具', category: '家具 / 软装', room: 'dining', func: '餐桌生活陈设，提升就餐区真实居住氛围' },
   },
   {
-    id: 'blender-kitchen-fridge', asset: fridgeModernUrl, floor: 0, x: 5.02, z: -5.02, rotationDeg: 0, solid: true,
+    id: 'blender-kitchen-fridge', asset: fridgeModernUrl, ...roomPose('kitchen', { fromW: 0.52 }, { fromN: 0.48 }), rotationDeg: 0, solid: true,
     info: { name: '一级能效冰箱', category: '家电 / 节能', room: 'kitchen', func: '法式双开门变频冰箱，带温显面板，日耗电约 0.8 kWh' },
     replaces: ['一级能效冰箱-1'],
   },
   {
-    id: 'blender-kitchen-pot', asset: kitchenPotUrl, floor: 0, x: 6.12, y: 0.86, z: -5.05, rotationDeg: 25, solid: false,
+    id: 'blender-kitchen-pot', asset: kitchenPotUrl, ...roomPose('kitchen', { fromCX: 0.12 }, { fromN: 0.45 }), y: 0.86, rotationDeg: 25, solid: false,
     info: { name: '搪瓷汤锅', category: '厨房用品', room: 'kitchen', func: '厨房北侧备餐台炊具细节' },
   },
   {
-    id: 'blender-bath1-vanity', asset: vanityModernUrl, floor: 0, x: 5.2, z: -0.62, rotationDeg: 0, solid: true,
+    id: 'blender-bath1-vanity', asset: vanityModernUrl, ...roomPose('bath1', { fromW: 2.2 }, { fromN: 0.38 }), rotationDeg: 0, solid: true,
     info: { name: '适老悬空洗手台', category: '卫浴 / 适老', room: 'bath1', func: '半悬空容膝设计，轮椅可直接接近；暖木栅格柜配圆润陶瓷台上盆' },
     replaces: ['洗手台-1'],
   },
   {
-    id: 'blender-bath2-vanity', asset: vanityModernUrl, floor: 1, x: 1.38, z: -2.5, rotationDeg: 90, solid: true,
+    id: 'blender-bath2-vanity', asset: vanityModernUrl, ...roomPose('bath2', { fromW: 0.38 }, { fromS: 1.5 }), rotationDeg: 90, solid: true,
     info: { name: '现代浴室洗手台', category: '卫浴', room: 'bath2', func: '暖木栅格悬空柜配岩板台面、陶瓷台上盆与镀铬鹅颈龙头' },
     replaces: ['洗手台-2'],
   },
   {
-    id: 'blender-bath2-bathtub', asset: bathtubModernUrl, floor: 1, x: 2.15, z: -4.98, rotationDeg: 0, solid: true,
+    id: 'blender-bath2-bathtub', asset: bathtubModernUrl, ...roomPose('bath2', { fromCX: 0 }, { fromN: 0.52 }), rotationDeg: 0, solid: true,
     info: { name: '现代防滑浴缸', category: '卫浴', room: 'bath2', func: '圆润弧形独立式亚克力浴缸，配侧边防滑扶手与镀铬龙头' },
     replaces: ['浴缸-1'],
   },
   {
-    id: 'blender-utility-washer', asset: washerModernUrl, floor: 0, x: -6.65, z: -0.57, rotationDeg: 0, solid: true,
+    id: 'blender-utility-washer', asset: washerModernUrl, ...roomPose('utility', { fromW: 0.85 }, { fromN: 0.43 }), rotationDeg: 0, solid: true,
     info: { name: '滚筒洗衣机', category: '家电', room: 'utility', func: '一级能效变频滚筒洗衣机，配深色透视门窗与旋钮控制条' },
     replaces: ['洗衣机-1'],
   },
   {
-    id: 'blender-utility-dryer', asset: washerModernUrl, floor: 0, x: -6.65, y: 0.85, z: -0.57, rotationDeg: 0, solid: false,
+    id: 'blender-utility-dryer', asset: washerModernUrl, ...roomPose('utility', { fromW: 0.85 }, { fromN: 0.43 }), y: 0.85, rotationDeg: 0, solid: false,
     info: { name: '热泵干衣机', category: '家电 / 节能', room: 'utility', func: '洗烘叠放热泵式干衣机，低温护衣且能耗更低' },
     replaces: ['干衣机-热泵式-1'],
   },

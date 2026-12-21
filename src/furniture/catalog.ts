@@ -2,6 +2,7 @@
 // 大件家具会登记到导航网格上作为障碍物，人物走路和疏散时会绕开。
 import * as THREE from 'three';
 import { mat, box, cylinder, setInfo, uniqueMat, markSharedResources, type MaterialInput } from '../scene/common.js';
+import { LANDMARKS } from '../scene/layout.js';
 import { loadOBJ } from '../loaders/objLoader.js';
 import type { FurnitureFactoryConfig } from './types';
 
@@ -188,14 +189,8 @@ export function wallRail(g: THREE.Group, pts: readonly (readonly [number, number
   }
 }
 
-export function continuousHallwayRail() {
+export function continuousHallwayRail(railRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = LANDMARKS.hallwayRailRuns) {
   const g = new THREE.Group();
-  const railRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
-    [[-6.2, 0.94], [-3.2, 0.94]],
-    [[2.86, -0.85], [2.86, -0.1]],
-    [[2.86, 1.15], [2.86, 1.55]],
-    [[2.86, 2.75], [2.86, 3.35]],
-  ];
   for (const pts of railRuns) wallRail(g, pts);
   return g;
 }

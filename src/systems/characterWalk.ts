@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ELEVATOR, FLOORS, floorOfY, roomAt, roomById, stairHeight } from '../scene/layout.js';
+import { ELEVATOR, FLOORS, LANDMARKS, floorOfY, roomAt, roomById, stairHeight } from '../scene/layout.js';
 import { IMPORTED_ASSETS } from '../scene/importedAssets.js';
 import type { DeviceRegistry } from '../scene/deviceRegistry.js';
 import type { Person, People } from '../characters/people.js';
@@ -88,7 +88,7 @@ export class CharacterWalk {
   private sitBlend = 0;
   private savedYaw = 0;
   private originalFov = 50;
-  private room = roomAt(1.4, 3.5);
+  private room = roomAt(LANDMARKS.walkStart.x, LANDMARKS.walkStart.z);
   private tv?: BooleanControlCapability;
   private curtain?: BooleanControlCapability;
   private lights: LightingCapability[] = [];
@@ -135,7 +135,7 @@ export class CharacterWalk {
     this.player.object.visible = true;
     this.player.current = null;
     this.player.play('idle');
-    this.place(1.4, 3.5, 0, 0);
+    this.place(LANDMARKS.walkStart.x, LANDMARKS.walkStart.z, 0, 0);
     this.distance = 2.55;
     this.update(0);
   }

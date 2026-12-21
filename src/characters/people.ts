@@ -6,7 +6,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { retargetClip } from './retarget.js';
-import { roomAt, floorOfY } from '../scene/layout.js';
+import { LANDMARKS, floorOfY, inRoom, roomAt, type RoomAnchorX, type RoomAnchorZ } from '../scene/layout.js';
 import { setInfo, sectionPlane } from '../scene/common.js';
 import type { NavPoint, NavWorld } from '../systems/nav.js';
 import intruderUrl from '../assets/models/intruder.glb?url';
@@ -34,27 +34,45 @@ const ANIM_URLS = {
   sit: animSitUrl, fall: animFallUrl, standUp: animStandUpUrl,
 };
 
-// 各人的日常活动地点：楼层、位置、活动内容、停留时间（秒）
-const MOM = [
-  { f: 0, x: 6.2, z: -2.45, act: '在厨房备餐', stay: 12 }, { f: 0, x: 6.0, z: -4.1, act: '在厨房准备食材', stay: 6 },
-  { f: 0, x: 2.35, z: -3.86, act: '在餐厅吃饭', stay: 14, sit: true, yaw: 0 },
-  { f: 0, x: -6.0, z: 3.1, act: '在客厅看电视', stay: 10 },
-  { f: 0, x: -5.8, z: 0.25, act: '在设备间洗衣服', stay: 6 }, { f: 1, x: -5.3, z: -2.6, act: '在主卧休息', stay: 8 },
-  { f: 1, x: 0.4, z: 2.3, act: '在起居室看书', stay: 8 }, { f: 1, x: -5.6, z: 3.6, act: '在书房办公', stay: 10 },
-  { f: 0, x: 4.5, z: 3.5, act: '在老人房陪伴老人', stay: 6 },
+// 各人的日常活动地点：按房间相对坐标与餐椅地标推导（改户型时自动跟随）
+const spot = (
+  roomId: string,
+  ax: RoomAnchorX,
+  az: RoomAnchorZ,
+  act: string,
+  stay: number,
+  extra?: { sit?: boolean; yaw?: number },
+): ScheduleItem => {
+  const s = inRoom(roomId, ax, az);
+  return { f: s.floor, x: s.x, z: s.z, act, stay, ...extra };
+};
+
+const MOM: readonly ScheduleItem[] = [
+  spot('kitchen', { fromE: 1.3 }, { fromS: 1.45 }, '在厨房备餐', 12),
+  spot('kitchen', { fromCX: 0 }, { fromN: 1.4 }, '在厨房准备食材', 6),
+  { f: 0, x: LANDMARKS.diningChairs[0].x, z: LANDMARKS.diningChairs[0].z, act: '在餐厅吃饭', stay: 14, sit: true, yaw: LANDMARKS.diningChairs[0].yaw },
+  spot('living', { fromW: 1.5 }, { fromCZ: -0.05 }, '在客厅看电视', 10),
+  spot('utility', { fromW: 1.7 }, { fromS: 0.55 }, '在设备间洗衣服', 6),
+  spot('master', { fromW: 2.2 }, { fromS: 1.6 }, '在主卧休息', 8),
+  spot('family', { fromCX: 0.4 }, { fromN: 1.5 }, '在起居室看书', 8),
+  spot('study', { fromW: 1.9 }, { fromS: 1.9 }, '在书房办公', 10),
+  spot('elder', { fromW: 1.5 }, { fromN: 2.1 }, '在老人房陪伴老人', 6),
 ];
-const GIRL = [
-  { f: 1, x: 5.8, z: -3.6, act: '在儿童房学习', stay: 12 }, { f: 1, x: 5.0, z: -2.8, act: '在儿童房玩耍', stay: 6 },
-  { f: 1, x: 0.4, z: 3.2, act: '在起居室看电视', stay: 8 }, { f: 1, x: 0.0, z: 6.2, act: '在阳台晒太阳', stay: 6 },
-  { f: 1, x: 2.3, z: -2.5, act: '在二层卫生间洗漱', stay: 5 },
-  { f: 0, x: 3.15, z: -3.86, act: '在餐厅吃饭', stay: 12, sit: true, yaw: 0 },
-  { f: 0, x: -1.6, z: 3.4, act: '在客厅玩耍', stay: 6 },
+const GIRL: readonly ScheduleItem[] = [
+  spot('kid', { fromW: 2.5 }, { fromN: 1.9 }, '在儿童房学习', 12),
+  spot('kid', { fromW: 1.7 }, { fromS: 1.8 }, '在儿童房玩耍', 6),
+  spot('family', { fromCX: 0.4 }, { fromCZ: 0.05 }, '在起居室看电视', 8),
+  spot('balcony', { fromCX: 0 }, { fromN: 0.7 }, '在阳台晒太阳', 6),
+  spot('bath2', { fromW: 1.3 }, { fromS: 1.5 }, '在二层卫生间洗漱', 5),
+  { f: 0, x: LANDMARKS.diningChairs[1].x, z: LANDMARKS.diningChairs[1].z, act: '在餐厅吃饭', stay: 12, sit: true, yaw: LANDMARKS.diningChairs[1].yaw },
+  spot('living', { fromE: 1.6 }, { fromS: 2.1 }, '在客厅玩耍', 6),
 ];
-const GRANDMA = [
-  { f: 0, x: 4.4, z: 3.5, act: '在老人房休息', stay: 14 }, { f: 0, x: -6.0, z: 3.6, act: '在客厅看电视', stay: 12 },
-  { f: 0, x: 2.35, z: -2.34, act: '在餐厅吃饭', stay: 16, sit: true, yaw: Math.PI },
-  { f: 0, x: 4.6, z: 0.4, act: '在卫生间', stay: 5 },
-  { f: 0, x: 1.4, z: 1.6, act: '在门厅散步', stay: 4 },
+const GRANDMA: readonly ScheduleItem[] = [
+  spot('elder', { fromW: 1.4 }, { fromN: 2.1 }, '在老人房休息', 14),
+  spot('living', { fromW: 1.5 }, { fromS: 1.9 }, '在客厅看电视', 12),
+  { f: 0, x: LANDMARKS.diningChairs[2].x, z: LANDMARKS.diningChairs[2].z, act: '在餐厅吃饭', stay: 16, sit: true, yaw: LANDMARKS.diningChairs[2].yaw },
+  spot('bath1', { fromW: 1.6 }, { fromS: 1.0 }, '在卫生间', 5),
+  spot('hall1', { fromW: 1.4 }, { fromN: 2.6 }, '在门厅散步', 4),
 ];
 
 /** 换色参数：色相范围 fromHue 内的像素换成 toHue，亮度乘 light */
@@ -501,10 +519,11 @@ export class People {
     this.girl = new Person('女儿', girlG.scene, girlClips, this.nav, { scale: 0.72, schedule: GIRL, role: '主要在二层儿童房、起居室活动' });
     this.grandma = new Person('奶奶', grandmaG.scene, grandmaClips, this.nav, { scale: 0.92, speed: 0.7, schedule: GRANDMA, role: '行动较慢，只在一层活动（适老设计的主要服务对象）' });
     this.intruder = new Person('陌生人', intruderG.scene, intruderClips, this.nav, { scale: 1.02, schedule: [], role: '入侵检测演示用的陌生人' });
-    this.mom.setPosition(-6.0, 3.1, 0);
-    this.girl.setPosition(5.8, -3.6, 1);
-    this.grandma.setPosition(4.4, 3.5, 0);
-    this.intruder.setPosition(16, -12, 0);
+    const homes = LANDMARKS.peopleHomes;
+    this.mom.setPosition(homes.mom.x, homes.mom.z, homes.mom.floor);
+    this.girl.setPosition(homes.girl.x, homes.girl.z, homes.girl.floor);
+    this.grandma.setPosition(homes.grandma.x, homes.grandma.z, homes.grandma.floor);
+    this.intruder.setPosition(homes.intruder.x, homes.intruder.z, homes.intruder.floor);
     this.intruder.mode = 'stop';
     this.intruder.object.visible = false;
     this.list.push(this.mom, this.girl, this.grandma);

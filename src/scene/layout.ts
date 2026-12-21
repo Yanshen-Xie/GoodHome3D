@@ -64,6 +64,34 @@ export function roomById(id: string | null | undefined): Room | undefined {
   return ROOMS.find((r) => r.id === id);
 }
 
+/** 必查房间：找不到时立刻抛错，供家具、设备和功能页按房间相对定位 */
+export function requireRoom(id: string): Room {
+  const room = ROOMS.find((r) => r.id === id);
+  if (!room) throw new Error('未知房间 ID：' + id);
+  return room;
+}
+
+/** 房间内平面锚点：按距西/东墙（fromW / fromE）或中心偏移（fromCX），及距北/南墙（fromN / fromS）或中心偏移（fromCZ）定位 */
+export type RoomAnchorX = { readonly fromW: number } | { readonly fromE: number } | { readonly fromCX: number };
+export type RoomAnchorZ = { readonly fromN: number } | { readonly fromS: number } | { readonly fromCZ: number };
+
+export interface RoomSpot {
+  readonly room: string;
+  readonly floor: number;
+  readonly x: number;
+  readonly z: number;
+}
+
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+
+/** 在指定房间内按相对四面墙或中心计算平面世界坐标 (x, z) 与所在楼层 */
+export function inRoom(id: string, ax: RoomAnchorX, az: RoomAnchorZ): RoomSpot {
+  const r = requireRoom(id);
+  const rawX = 'fromW' in ax ? r.x0 + ax.fromW : 'fromE' in ax ? r.x1 - ax.fromE : (r.x0 + r.x1) / 2 + ax.fromCX;
+  const rawZ = 'fromN' in az ? r.z0 + az.fromN : 'fromS' in az ? r.z1 - az.fromS : (r.z0 + r.z1) / 2 + az.fromCZ;
+  return { room: r.id, floor: r.floor, x: round6(rawX), z: round6(rawZ) };
+}
+
 /** 点 (x,z) 在第 floor 层所在的房间；不在室内返回 null */
 export function roomAt(x: number, z: number, floor = 0): Room | null {
   return ROOMS.find((r) => r.floor === floor && x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) ?? null;
@@ -298,13 +326,131 @@ export function ceilingMountSpot(room: Room, { inset = 0.4, margin = 0.15 } = {}
   return null;
 }
 
-// 安全出口（室外一侧的集合点），疏散路径规划的目标（都在一层）
+export interface WallOpeningPlacement {
+  readonly wall: WallDef;
+  readonly opening: WallOpening;
+  readonly alongX: boolean;
+  readonly line: number;
+  readonly mid: number;
+  readonly x: number;
+  readonly z: number;
+  readonly floor: number;
+}
+
+/** 按洞口 ID 查墙体与中心坐标，供窗帘、遮阳板、出口标志、门洞边界等直接对齐墙洞 */
+export function openingById(id: string): WallOpeningPlacement {
+  for (const wall of WALLS) {
+    const opening = wall.openings.find((o) => o.id === id);
+    if (!opening) continue;
+    const alongX = wall.z1 === wall.z2;
+    const line = alongX ? wall.z1 : wall.x1;
+    const mid = (opening.a + opening.b) / 2;
+    return {
+      wall,
+      opening,
+      alongX,
+      line,
+      mid,
+      x: alongX ? mid : line,
+      z: alongX ? line : mid,
+      floor: wall.floor,
+    };
+  }
+  throw new Error('未知门窗洞口 ID：' + id);
+}
+
+// 安全出口（室外一侧的集合点），由对应门洞中点与外墙线推导（都在一层）
+const entryDoor = openingById('door-entry');
+const livingDoor = openingById('door-living');
+const backDoor = openingById('door-back');
+
 export const EXITS = [
-  { id: 'door-entry', name: '南主入户门', x: 1.4, z: 7.4 },
-  { id: 'door-living', name: '客厅落地门', x: -4.9, z: 7.4 },
-  { id: 'door-back', name: '北餐厅后门', x: 2.7, z: -7.2 },
+  { id: 'door-entry', name: '南主入户门', x: entryDoor.mid, z: EXT.z1 + 1.9 },
+  { id: 'door-living', name: '客厅落地门', x: livingDoor.mid, z: EXT.z1 + 1.9 },
+  { id: 'door-back', name: '北餐厅后门', x: backDoor.mid, z: EXT.z0 - 1.7 },
 ];
 
-// 室外：车道、雨水蓄水池
-export const DRIVEWAY = { x0: -14.4, x1: -8.3, z0: 2.2, z1: 4.8 };
-export const RAIN_TANK = { x: 10.5, z: 7.4, r: 1.1, depth: 2.2 };
+// 室外与导航范围：导航网格、庭院围栏、车道、露台、通道、雨水蓄水池、电网电杆
+export const NAV_BOUNDS = { x0: -13, x1: 13, z0: -10, z1: 10, cell: 0.2 } as const;
+export const YARD_FENCE = { x0: -13, x1: 13, z0: -9.5, z1: 11 } as const;
+export const DRIVEWAY = { x0: -14.4, x1: -8.3, z0: 2.2, z1: 4.8 } as const;
+export const RAIN_TANK = { x: 10.5, z: 7.4, r: 1.1, depth: 2.2 } as const;
+export const PATIO = {
+  x0: EXT.x0 - 0.65,
+  x1: requireRoom('hall1').x1,
+  z0: EXT.z1 + 0.1,
+  z1: EXT.z1 + 3.1,
+  tableX: EXT.x0 + 0.8,
+  tableZ: EXT.z1 + 1.9,
+} as const;
+export const ACCESS_PATH = {
+  x0: -13.1,
+  x1: PATIO.x0,
+  z0: PATIO.z0,
+  z1: EXT.z1 + 2.7,
+} as const;
+export const BACK_PATH = {
+  x0: backDoor.mid - 0.8,
+  x1: backDoor.mid + 0.8,
+  z0: -11.85,
+  z1: EXT.z0 - 0.1,
+} as const;
+export const GRID_POLE = { x: -13.6, y: 6.1, z: -4.5 } as const;
+
+// 跨模块共用的关键室内外点位（改房间尺寸时家具、设备、人物作息、消防与节能演示同步跟随）
+export const STOVE = { ...inRoom('kitchen', { fromE: 0.42 }, { fromN: 1.35 }), y: 0.95 } as const;
+
+const diningTable = inRoom('dining', { fromCX: 0 }, { fromN: 2.4 });
+const livingRoom = requireRoom('living');
+const hall1Room = requireRoom('hall1');
+const doorBath1 = openingById('door-bath1');
+const doorElder = openingById('door-elder');
+
+export const LANDMARKS = {
+  diningTable,
+  diningChairs: [
+    { x: diningTable.x - 0.4, z: diningTable.z - 0.76, rotDeg: 0, yaw: 0 },
+    { x: diningTable.x + 0.4, z: diningTable.z - 0.76, rotDeg: 0, yaw: 0 },
+    { x: diningTable.x - 0.4, z: diningTable.z + 0.76, rotDeg: 180, yaw: Math.PI },
+    { x: diningTable.x + 0.4, z: diningTable.z + 0.76, rotDeg: 180, yaw: Math.PI },
+  ] as const,
+  tvLiving: { ...inRoom('living', { fromE: 3.16 }, { fromCZ: -0.05 }), y: 0.95 },
+  tvFamily: { ...inRoom('family', { fromE: 0.14 }, { fromCZ: 0 }), y: FLOORS[1].y + 0.72 },
+  distributionPanel: { ...inRoom('hall1', { fromE: 0.12 }, { fromN: 4.05 }), y: 1.35 },
+  evCharger: { x: EXT.x0 - 0.14, y: 1.0, z: 4.3 },
+  inverter: { x: EXT.x1 + 0.1, y: 1.3, z: -2.0 },
+  battery: { x: EXT.x1 + 0.55, y: 0, z: -2.9 },
+  heatPump: { x: EXT.x1 + 1.3, y: 0, z: -4.2 },
+  rainFilter: { x: EXT.x1 + 0.35, y: 0, z: EXT.z1 + 0.95 },
+  sprinklers: [
+    { x: 5.5, z: 8.0 },
+    { x: -10.0, z: -6.0 },
+    { x: 9.8, z: -7.0 },
+  ] as const,
+  walkStart: inRoom('hall1', { fromW: entryDoor.mid - hall1Room.x0 }, { fromS: 2.0 }),
+  entryApproach: { x: entryDoor.mid, z: EXT.z1 + 2.1 },
+  elderCareSpot: inRoom('elder', { fromW: 1.5 }, { fromN: 2.0 }),
+  bath1CareSpot: inRoom('bath1', { fromW: 1.5 }, { fromS: 1.0 }),
+  livingAccessStop: inRoom('living', { fromE: 1.8 }, { fromCZ: -0.05 }),
+  bath2LeakSpot: inRoom('bath2', { fromW: 1.3 }, { fromN: 2.0 }),
+  peopleHomes: {
+    mom: inRoom('living', { fromW: 1.5 }, { fromCZ: -0.05 }),
+    girl: inRoom('kid', { fromW: 2.5 }, { fromN: 1.9 }),
+    grandma: inRoom('elder', { fromW: 1.4 }, { fromN: 2.1 }),
+    intruder: { room: 'outdoor', floor: 0, x: YARD_FENCE.x1 + 3.0, z: YARD_FENCE.z0 - 2.5 },
+  },
+  hallwayRailRuns: [
+    [[livingRoom.x0 + 1.3, livingRoom.z0 + 0.14], [livingRoom.x1 - 3.2, livingRoom.z0 + 0.14]],
+    [[hall1Room.x1 - 0.14, hall1Room.z0 + 0.15], [hall1Room.x1 - 0.14, doorBath1.opening.a - 0.15]],
+    [[hall1Room.x1 - 0.14, doorBath1.opening.b + 0.1], [hall1Room.x1 - 0.14, doorElder.opening.a - 0.1]],
+    [[hall1Room.x1 - 0.14, doorElder.opening.b + 0.1], [hall1Room.x1 - 0.14, doorElder.opening.b + 0.7]],
+  ] as ReadonlyArray<ReadonlyArray<readonly [number, number]>>,
+  sunSpots: [
+    inRoom('living', { fromW: 2.9 }, { fromS: 1.2 }),
+    inRoom('hall1', { fromW: 1.4 }, { fromS: 1.2 }),
+    inRoom('elder', { fromCX: 0 }, { fromS: 1.2 }),
+    inRoom('study', { fromW: 2.2 }, { fromS: 1.2 }),
+    inRoom('family', { fromCX: -0.2 }, { fromS: 1.2 }),
+    inRoom('guest', { fromW: 2.3 }, { fromS: 1.2 }),
+  ] as const,
+} as const;

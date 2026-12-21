@@ -1,4 +1,4 @@
-import { EXT, ROOF_PITCH } from '../layout.js';
+import { LANDMARKS, ROOF_PITCH, inRoom } from '../layout.js';
 import type { DeviceAssemblyContext, DeviceFacing } from '../deviceAssemblyContext.js';
 import {
   createHouseBattery,
@@ -56,7 +56,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const inverter: HouseInverterConfig = {
     kind: 'inverter', id: 'inverter', name: '光伏逆变器', room: null, floor: 0,
-    pose: pose([7.6, 1.3, -2.0], '+x'),
+    pose: pose([LANDMARKS.inverter.x, LANDMARKS.inverter.y, LANDMARKS.inverter.z], '+x'),
     info: {
       category: '绿色低碳',
       func: '把光伏板的直流电转换为 220V 交流电，最大转换效率 98%',
@@ -67,7 +67,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const battery: HouseBatteryConfig = {
     kind: 'battery', id: 'battery', name: '家用储能电池', room: null, floor: 0,
-    pose: pose([8.05, 0, -2.9], '+x'),
+    pose: pose([LANDMARKS.battery.x, LANDMARKS.battery.y, LANDMARKS.battery.z], '+x'),
     capacityKWh: 10,
     info: {
       category: '绿色低碳',
@@ -78,7 +78,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const heatPump: HouseHeatPumpConfig = {
     kind: 'heatPump', id: 'heatpump', name: '空气源热泵热水机', room: null, floor: 0,
-    pose: pose([8.8, 0, -4.2], '+x'),
+    pose: pose([LANDMARKS.heatPump.x, LANDMARKS.heatPump.y, LANDMARKS.heatPump.z], '+x'),
     info: {
       category: '绿色低碳',
       func: '从空气中吸热制取生活热水，能效比 COP≈4，比电热水器省电约 75%',
@@ -87,9 +87,10 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
   };
   registerModule(createHouseHeatPump(heatPump), { type: 'heatpump', kind: heatPump.kind, room: heatPump.room, floor: heatPump.floor });
 
+  const tankSpot = inRoom('utility', { fromE: 1.75 }, { fromN: 0.48 });
   const tank: HouseWaterTankConfig = {
     kind: 'waterTank', id: 'water-tank', name: '热泵热水箱（200L）', room: 'utility', floor: 0,
-    pose: pose([-4.75, 0, -0.52]), capacityLiters: 200,
+    pose: pose([tankSpot.x, 0, tankSpot.z]), capacityLiters: 200,
     info: {
       category: '绿色低碳',
       func: '储存热泵制取的生活热水，保温层 50mm',
@@ -100,7 +101,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const charger: HouseChargerConfig = {
     kind: 'charger', id: 'ev-charger', name: '家用交流充电桩（7kW）', room: null, floor: 0,
-    pose: pose([-7.64, 1.0, 4.3], '-x'),
+    pose: pose([LANDMARKS.evCharger.x, LANDMARKS.evCharger.y, LANDMARKS.evCharger.z], '-x'),
     chargingPowerKW: 7,
     info: {
       category: '绿色低碳',
@@ -112,7 +113,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
 
   const rainFilter: HouseRainFilterConfig = {
     kind: 'rainFilter', id: 'rain-filter', name: '雨水初期弃流过滤器', room: null, floor: 0,
-    pose: pose([EXT.x1 + 0.35, 0, EXT.z1 + 0.95]),
+    pose: pose([LANDMARKS.rainFilter.x, LANDMARKS.rainFilter.y, LANDMARKS.rainFilter.z]),
     info: {
       category: '绿色低碳',
       func: '弃去屋面最初 2mm 较脏的雨水，其余雨水过滤后流入地下蓄水池',
@@ -120,7 +121,7 @@ export function buildGreenDevices(context: DeviceAssemblyContext): void {
   };
   registerModule(createHouseRainFilter(rainFilter), { type: 'rainFilter', kind: rainFilter.kind, room: rainFilter.room, floor: rainFilter.floor });
 
-  const sprinklerWorldPositions = [[5.5, 8.0], [-10.0, -6.0], [9.8, -7.0]] as const;
+  const sprinklerWorldPositions = LANDMARKS.sprinklers.map((s) => [s.x, s.z] as const);
   const sprinklerCenter: readonly [number, number, number] = [
     sprinklerWorldPositions.reduce((sum, point) => sum + point[0], 0) / sprinklerWorldPositions.length,
     0,

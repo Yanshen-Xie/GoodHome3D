@@ -1,6 +1,8 @@
 // 导航网格 + A* 寻路。
 // 把地面划分成 0.2m × 0.2m 的格子，墙和家具所在的格子标记为"不可通行"。
 // 用途：人物日常走动的路线、火灾时的疏散路线、漫游模式下的碰撞检测。
+import { NAV_BOUNDS } from '../scene/layout.js';
+
 /** 平面上的点 */
 export interface XZ { x: number; z: number }
 /** 带高度的路点（跨楼层路线上的点都带 y） */
@@ -24,7 +26,7 @@ export class NavGrid {
   x0: number;
   z0: number;
 
-  constructor(x0 = -13, x1 = 13, z0 = -10, z1 = 10, cell = 0.2) {
+  constructor(x0 = NAV_BOUNDS.x0, x1 = NAV_BOUNDS.x1, z0 = NAV_BOUNDS.z0, z1 = NAV_BOUNDS.z1, cell = NAV_BOUNDS.cell) {
     this.x0 = x0; this.z0 = z0; this.cell = cell;
     this.nx = Math.round((x1 - x0) / cell);
     this.nz = Math.round((z1 - z0) / cell);

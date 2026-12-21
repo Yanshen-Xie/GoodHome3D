@@ -4,6 +4,7 @@
 //  3. 角色漫游：控制真人角色，切换人眼视角和第三人称跟随镜头。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { EAVE_Y, EXT, FLOORS, openingById, requireRoom, roomCenter } from '../scene/layout.js';
 import { CharacterWalk, type WalkWorld } from './characterWalk.js';
 import { Disposer } from './disposer.js';
 import type { NavWorld } from './nav.js';
@@ -20,19 +21,29 @@ interface CameraTween {
   toTarget: THREE.Vector3;
 }
 
-// view：显示哪一层（'all' 全部，0 只看一层，1 只看到二层）
+// view：显示哪一层（'all' 全部，0 只看一层，1 只看到二层）；各视角相对外墙、门洞与房间中心推导
+const houseCx = (EXT.x0 + EXT.x1) / 2;
+const houseCz = (EXT.z0 + EXT.z1) / 2;
+const entryDoor = openingById('door-entry');
+const livC = roomCenter(requireRoom('living'));
+const kitC = roomCenter(requireRoom('kitchen'));
+const eldC = roomCenter(requireRoom('elder'));
+const stairC = roomCenter(requireRoom('stair1'));
+const masC = roomCenter(requireRoom('master'));
+const famC = roomCenter(requireRoom('family'));
+
 export const VIEWPOINTS = [
-  { id: 'overview', name: '整体鸟瞰', pos: [24, 16, 28], target: [0, 3, 0], view: 'all' },
-  { id: 'f1', name: '一层俯视', pos: [0, 17.5, 7.5], target: [0, 0, 0.3], view: 0 },
-  { id: 'f2', name: '二层俯视', pos: [0, 20.5, 7.5], target: [0, 3.2, 0.3], view: 1 },
-  { id: 'entry', name: '入户视角', pos: [5.5, 2.4, 14.5], target: [1.4, 1.6, 5.5], view: 'all' },
-  { id: 'living', name: '客厅', pos: [-3.8, 2.3, 5.1], target: [-6.6, 0.8, 2.6], view: 'all' },
-  { id: 'kitchen', name: '厨房', pos: [4.55, 5.4, -0.7], target: [6.2, 1.0, -3.5], view: 0 },
-  { id: 'elder', name: '老人房', pos: [2.0, 4.8, 7.2], target: [5.3, 0.7, 3.4], view: 0 },
-  { id: 'stair', name: '楼梯电梯', pos: [-0.2, 2.0, 1.5], target: [-0.8, 1.8, -3.8], view: 'all' },
-  { id: 'master', name: '主卧', pos: [-3.1, 7.6, -1.2], target: [-5.6, 3.8, -3.7], view: 1 },
-  { id: 'family', name: '起居室', pos: [2.2, 5.0, 4.8], target: [-2.0, 3.9, 2.8], view: 'all' },
-  { id: 'roof', name: '屋顶光伏', pos: [16, 14, 17], target: [0, 6, 0], view: 'all' },
+  { id: 'overview', name: '整体鸟瞰', pos: [houseCx + 24, 16, houseCz + 28], target: [houseCx, 3, houseCz], view: 'all' },
+  { id: 'f1', name: '一层俯视', pos: [houseCx, 17.5, houseCz + 7.5], target: [houseCx, FLOORS[0].y, houseCz + 0.3], view: 0 },
+  { id: 'f2', name: '二层俯视', pos: [houseCx, FLOORS[1].y + 17.3, houseCz + 7.5], target: [houseCx, FLOORS[1].y, houseCz + 0.3], view: 1 },
+  { id: 'entry', name: '入户视角', pos: [entryDoor.x + 4.1, 2.4, entryDoor.z + 9.0], target: [entryDoor.x, 1.6, entryDoor.z], view: 'all' },
+  { id: 'living', name: '客厅', pos: [livC.x - 0.05, livC.y + 2.3, livC.z + 1.95], target: [livC.x - 2.85, livC.y + 0.8, livC.z - 0.55], view: 'all' },
+  { id: 'kitchen', name: '厨房', pos: [kitC.x - 1.45, kitC.y + 5.4, kitC.z + 2.55], target: [kitC.x + 0.2, kitC.y + 1.0, kitC.z - 0.25], view: 0 },
+  { id: 'elder', name: '老人房', pos: [eldC.x - 3.25, eldC.y + 4.8, eldC.z + 3.75], target: [eldC.x + 0.05, eldC.y + 0.7, eldC.z - 0.05], view: 0 },
+  { id: 'stair', name: '楼梯电梯', pos: [stairC.x + 0.8, 2.0, stairC.z + 4.75], target: [stairC.x + 0.2, 1.8, stairC.z - 0.55], view: 'all' },
+  { id: 'master', name: '主卧', pos: [masC.x + 2.15, masC.y + 4.4, masC.z + 2.05], target: [masC.x - 0.35, masC.y + 0.6, masC.z - 0.45], view: 1 },
+  { id: 'family', name: '起居室', pos: [famC.x + 2.2, famC.y + 1.8, famC.z + 1.65], target: [famC.x - 2.0, famC.y + 0.7, famC.z - 0.35], view: 'all' },
+  { id: 'roof', name: '屋顶光伏', pos: [houseCx + 16, EAVE_Y + 7.6, houseCz + 17], target: [houseCx, EAVE_Y - 0.4, houseCz], view: 'all' },
 ] as const;
 
 export class CameraRig {

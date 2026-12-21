@@ -8,7 +8,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import skyHdriUrl from '../assets/env/kloofendal_partly_cloudy_512.hdr?url';
 import evSedanUrl from '../assets/models/ev_sedan.glb?url';
 import { mat, box, cylinder, setInfo, isSharedMaterial } from './common.js';
-import { RAIN_TANK, DRIVEWAY } from './layout.js';
+import { RAIN_TANK, DRIVEWAY, YARD_FENCE, PATIO, ACCESS_PATH, BACK_PATH } from './layout.js';
 import { buildOutdoorFoliage } from './outdoorFoliage.js';
 import type { FoliageController } from './outdoorFoliage.js';
 import { buildOutdoorGrass } from './outdoorGrass.js';
@@ -506,10 +506,10 @@ export class Environment {
     g.add(dashes);
 
     // 入户无障碍通道、车道、南露台、北后门小路（顺接北支路南侧人行道）
-    setInfo(flat(-13.1, -8.15, 5.6, 8.2, 'paving', 0.004), { name: '无障碍入户通道', category: '适老无障碍', func: '宽 2.6m，坡度 < 1:20，与南露台及室内地面无高差，轮椅可直接进入南主入户门', maintain: '防滑铺装，状态良好' });
+    setInfo(flat(ACCESS_PATH.x0, ACCESS_PATH.x1, ACCESS_PATH.z0, ACCESS_PATH.z1, 'paving', 0.004), { name: '无障碍入户通道', category: '适老无障碍', func: '宽 2.6m，坡度 < 1:20，与南露台及室内地面无高差，轮椅可直接进入南主入户门', maintain: '防滑铺装，状态良好' });
     setInfo(flat(DRIVEWAY.x0, DRIVEWAY.x1, DRIVEWAY.z0, DRIVEWAY.z1, 'paving', 0.005), { name: '车道与停车位', category: '室外环境', func: '透水砖铺装，配家用充电桩' });
-    setInfo(flat(-8.15, 3.0, 5.6, 8.6, 'deck', 0.006), { name: '南向露台与门廊', category: '室外环境', func: '客厅与南主入户门延伸空间，也是南向双安全出口的室外集合区域' });
-    flat(1.9, 3.5, -11.85, -5.6, 'paving', 0.004);
+    setInfo(flat(PATIO.x0, PATIO.x1, PATIO.z0, PATIO.z1, 'deck', 0.006), { name: '南向露台与门廊', category: '室外环境', func: '客厅与南主入户门延伸空间，也是南向双安全出口的室外集合区域' });
+    flat(BACK_PATH.x0, BACK_PATH.x1, BACK_PATH.z0, BACK_PATH.z1, 'paving', 0.004);
     // 露台到蓄水池的汀步
     for (let i = 0; i < 4; i++) { const st = cylinder(0.3, 0.3, 0.03, 'stone', 4.0 + i * 1.6, 0, 7.6 + Math.sin(i) * 0.3, 16); st.receiveShadow = true; g.add(st); }
     this.buildRainTank();
@@ -596,14 +596,15 @@ export class Environment {
       for (const y of [0.3, 0.8]) fence.add(box(alongX ? len : 0.05, 0.06, alongX ? 0.05 : len, fenceMat, (x0 + x1) / 2, y, (z0 + z1) / 2, { cast: false }));
       block(Math.min(x0, x1) - 0.05, Math.max(x0, x1) + 0.05, Math.min(z0, z1) - 0.05, Math.max(z0, z1) + 0.05);
     };
-    addFence(-13, -9.5, 1.8, -9.5);
-    addFence(3.6, -9.5, 13, -9.5);
-    addFence(-13, 11, 13, 11);
-    addFence(13, -9.5, 13, -1.0);
-    addFence(13, 0.6, 13, 11);
-    addFence(-13, -9.5, -13, 2.0);
-    addFence(-13, 5.0, -13, 5.5);
-    addFence(-13, 8.3, -13, 11);
+    const F = YARD_FENCE;
+    addFence(F.x0, F.z0, BACK_PATH.x0 - 0.1, F.z0);
+    addFence(BACK_PATH.x1 + 0.1, F.z0, F.x1, F.z0);
+    addFence(F.x0, F.z1, F.x1, F.z1);
+    addFence(F.x1, F.z0, F.x1, -1.0);
+    addFence(F.x1, 0.6, F.x1, F.z1);
+    addFence(F.x0, F.z0, F.x0, DRIVEWAY.z0 - 0.2);
+    addFence(F.x0, DRIVEWAY.z1 + 0.2, F.x0, ACCESS_PATH.z0 - 0.1);
+    addFence(F.x0, ACCESS_PATH.z1 + 0.1, F.x0, F.z1);
     const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 1.0, 0.06), fenceMat, postMatrices.length);
     postMatrices.forEach((m, i) => posts.setMatrixAt(i, m));
     posts.castShadow = true; posts.receiveShadow = true;
@@ -614,7 +615,7 @@ export class Environment {
 
     // 红外对射探测器（围栏四角的小立柱）
     this.beamPosts = [];
-    for (const [x, z] of [[-13, -9.5], [13, -9.5], [13, 11], [-13, 11]]) {
+    for (const [x, z] of [[F.x0, F.z0], [F.x1, F.z0], [F.x1, F.z1], [F.x0, F.z1]]) {
       const p = box(0.12, 1.3, 0.12, 'darkMetal', x, 0, z);
       const led = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2020, emissiveIntensity: 1 }));
       led.position.set(x, 1.25, z);
@@ -630,7 +631,7 @@ export class Environment {
 
     // ---- 新能源汽车锚点（停在车道上，高细节流线 GLB 在 initEnvironment 独立异步加载） ----
     this.carAnchor = new THREE.Group();
-    this.carAnchor.position.set(-11.4, 0, (DRIVEWAY.z0 + DRIVEWAY.z1) / 2);
+    this.carAnchor.position.set((DRIVEWAY.x0 + DRIVEWAY.x1) / 2 - 0.05, 0, (DRIVEWAY.z0 + DRIVEWAY.z1) / 2);
     setInfo(this.carAnchor, {
       name: '新能源汽车',
       category: '绿色低碳',
@@ -651,7 +652,7 @@ export class Environment {
     carShadow.userData.noPick = true;
     this.carAnchor.add(carShadow);
     g.add(this.carAnchor);
-    block(-13.7, -9.1, DRIVEWAY.z0 + 0.3, DRIVEWAY.z1 - 0.3);
+    block(DRIVEWAY.x0 + 0.7, DRIVEWAY.x1 - 0.8, DRIVEWAY.z0 + 0.3, DRIVEWAY.z1 - 0.3);
 
     // ---- 路灯、庭院灯 ----
     this.streetLamps = [];
@@ -682,7 +683,7 @@ export class Environment {
 
   /** 露台休闲桌椅与 12 骨拱形遮阳伞（保留原位置与导航占地） */
   buildPatioSet(g: THREE.Group, block: (x0: number, x1: number, z0: number, z1: number) => void) {
-    const tx = -6.7, tz = 7.4;
+    const tx = PATIO.tableX, tz = PATIO.tableZ;
     const patio = new THREE.Group();
     patio.position.set(tx, 0.006, tz);
 

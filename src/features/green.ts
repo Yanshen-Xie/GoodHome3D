@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { sunDirection, WEATHER, type WeatherKind } from '../scene/environment.js';
 import { section, subTabs, stats, chart, chartBase, toggle, button, hint, el, toast, type ChartContainer, type Refreshable } from '../ui/ui.js';
 import { Emitter } from '../systems/particles.js';
-import { RAIN_TANK, EXT, EAVE_Y } from '../scene/layout.js';
+import { RAIN_TANK, EXT, GRID_POLE, LANDMARKS, requireRoom } from '../scene/layout.js';
 import type { EnergyReadout, GreenServices } from './services.js';
 
 const PV_KWP = 9.9;               // 装机容量 kWp
@@ -14,7 +14,7 @@ const BATTERY_KWH = 10;           // 电池容量
 const CO2_FACTOR = 0.5703;        // 全国电网平均排放因子 kgCO₂/kWh（2022 年）
 const PRICE = 0.62;               // 电价 元/kWh
 const PANEL_NORMAL = new THREE.Vector3(0, Math.cos(THREE.MathUtils.degToRad(25)), Math.sin(THREE.MathUtils.degToRad(25))); // 顺南坡屋面朝南倾斜 25°
-const ROOF_AREA = 15 * 11;        // 屋面水平投影面积 m²（集雨面积）
+const ROOF_AREA = (EXT.x1 - EXT.x0) * (EXT.z1 - EXT.z0); // 屋面水平投影面积 m²（集雨面积）
 const TANK_M3 = 8;                // 蓄水池容积
 const RAIN_MM_H: Record<WeatherKind, number> = { sunny: 0, cloudy: 0, rainy: 12 }; // 降雨强度 mm/h
 
@@ -117,21 +117,24 @@ export class GreenFeature implements EnergyReadout {
     this.ecoMode = false;
     this.lastHour = app.clock.hour;
     const s = app.scene;
-    // 能量流管线（坐标为折线顶点）
+    // 能量流管线（按设备锚点与外墙线推导）
+    const { inverter: inv, battery: bat, distributionPanel: panel, evCharger: ev, rainFilter, sprinklers: sprinklerSpots } = LANDMARKS;
+    const sp0 = sprinklerSpots[0];
+    const toiletZ = requireRoom('bath1').z1 - 0.5;
     this.flows = {
-      pv: new FlowLine(s, [[0, 7.8, 2.8], [7.95, 7.8, 2.8], [7.95, 1.9, 2.8], [7.95, 1.9, -1.7], [7.7, 1.7, -2.0]], 0xffc53d),     // 光伏 → 逆变器
-      battery: new FlowLine(s, [[7.75, 1.1, -2.2], [7.95, 1.1, -2.6], [8.05, 1.0, -2.9]], 0x36d399),                                // 逆变器 → 电池（负值为放电）
-      home: new FlowLine(s, [[7.7, 1.4, -1.8], [7.7, 2.7, -1.2], [2.88, 2.7, -1.2], [2.88, 2.7, 3.05], [2.88, 1.9, 3.05]], 0xff8a3d), // 逆变器 → 配电箱
-      ev: new FlowLine(s, [[2.88, 1.9, 3.25], [2.88, 2.7, 3.25], [-7.2, 2.7, 3.25], [-7.2, 2.7, 4.3], [-7.7, 1.3, 4.3]], 0x9b8cff),   // 配电箱 → 充电桩
-      grid: new FlowLine(s, [[2.88, 1.9, 2.85], [2.88, 2.6, 0.2], [-7.8, 2.6, 0.2], [-13.6, 6.1, -4.5]], 0x6c8cff),                    // 配电箱 → 电网（负值为从电网取电）
+      pv: new FlowLine(s, [[0, 7.8, 2.8], [EXT.x1 + 0.45, 7.8, 2.8], [EXT.x1 + 0.45, 1.9, 2.8], [EXT.x1 + 0.45, 1.9, inv.z + 0.3], [inv.x + 0.1, 1.7, inv.z]], 0xffc53d),     // 光伏 → 逆变器
+      battery: new FlowLine(s, [[inv.x + 0.15, 1.1, inv.z - 0.2], [EXT.x1 + 0.45, 1.1, bat.z + 0.3], [bat.x, 1.0, bat.z]], 0x36d399),                                              // 逆变器 → 电池（负值为放电）
+      home: new FlowLine(s, [[inv.x + 0.1, 1.4, inv.z + 0.2], [inv.x + 0.1, 2.7, -1.2], [panel.x, 2.7, -1.2], [panel.x, 2.7, panel.z], [panel.x, 1.9, panel.z]], 0xff8a3d),      // 逆变器 → 配电箱
+      ev: new FlowLine(s, [[panel.x, 1.9, panel.z + 0.2], [panel.x, 2.7, panel.z + 0.2], [EXT.x0 + 0.3, 2.7, panel.z + 0.2], [EXT.x0 + 0.3, 2.7, ev.z], [ev.x - 0.06, 1.3, ev.z]], 0x9b8cff), // 配电箱 → 充电桩
+      grid: new FlowLine(s, [[panel.x, 1.9, panel.z - 0.2], [panel.x, 2.6, 0.2], [EXT.x0 - 0.3, 2.6, 0.2], [GRID_POLE.x, GRID_POLE.y, GRID_POLE.z]], 0x6c8cff),                  // 配电箱 → 电网（负值为从电网取电）
     };
     // 雨水流线：南檐沟 → 东南角落水管 → 弃流过滤器 → 地下蓄水池 → 提升泵 → 喷灌 / 冲厕
     const gy = app.house.gutterY, gz = app.house.roofHalfDepth + 0.05;
     const T = RAIN_TANK;
     this.rainFlows = {
-      gutter: new FlowLine(s, [[EXT.x0 - 0.35, gy, gz], [EXT.x1 + 0.35, gy, gz], [EXT.x1 + 0.35, 0.5, gz], [EXT.x1 + 0.35, 0.5, EXT.z1 + 0.95], [T.x - 0.9, -0.45, T.z - 1.4], [T.x - 0.5, -0.6, T.z - 0.4]], 0x3fa9f5),
-      irrigate: new FlowLine(s, [[T.x + 0.4, -2.2, T.z + 0.4], [T.x + 0.4, -0.3, T.z + 0.4], [5.5, -0.3, 8.0], [5.5, 0.1, 8.0]], 0x5ad1ff),
-      flush: new FlowLine(s, [[T.x + 0.4, -0.3, T.z + 0.4], [8.1, -0.3, 0.9], [7.8, 0.4, 0.9], [7.2, 0.4, 0.9]], 0x5ad1ff),
+      gutter: new FlowLine(s, [[EXT.x0 - 0.35, gy, gz], [rainFilter.x, gy, gz], [rainFilter.x, 0.5, gz], [rainFilter.x, 0.5, rainFilter.z], [T.x - 0.9, -0.45, T.z - 1.4], [T.x - 0.5, -0.6, T.z - 0.4]], 0x3fa9f5),
+      irrigate: new FlowLine(s, [[T.x + 0.4, -2.2, T.z + 0.4], [T.x + 0.4, -0.3, T.z + 0.4], [sp0.x, -0.3, sp0.z], [sp0.x, 0.1, sp0.z]], 0x5ad1ff),
+      flush: new FlowLine(s, [[T.x + 0.4, -0.3, T.z + 0.4], [EXT.x1 + 0.6, -0.3, toiletZ], [EXT.x1 + 0.3, 0.4, toiletZ], [EXT.x1 - 0.3, 0.4, toiletZ]], 0x5ad1ff),
     };
     this.rain = { level: 0.35, collected: 0, reused: 0, irrigating: false, inflow: 0, outflow: 0 };
     // 喷灌水雾：从喷头喷出的水滴，受重力下落
@@ -143,21 +146,21 @@ export class GreenFeature implements EnergyReadout {
     });
     // 电网接入点：路边电线杆
     const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7, 10), new THREE.MeshStandardMaterial({ color: 0x8a8a80, roughness: 0.9 }));
-    pole.position.set(-13.6, 3.5, -4.5);
+    pole.position.set(GRID_POLE.x, 3.5, GRID_POLE.z);
     pole.castShadow = true;
     const arm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 0.1), new THREE.MeshStandardMaterial({ color: 0x555555 }));
-    arm.position.set(-13.6, 6.6, -4.5);
+    arm.position.set(GRID_POLE.x, 6.6, GRID_POLE.z);
     app.outdoor.addProp(pole, arm);
     pole.userData.info = { name: '电网接入点（低压电杆）', category: '绿色低碳', func: '光伏余电上网 / 夜间从电网购电，双向计量电表', status: 'normal', data: {} };
     this.gridInfo = pole.userData.info;
     // 能量数值标签
     this.lbl = {
       pv: app.makeLabel('', 'energy', 0, 8.8, 2.4),
-      inv: app.makeLabel('', 'energy', 8.9, 2.3, -2.0),
-      bat: app.makeLabel('', 'energy', 8.9, 1.4, -3.2),
-      home: app.makeLabel('', 'energy', 2.88, 2.4, 3.05),
-      grid: app.makeLabel('', 'energy', -13.6, 7.3, -4.5),
-      ev: app.makeLabel('', 'energy', -8.7, 2.2, 4.3),
+      inv: app.makeLabel('', 'energy', inv.x + 1.3, 2.3, inv.z),
+      bat: app.makeLabel('', 'energy', bat.x + 0.85, 1.4, bat.z - 0.3),
+      home: app.makeLabel('', 'energy', panel.x, 2.4, panel.z),
+      grid: app.makeLabel('', 'energy', GRID_POLE.x, 7.3, GRID_POLE.z),
+      ev: app.makeLabel('', 'energy', ev.x - 1.06, 2.2, ev.z),
       rain: app.makeLabel('', 'energy', RAIN_TANK.x, 1.4, RAIN_TANK.z),
     };
     this.setFlowsVisible(false);

@@ -5,7 +5,7 @@
 //  4. 适老无障碍：轮椅沿路线移动，检测通道宽度与回转空间
 import * as THREE from 'three';
 import { disposeObjectResources } from '../modules/runtime.js';
-import { INDOOR_ROOMS, roomAt, roomById, FLOORS } from '../scene/layout.js';
+import { EXT, FLOORS, INDOOR_ROOMS, LANDMARKS, openingById, roomAt, roomById } from '../scene/layout.js';
 import type { Room } from '../scene/layout.js';
 import { box, cylinder, mat } from '../scene/common.js';
 import { sunDirection } from '../scene/environment.js';
@@ -185,13 +185,16 @@ export class ComfortFeature {
     this.markers = [];
   }
 
-  // 南向外遮阳：一、二层南窗上方的水平遮阳板（格栅）；二层南阳台已覆盖中南区域
+  // 南向外遮阳：由一、二层南窗/落地门洞口自动对齐生成水平遮阳板（格栅）；二层南阳台已覆盖中南区域
   buildShading() {
     const g = new THREE.Group();
-    for (const [x0, x1, top] of [[-6.7, -3.1, 2.55], [4.0, 6.5, 2.35], [-6.5, -4.1, FLOORS[1].y + 2.35], [4.1, 6.5, FLOORS[1].y + 2.35]]) {
+    for (const id of ['door-living', 'w-elder-s', 'w-study-s', 'w-guest-s']) {
+      const op = openingById(id);
+      const x0 = op.opening.a - 0.2, x1 = op.opening.b + 0.2;
+      const top = FLOORS[op.floor].y + op.opening.top + 0.05;
       const w = x1 - x0;
-      g.add(box(w, 0.05, 0.9, 'frame', (x0 + x1) / 2, top + 0.2, 6.05));
-      for (let k = 0; k < 6; k++) g.add(box(w, 0.02, 0.1, 'woodLight', (x0 + x1) / 2, top + 0.17, 5.68 + k * 0.15));
+      g.add(box(w, 0.05, 0.9, 'frame', (x0 + x1) / 2, top + 0.2, EXT.z1 + 0.55));
+      for (let k = 0; k < 6; k++) g.add(box(w, 0.02, 0.1, 'woodLight', (x0 + x1) / 2, top + 0.17, EXT.z1 + 0.18 + k * 0.15));
     }
     g.visible = false;
     this.shading = g;
@@ -379,7 +382,11 @@ export class ComfortFeature {
     const app = this.app;
     this.clearAccess();
     // 路线：朝南老人房床边 → 套内无障碍卫生间 → 客厅沙发
-    const stops = [{ x: 4.5, z: 3.4, name: '老人房床边' }, { x: 4.5, z: 0.4, name: '无障碍卫生间' }, { x: -1.8, z: 3.1, name: '客厅' }];
+    const stops = [
+      { ...LANDMARKS.elderCareSpot, name: '老人房床边' },
+      { ...LANDMARKS.bath1CareSpot, name: '无障碍卫生间' },
+      { ...LANDMARKS.livingAccessStop, name: '客厅' },
+    ];
     let pts: NavPoint[] = [];
     for (let i = 0; i < stops.length - 1; i++) {
       const p = app.nav.findPath({ x: stops[i].x, z: stops[i].z, floor: 0 }, { x: stops[i + 1].x, z: stops[i + 1].z, floor: 0 }, { radius: 1 });

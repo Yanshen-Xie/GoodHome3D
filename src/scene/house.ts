@@ -1,6 +1,6 @@
 // 房屋主体（两层）：地面与楼板、墙体（自动开门窗洞、踢脚线、勒脚、窗套）、门窗、楼梯、电梯井、阳台、坡屋顶、檐沟与落水管。
 import * as THREE from 'three';
-import { ROOMS, WALLS, WALL_T, EXT, FLOORS, FLOOR_H, SLAB_T, EAVE_Y, ROOF_PITCH, STAIR, ELEVATOR, roomAt, type WallDef, type WallOpening, type WallSide } from './layout.js';
+import { ROOMS, WALLS, WALL_T, EXT, FLOORS, FLOOR_H, SLAB_T, EAVE_Y, ROOF_PITCH, STAIR, ELEVATOR, roomAt, requireRoom, openingById, type WallDef, type WallOpening, type WallSide } from './layout.js';
 import { mat, matAo, box, cylinder, setInfo, tileOf } from './common.js';
 import { bakeMeshIndoorAo, subdivideToMaxEdge } from './indoorAo.js';
 import { HouseOpenings, type HouseOpening } from './openings.js';
@@ -235,10 +235,11 @@ export function buildHouse(nav?: NavWorld) {
   root.add(roof.group);
 
   // 北餐厅后门雨棚与立柱（南主入户门由二层南阳台门廊遮雨）
+  const backDoor = openingById('door-back');
   const canopy = new THREE.Group();
-  canopy.add(box(2.4, 0.14, 1.5, 'frame', 2.7, 2.62, -6.35));
-  canopy.add(box(2.35, 0.02, 1.45, 'glass', 2.7, 2.77, -6.35, { cast: false }));
-  for (const x of [1.65, 3.75]) canopy.add(cylinder(0.06, 0.06, 2.62, 'frame', x, 0, -6.95, 12));
+  canopy.add(box(2.4, 0.14, 1.5, 'frame', backDoor.mid, 2.62, EXT.z0 - 0.85));
+  canopy.add(box(2.35, 0.02, 1.45, 'glass', backDoor.mid, 2.77, EXT.z0 - 0.85, { cast: false }));
+  for (const x of [backDoor.mid - 1.05, backDoor.mid + 1.05]) canopy.add(cylinder(0.06, 0.06, 2.62, 'frame', x, 0, EXT.z0 - 1.45, 12));
   setInfo(canopy, { name: '北门雨棚', category: '主体结构', func: '钢结构玻璃雨棚，后门进出遮雨；南主入户门由二层南阳台门廊遮雨' });
   root.add(canopy);
 
@@ -335,10 +336,11 @@ function addPlinth(group: THREE.Group, x0: number, x1: number, z0: number, z1: n
 function blockOutsideSecondFloor(nav?: NavWorld) {
   if (!nav) return;
   const g = nav.grid(1);
+  const bal = requireRoom('balcony');
   for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) {
     const x = g.cx(i), z = g.cz(j);
     const inside = x > EXT.x0 && x < EXT.x1 && z > EXT.z0 && z < EXT.z1;
-    const balcony = x > -3.5 && x < 3.1 && z >= EXT.z1 && z < 6.45;
+    const balcony = x > bal.x0 - 0.5 && x < bal.x1 + 0.1 && z >= bal.z0 && z < bal.z1 - 0.65;
     if (!inside && !balcony) g.blocked[g.idx(i, j)] = 1;
   }
   const h = STAIR.hole;
@@ -463,7 +465,7 @@ function buildElevatorShaft(group: THREE.Group, nav?: NavWorld) {
 
 // ---------------- 阳台 ----------------
 function buildBalcony(group: THREE.Group, nav?: NavWorld) {
-  const x0 = -3.0, x1 = 3.0, z0 = EXT.z1, z1 = EXT.z1 + 1.6;
+  const { x0, x1, z0, z1 } = requireRoom('balcony');
   group.add(box(x1 - x0, SLAB_T, z1 - z0, [mat('concrete'), mat('concrete'), mat('deck'), mat('ceiling'), mat('concrete'), mat('concrete')], (x0 + x1) / 2, FLOOR_H - SLAB_T, (z0 + z1) / 2));
   // 玻璃栏杆（高 1.1m）：底部金属导轨、不锈钢立柱/法兰底座/玻璃夹件、玻璃栏板、顶部扶手
   const rail = new THREE.Group();
