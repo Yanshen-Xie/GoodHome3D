@@ -78,6 +78,13 @@
 + 靠近空闲沙发、扶手椅或餐椅按 F 坐下。再按 F 或移动可起身。坐下后仍可切换视角。
 + 客厅和二楼起居室按 R 开关电视。有电动窗帘的房间按 C 开合窗帘。按 Esc 退出漫游。
 
+#align(center)[#grid(
+  columns: (48%, 48%),
+  gutter: 8pt,
+  [#image("screenshots/character-walk.jpg", width: 100%) #v(-4pt) #text(size: 8.5pt, fill: luma(90))[第三人称 · 沙发落座]],
+  [#image("screenshots/character-view.jpg", width: 100%) #v(-4pt) #text(size: 8.5pt, fill: luma(90))[第一人称 · 坐在沙发看电视]],
+)]
+
 == 时间、日期和天气
 
 拖动底部时间滑块可以改变时间，太阳位置、阴影、天空颜色、光伏发电量随之变化；天黑后开着灯的房间，从室外看窗户是亮的。点击 #b[▶ 播放] 让时间自动流逝。天气选“雨”时会下雨，雨水收集系统开始进水。
