@@ -1,7 +1,8 @@
 // 场景搭建的公共工具：材质库、按世界尺寸设置 UV、快速创建盒子、给物体登记"可点击信息"。
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { getTexture, getNormal } from './textures.js';
+import { getTexture, getNormal, getRoughness } from './textures.js';
+import { getPbrSet } from './pbrTextures.js';
 
 // 剖切平面：只保留 y < constant 的部分。分层查看时修改 constant 就能"切掉"房屋上半部分看内部
 export const sectionPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
@@ -38,18 +39,18 @@ export function worldPlaneUV(geo, w, h, tile = 1) {
 // ---------------- 材质库 ----------------
 // name -> 参数。map 是 textures.js 里的纹理名，它自带 worldSize，用来算 UV 缩放。
 const defs = {
-  wallPaint: { map: 'wallPaint', normal: 0.45, color: 0xffffff, roughness: 0.92, section: true },
-  wallHall: { map: 'wallHall', normal: 0.45, color: 0xffffff, roughness: 0.9, section: true },
-  wallPlaster: { map: 'wallPlaster', normal: 0.65, color: 0xffffff, roughness: 0.88, section: true },
-  wallLinenWarm: { map: 'wallLinenWarm', normal: 0.85, color: 0xffffff, roughness: 0.9, section: true },
-  wallMaster: { map: 'wallMaster', normal: 0.85, color: 0xffffff, roughness: 0.88, section: true },
-  wallStudy: { map: 'wallStudy', normal: 0.85, color: 0xffffff, roughness: 0.9, section: true },
-  wallKid: { map: 'wallKid', normal: 0.65, color: 0xffffff, roughness: 0.88, section: true },
-  wallGuest: { map: 'wallGuest', normal: 0.8, color: 0xffffff, roughness: 0.9, section: true },
-  wallExterior: { map: 'exteriorWall', normal: 3, color: 0xffffff, roughness: 0.85, section: true },
-  wallRender: { map: 'render', normal: 1.2, color: 0xffffff, roughness: 0.9, section: true },
-  plinth: { map: 'granite', normal: 1.5, color: 0xffffff, roughness: 0.6, section: true },
-  roofTiles: { map: 'roofTiles', normal: 4, color: 0xffffff, roughness: 0.75, section: true },
+  wallPaint: { map: 'wallPaint', normal: 0.35, normalScale: 0.28, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallHall: { map: 'wallHall', normal: 0.35, normalScale: 0.25, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallPlaster: { map: 'wallPlaster', normal: 0.5, normalScale: 0.36, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallLinenWarm: { map: 'wallLinenWarm', normal: 0.6, normalScale: 0.40, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallMaster: { map: 'wallMaster', normal: 0.6, normalScale: 0.36, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallStudy: { map: 'wallStudy', normal: 0.6, normalScale: 0.38, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallKid: { map: 'wallKid', normal: 0.45, normalScale: 0.28, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallGuest: { map: 'wallGuest', normal: 0.55, normalScale: 0.34, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallExterior: { map: 'exteriorWall', normalScale: 0.85, aoIntensity: 0.72, color: 0xffffff, roughness: 1.0, metalness: 0, section: true },
+  wallRender: { map: 'render', normalScale: 0.55, aoIntensity: 0.55, color: 0xf7f1e6, roughness: 1.0, metalness: 0, section: true },
+  plinth: { map: 'granite', normalScale: 0.78, aoIntensity: 0.75, color: 0xffffff, roughness: 1.0, metalness: 0, section: true },
+  roofTiles: { map: 'roofTiles', normalScale: 1.05, aoIntensity: 0.80, color: 0xffffff, roughness: 1.0, metalness: 0, section: true },
   fascia: { color: 0xf2efe8, roughness: 0.6, section: true },
   trim: { color: 0xf4f2ec, roughness: 0.5, section: true },
   skirting: { color: 0x7a5a40, roughness: 0.6, section: true },
@@ -66,14 +67,14 @@ const defs = {
     envMapIntensity: 1.5,
   },
   tyre: { color: 0x1a1a1a, roughness: 0.9 },
-  wallKitchen: { map: 'bathTile', normal: 2, color: 0xf4f1ea, roughness: 0.4, section: true },
-  woodFloor: { map: 'woodFloor', normal: 1.5, color: 0xffffff, roughness: 0.55 },
-  tileFloor: { map: 'tileFloor', normal: 1, color: 0xffffff, roughness: 0.3 },
-  bathTile: { map: 'bathTile', normal: 2, color: 0xffffff, roughness: 0.45 },
+  wallKitchen: { map: 'bathTile', normalScale: 0.55, aoIntensity: 0.62, color: 0xffffff, roughness: 0.95, metalness: 0, section: true },
+  woodFloor: { map: 'woodFloor', normalScale: 0.50, aoIntensity: 0.68, color: 0xffffff, roughness: 1.0, metalness: 0 },
+  tileFloor: { map: 'tileFloor', normalScale: 0.42, aoIntensity: 0.65, color: 0xffffff, roughness: 1.0, metalness: 0 },
+  bathTile: { map: 'bathTile', normalScale: 0.65, aoIntensity: 0.70, color: 0xfafbfb, roughness: 1.0, metalness: 0 },
   grass: { map: 'grass', color: 0xc9d3b4, roughness: 1 },
-  paving: { map: 'paving', normal: 3, color: 0xffffff, roughness: 0.9 },
-  deck: { map: 'deck', normal: 2, color: 0xffffff, roughness: 0.8 },
-  asphalt: { map: 'asphalt', color: 0xffffff, roughness: 0.95 },
+  paving: { map: 'paving', normalScale: 0.92, aoIntensity: 0.78, color: 0xffffff, roughness: 1.0, metalness: 0 },
+  deck: { map: 'deck', normalScale: 0.95, aoIntensity: 0.82, color: 0xffffff, roughness: 1.0, metalness: 0 },
+  asphalt: { map: 'asphalt', normal: 1.6, normalScale: 0.55, roughnessMap: true, color: 0xffffff, roughness: 1.0 },
   roof: { map: 'roof', color: 0xffffff, roughness: 0.9, section: true },
   slab: { color: 0xd8d4cc, roughness: 0.9, section: true },
   ceiling: { color: 0xf7f5f0, roughness: 1, section: true },
@@ -120,7 +121,7 @@ const defs = {
     side: THREE.DoubleSide,
   },
   water: { color: 0x3d7ea6, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.8 },
-  stone: { map: 'exteriorWall', normal: 3, color: 0xbdb6aa, roughness: 0.9 },
+  stone: { map: 'exteriorWall', normalScale: 0.85, aoIntensity: 0.70, color: 0xc2bcb2, roughness: 1.0, metalness: 0 },
 };
 const mats = new Map();
 const sectionMaterials = new Set<THREE.MeshStandardMaterial>();
@@ -134,10 +135,38 @@ export function mat(name) {
   if (mats.has(name)) return mats.get(name);
   const d = defs[name];
   if (!d) throw new Error('未知材质: ' + name);
-  const { map, section, normal, physical, ...rest } = d;
+  const { map, section, normal, normalScale, aoIntensity, roughnessMap, physical, ...rest } = d;
   const m = physical ? new THREE.MeshPhysicalMaterial(rest) : new THREE.MeshStandardMaterial(rest);
-  if (map) { m.map = getTexture(map); if (m.map) sharedTextures.add(m.map); }
-  if (map && normal) { m.normalMap = getNormal(map, normal); if (m.normalMap) sharedTextures.add(m.normalMap); } // 法线贴图：凹凸质感
+  const pbr = map ? getPbrSet(map) : null;
+  if (pbr) {
+    // 真实 CC0 PBR+ORM 贴图组：单张线性 ORM 同时驱动 aoMap(channel=0) / roughnessMap / metalnessMap，共享显存实例
+    m.map = pbr.map;
+    m.normalMap = pbr.normalMap;
+    const ns = normalScale ?? 0.85;
+    m.normalScale = new THREE.Vector2(ns, ns);
+    m.aoMap = pbr.ormMap;
+    m.aoMapIntensity = aoIntensity ?? 0.72;
+    m.roughnessMap = pbr.ormMap;
+    m.metalnessMap = pbr.ormMap;
+    sharedTextures.add(pbr.map);
+    sharedTextures.add(pbr.normalMap);
+    sharedTextures.add(pbr.ormMap);
+  } else if (map) {
+    m.map = getTexture(map);
+    if (m.map) sharedTextures.add(m.map);
+    if (normal) {
+      m.normalMap = getNormal(map, normal);
+      if (m.normalMap) sharedTextures.add(m.normalMap);
+      if (normalScale !== undefined) m.normalScale = new THREE.Vector2(normalScale, normalScale);
+    }
+    if (roughnessMap) {
+      const rTex = getRoughness(map);
+      if (rTex) {
+        m.roughnessMap = rTex;
+        sharedTextures.add(rTex);
+      }
+    }
+  }
   if (section) {
     m.clippingPlanes = [sectionPlane];
     // 不透明实体建筑材质平时用 FrontSide 省背面绘制；剖切开启时再动态切 DoubleSide 保证截面实心

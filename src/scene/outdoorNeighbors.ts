@@ -2,7 +2,8 @@
 // + 自定义 Interior Mapping 视差窗着色器（单面网格模拟 3D 室内进深、吊顶灯、窗帘、日光反射与夜间随机暖色亮灯）。
 import * as THREE from 'three';
 import { box, mat, setInfo } from './common.js';
-import { getTexture, getNormal } from './textures.js';
+import { getTexture } from './textures.js';
+import { getPbrSet } from './pbrTextures.js';
 
 export interface NeighborsController {
   updateLighting(
@@ -290,11 +291,21 @@ export function buildNeighborHouses(group: THREE.Group): NeighborsController {
 
   const frameMat = new THREE.MeshStandardMaterial({ color: 0x333840, roughness: 0.42, metalness: 0.55 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0xf0ece3, roughness: 0.62 });
+  const granitePbr = getPbrSet('granite');
+  const renderPbr = getPbrSet('render');
+  const stoneWallPbr = getPbrSet('exteriorWall');
+  const roofPbr = getPbrSet('roofTiles');
+
   const plinthMat = new THREE.MeshStandardMaterial({
-    map: getTexture('granite'),
-    normalMap: getNormal('granite', 1.2),
-    color: 0x9c9ea1,
-    roughness: 0.72,
+    map: granitePbr ? granitePbr.map : getTexture('granite'),
+    normalMap: granitePbr?.normalMap ?? null,
+    normalScale: new THREE.Vector2(0.7, 0.7),
+    aoMap: granitePbr?.ormMap ?? null,
+    aoMapIntensity: 0.7,
+    roughnessMap: granitePbr?.ormMap ?? null,
+    color: 0xb0b2b5,
+    roughness: 1.0,
+    metalness: 0,
   });
   const doorMat = new THREE.MeshStandardMaterial({
     map: getTexture('woodGrain'),
@@ -316,13 +327,6 @@ export function buildNeighborHouses(group: THREE.Group): NeighborsController {
   const soffitMat = new THREE.MeshStandardMaterial({ color: 0xdad5cc, roughness: 0.85 });
   ownedMaterials.push(frameMat, trimMat, plinthMat, doorMat, railGlassMat, soffitMat);
 
-  const renderTex = getTexture('render');
-  const renderNorm = getNormal('render', 1.1);
-  const stoneWallTex = getTexture('exteriorWall');
-  const stoneWallNorm = getNormal('exteriorWall', 2.0);
-  const tileTex = getTexture('roofTiles');
-  const tileNorm = getNormal('roofTiles', 2.6);
-
   for (const spec of NEIGHBOR_SPECS) {
     const { x, z, w, d, h, color, rot, roofColor, seed } = spec;
     const floors = Math.max(1, Math.round(h / 3.2));
@@ -330,22 +334,37 @@ export function buildNeighborHouses(group: THREE.Group): NeighborsController {
 
     const baseColor = new THREE.Color(color);
     const upperWallMat = new THREE.MeshStandardMaterial({
-      map: renderTex,
-      normalMap: renderNorm,
+      map: renderPbr ? renderPbr.map : getTexture('render'),
+      normalMap: renderPbr?.normalMap ?? null,
+      normalScale: new THREE.Vector2(0.5, 0.5),
+      aoMap: renderPbr?.ormMap ?? null,
+      aoMapIntensity: 0.5,
+      roughnessMap: renderPbr?.ormMap ?? null,
       color: baseColor,
-      roughness: 0.88,
+      roughness: 1.0,
+      metalness: 0,
     });
     const lowerWallMat = new THREE.MeshStandardMaterial({
-      map: stoneWallTex,
-      normalMap: stoneWallNorm,
-      color: baseColor.clone().multiplyScalar(0.90),
-      roughness: 0.86,
+      map: stoneWallPbr ? stoneWallPbr.map : getTexture('exteriorWall'),
+      normalMap: stoneWallPbr?.normalMap ?? null,
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      aoMap: stoneWallPbr?.ormMap ?? null,
+      aoMapIntensity: 0.68,
+      roughnessMap: stoneWallPbr?.ormMap ?? null,
+      color: baseColor.clone().multiplyScalar(0.92),
+      roughness: 1.0,
+      metalness: 0,
     });
     const roofMat = new THREE.MeshStandardMaterial({
-      map: tileTex,
-      normalMap: tileNorm,
-      color: new THREE.Color(roofColor).multiplyScalar(1.45),
-      roughness: 0.78,
+      map: roofPbr ? roofPbr.map : getTexture('roofTiles'),
+      normalMap: roofPbr?.normalMap ?? null,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      aoMap: roofPbr?.ormMap ?? null,
+      aoMapIntensity: 0.75,
+      roughnessMap: roofPbr?.ormMap ?? null,
+      color: new THREE.Color(roofColor).multiplyScalar(1.42),
+      roughness: 1.0,
+      metalness: 0,
     });
     const porchGlowMat = new THREE.MeshStandardMaterial({
       color: 0xfff3dc,

@@ -13,6 +13,7 @@ import { buildDevices } from './scene/devices.js';
 import { SceneModuleCatalog } from './modules/runtime.js';
 import { registerBuiltInSceneModules } from './modules/registerBuiltins.js';
 import { sectionPlane, setSectionDoubleSide } from './scene/common.js';
+import { preloadPbrTextures } from './scene/pbrTextures.js';
 import { STAIR, FLOORS } from './scene/layout.js';
 import { People } from './characters/people.js';
 import { CameraRig, VIEWPOINTS } from './systems/cameraRig.js';
@@ -100,7 +101,9 @@ export async function startApp() {
   camera.position.set(...VIEWPOINTS[0].pos);
 
   // ---------- 场景搭建 ----------
-  progress(8, '生成导航网格与室外环境…'); await nextFrame();
+  progress(6, '加载真实 PBR 建筑贴图…'); await nextFrame();
+  await preloadPbrTextures();
+  progress(10, '生成导航网格与室外环境…'); await nextFrame();
   const nav = new NavWorld(STAIR, FLOORS.map((f) => f.y));
   const env = new Environment(scene, renderer, nav);
   progress(15, '预滤波 HDRI 环境光照…'); await nextFrame();

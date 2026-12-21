@@ -2,6 +2,7 @@
 // 每张贴图都记录了它代表的真实尺寸（米），配合 uv.js 中的"按世界尺寸设置 UV"，
 // 保证贴到不同大小的物体上时纹理比例一致、不会被拉伸。
 import * as THREE from 'three';
+import { getPbrSet } from './pbrTextures.js';
 
 // 简单的可复现随机数（同一种纹理每次生成都一样）
 function rng(seed) {
@@ -493,15 +494,155 @@ function normalFromTexture(tex, strength = 2) {
 }
 
 const normalCache = new Map();
-/** 取得某张纹理对应的法线贴图 */
+/** 取得某张纹理对应的法线贴图（9 套核心建筑主材优先返回真实切线空间 PBR 法线） */
 export function getNormal(name, strength) {
+  const pbr = getPbrSet(name);
+  if (pbr) return pbr.normalMap;
   if (!normalCache.has(name)) normalCache.set(name, normalFromTexture(getTexture(name), strength));
   return normalCache.get(name);
 }
 
+/** 为柏油路与室内特色壁纸生成柔和的线性粗糙度贴图（分离颗粒/织物/暗纹的哑光层次，消除塑料感） */
+const roughnessPainters: Record<string, () => THREE.CanvasTexture> = {
+  asphalt() {
+    const S = 256, [c, g] = canvas(S), r = rng(211);
+    // 沥青基底极哑光 (0.94)，混合细碎石骨料 (0.76–0.86) 与微小微裂纹 (0.98)
+    g.fillStyle = 'rgb(238,238,238)';
+    g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 4200; i++) {
+      const v = Math.round(192 + r() * 42);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      const sz = 1 + (r() < 0.25 ? 1 : 0);
+      g.fillRect(r() * S, r() * S, sz, sz);
+    }
+    for (let i = 0; i < 900; i++) {
+      const v = Math.round(244 + r() * 11);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(r() * S, r() * S, 1.5, 1.5);
+    }
+    return toTexture(c, 2, false);
+  },
+  wallPaint() {
+    const S = 256, [c, g] = canvas(S);
+    g.fillStyle = 'rgb(235,235,235)'; g.fillRect(0, 0, S, S);
+    noise(g, S, 16, 223);
+    return toTexture(c, 1.5, false);
+  },
+  wallHall() {
+    const S = 256, [c, g] = canvas(S), r = rng(227);
+    g.fillStyle = 'rgb(228,228,228)'; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < S; y += 2) {
+      const v = Math.round(220 + r() * 18);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(0, y, S, 1.5);
+    }
+    noise(g, S, 12, 229);
+    return toTexture(c, 1.6, false);
+  },
+  wallPlaster() {
+    const S = 256, [c, g] = canvas(S), r = rng(233);
+    g.fillStyle = 'rgb(232,232,232)'; g.fillRect(0, 0, S, S);
+    for (let x = 0; x < S; x += 2) {
+      const v = Math.round(218 + r() * 26);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(x, 0, 1.5, S);
+    }
+    for (let y = 0; y < S; y += 4) {
+      g.fillStyle = 'rgba(246,246,246,0.35)';
+      g.fillRect(0, y, S, 1);
+    }
+    noise(g, S, 10, 239);
+    return toTexture(c, 1.6, false);
+  },
+  wallLinenWarm() {
+    const S = 256, [c, g] = canvas(S), r = rng(241);
+    g.fillStyle = 'rgb(236,236,236)'; g.fillRect(0, 0, S, S);
+    for (let x = 0; x < S; x += 2) {
+      const v = Math.round(220 + r() * 28);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(x, 0, 1.5, S);
+    }
+    for (let y = 0; y < S; y += 4) {
+      g.fillStyle = 'rgba(248,248,248,0.4)';
+      g.fillRect(0, y, S, 1);
+    }
+    noise(g, S, 10, 251);
+    return toTexture(c, 1.6, false);
+  },
+  wallMaster() {
+    // 莫兰迪羊绒壁纸：哑光绒面底布 (0.93) + 柔和微丝光菱格暗花 (0.79)
+    const S = 256, [c, g] = canvas(S);
+    g.fillStyle = 'rgb(237,237,237)'; g.fillRect(0, 0, S, S);
+    const step = 32;
+    g.strokeStyle = 'rgb(202,202,202)'; g.lineWidth = 1.6;
+    for (let y = -step; y <= S + step; y += step) {
+      for (let x = -step; x <= S + step; x += step) {
+        g.beginPath();
+        g.moveTo(x, y - step / 2); g.lineTo(x + step / 2, y);
+        g.lineTo(x, y + step / 2); g.lineTo(x - step / 2, y);
+        g.closePath(); g.stroke();
+        g.fillStyle = 'rgb(198,198,198)';
+        g.beginPath(); g.arc(x, y, 2.2, 0, Math.PI * 2); g.fill();
+      }
+    }
+    noise(g, S, 10, 257);
+    return toTexture(c, 1.5, false);
+  },
+  wallStudy() {
+    const S = 256, [c, g] = canvas(S), r = rng(263);
+    g.fillStyle = 'rgb(234,234,234)'; g.fillRect(0, 0, S, S);
+    for (let x = 0; x < S; x += 2) {
+      const v = Math.round(218 + r() * 26);
+      g.fillStyle = `rgb(${v},${v},${v})`;
+      g.fillRect(x, 0, 1.5, S);
+    }
+    noise(g, S, 12, 269);
+    return toTexture(c, 1.6, false);
+  },
+  wallKid() {
+    // 鼠尾草竖条纹壁纸：哑光色条 (0.94) 与微细蛋壳光底条 (0.85) 温和分离
+    const S = 256, [c, g] = canvas(S);
+    g.fillStyle = 'rgb(218,218,218)'; g.fillRect(0, 0, S, S);
+    const stripes = 8, w = S / stripes;
+    for (let i = 0; i < stripes; i++) {
+      g.fillStyle = 'rgb(240,240,240)';
+      g.fillRect(i * w, 0, w * 0.48, S);
+    }
+    noise(g, S, 10, 271);
+    return toTexture(c, 1.4, false);
+  },
+  wallGuest() {
+    const S = 256, [c, g] = canvas(S);
+    g.fillStyle = 'rgb(234,234,234)'; g.fillRect(0, 0, S, S);
+    const step = 16;
+    for (let i = 0; i < S; i += step) {
+      g.fillStyle = 'rgb(216,216,216)';
+      g.fillRect(i, 0, 1.5, S);
+      g.fillRect(0, i, S, 1.5);
+    }
+    noise(g, S, 12, 277);
+    return toTexture(c, 1.4, false);
+  },
+};
+
+const roughnessCache = new Map<string, THREE.Texture>();
+/** 取得线性粗糙度贴图（PBR 主材返回共享 ORM 贴图，其余按需生成程序化粗糙度贴图） */
+export function getRoughness(name: string): THREE.Texture | null {
+  const pbr = getPbrSet(name);
+  if (pbr) return pbr.ormMap;
+  if (roughnessCache.has(name)) return roughnessCache.get(name)!;
+  const painter = roughnessPainters[name];
+  if (!painter) return null;
+  const tex = painter();
+  roughnessCache.set(name, tex);
+  return tex;
+}
+
 const cache = new Map();
-/** 取得一张程序化贴图（同名只生成一次） */
+/** 取得一张贴图（9 套核心建筑主材返回真实 CC0 PBR Albedo，其余程序化生成，同名只建一次） */
 export function getTexture(name) {
+  const pbr = getPbrSet(name);
+  if (pbr) return pbr.map;
   if (!cache.has(name)) {
     const p = painters[name];
     if (!p) throw new Error('未知纹理: ' + name);
