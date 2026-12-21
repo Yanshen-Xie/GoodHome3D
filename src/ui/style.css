@@ -971,22 +971,38 @@ select:hover { border-color: var(--line-strong); }
 #walkHelp {
   position: fixed;
   left: 50%;
-  bottom: 68px;
+  bottom: 80px;
   transform: translateX(-50%);
-  background: rgba(15, 23, 42, 0.86);
-  color: #f8fafc;
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 12px;
-  backdrop-filter: blur(10px);
-  z-index: 6;
-  display: none;
-  white-space: nowrap;
+  width: max-content;
   max-width: calc(100vw - 24px);
-  overflow: hidden;
-  text-overflow: ellipsis;
+  z-index: 7;
+  display: none;
+  background: rgba(13, 26, 43, .92);
+  color: #f8fafc;
+  border: 1px solid #ffffff24;
+  box-shadow: var(--shadow-sm);
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 13px;
+  text-align: center;
 }
 #walkHelp.show { display: block; }
+.walk-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+.walk-status { font-weight: 600; margin-right: 8px; }
+.walk-actions button {
+  background: #ffffff18;
+  border: 1px solid #ffffff24;
+  color: white;
+  padding: 5px 8px;
+  border-radius: 7px;
+  font: inherit;
+  cursor: pointer;
+}
+.walk-actions button[hidden] { display: none; }
+.walk-actions button:hover:enabled { background: #2667a5; }
+.walk-actions button:disabled { opacity: .72; cursor: default; }
+.walk-actions kbd { color: #83e1fc; font: bold 13px monospace; margin-right: 6px; }
+.walk-keys { margin-top: 7px; font-size: 12px; color: #cbd5e1; }
 #crosshair {
   position: fixed;
   left: 50%;

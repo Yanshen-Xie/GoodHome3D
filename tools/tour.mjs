@@ -37,9 +37,9 @@ const steps = [
   ['27_cut', `app.features.smart.repair(); app.features.smart.setTwin(false); app.activateTab('layers'); app.setCut(4.6); app.rig.flyTo([16, 14, 16], [0, 2, 0], 0.1)`, 2500],
   ['28_activity', `app.setCut(null); app.features.layers.setHeatmap('activity', 0)`, 3000],
   ['29_dashboard', `app.features.layers.setHeatmap('none'); app.activateTab('overview'); app.dashboard.toggle()`, 3500],
-  ['30_walk_stairs', `app.dashboard.toggle(); app.rig.setMode('walk'); app.camera.position.set(-2.3, 1.6, -1.5); app.rig.walk.yaw = 0; app.rig.applyWalkRotation(); app.rig.walk.keys.add('KeyW')`, 3000],
-  ['31_walk_up2', `app.rig.walk.keys.delete('KeyW'); app.rig.walk.yaw = -Math.PI/2; app.rig.applyWalkRotation(); app.rig.walk.keys.add('KeyW')`, 1000],
-  ['32_walk_up3', `app.rig.walk.keys.delete('KeyW'); app.rig.walk.yaw = Math.PI; app.rig.applyWalkRotation(); app.rig.walk.keys.add('KeyW')`, 3500],
+  ['30_walk_stairs', `app.dashboard.toggle(); app.rig.setMode('walk'); app.rig.walk.place(-2.3, -1.5, 0, 0); app.rig.walk.keys.add('KeyW')`, 3000],
+  ['31_walk_up2', `app.rig.walk.keys.delete('KeyW'); app.rig.walk.yaw = -Math.PI/2; app.rig.walk.keys.add('KeyW')`, 1000],
+  ['32_walk_up3', `app.rig.walk.keys.delete('KeyW'); app.rig.walk.yaw = Math.PI; app.rig.walk.keys.add('KeyW')`, 3500],
   ['33_night', `app.rig.walk.keys.delete('KeyW'); app.rig.setMode('orbit'); app.setTime(19.6); app.features.smart.setMode('home'); ${fly([22, 8, 24], [0, 3, 0], 'all')}`, 4000],
   ['34_rainday', `app.setWeather('rainy'); app.setTime(14); ${fly([-18, 4, 16], [-4, 3, 0], 'all')}`, 3000],
 ];

@@ -56,6 +56,10 @@ export interface ImportedAssetPlacement {
   readonly scale?: number;
   /** true：按包围盒登记导航占地，人物和漫游会绕开；地毯、挂画等设为 false */
   readonly solid: boolean;
+  /** 座位沿模型局部 X 轴的偏移，朝向沿用摆放角度。 */
+  readonly seats?: readonly number[];
+  /** 沙发坐垫比靠背更靠前，局部 Z 轴偏移以米计。 */
+  readonly seatForward?: number;
   /** 信息卡片内容，至少写 name；room 写房间 ID（见 layout.ts 的 ROOMS） */
   readonly info: ModuleInfo;
   /** 要被这件模型替换掉的原有家具模块 ID */
@@ -65,7 +69,7 @@ export interface ImportedAssetPlacement {
 /** 正式场景里的导入模型清单；空着时整屋和原来完全一样 */
 export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
   {
-    id: 'blender-sofa-living', asset: sofaLivingUrl, floor: 0, x: -6.94, z: 3.1, rotationDeg: 90, solid: true,
+    id: 'blender-sofa-living', seats: [-0.36, 0.36], seatForward: 0.20, asset: sofaLivingUrl, floor: 0, x: -6.94, z: 3.1, rotationDeg: 90, solid: true,
     info: { name: '三人布艺沙发', category: '家具', room: 'living', func: 'Blender 规范导出，圆角坐垫、座高 45cm，便于老人起坐' },
     replaces: ['三人布艺沙发-1'],
   },
@@ -75,7 +79,7 @@ export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
     replaces: ['圆角茶几-1'],
   },
   {
-    id: 'blender-armchair-living', asset: armchairLivingUrl, floor: 0, x: -5.3, z: 1.7, rotationDeg: 30, solid: true,
+    id: 'blender-armchair-living', seats: [0], asset: armchairLivingUrl, floor: 0, x: -5.3, z: 1.7, rotationDeg: 30, solid: true,
     info: { name: '单人扶手椅', category: '家具', room: 'living', func: '橡木实木扶手，辅助老人起坐' },
     replaces: ['单人扶手椅-1'],
   },
@@ -90,12 +94,12 @@ export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
     replaces: ['护理床-1'],
   },
   {
-    id: 'blender-armchair-elder', asset: armchairLivingUrl, floor: 0, x: 3.68, z: 4.72, rotationDeg: 150, solid: true,
+    id: 'blender-armchair-elder', seats: [0], asset: armchairLivingUrl, floor: 0, x: 3.68, z: 4.72, rotationDeg: 150, solid: true,
     info: { name: '起身辅助椅', category: '家具 / 适老', room: 'elder', func: '高座面配实木扶手，方便老人起坐休息' },
     replaces: ['起身辅助椅-1'],
   },
   {
-    id: 'blender-sofa-family', asset: sofaLivingUrl, floor: 1, x: -2.44, z: 3.15, rotationDeg: 90, solid: true,
+    id: 'blender-sofa-family', seats: [-0.36, 0.36], seatForward: 0.20, asset: sofaLivingUrl, floor: 1, x: -2.44, z: 3.15, rotationDeg: 90, solid: true,
     info: { name: '起居室沙发', category: '家具', room: 'family', func: '二层家庭起居区三人沙发' },
     replaces: ['起居室沙发-1'],
   },
@@ -110,7 +114,7 @@ export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
     replaces: ['书桌-1'],
   },
   {
-    id: 'blender-armchair-study', asset: armchairLivingUrl, floor: 1, x: -6.75, z: 1.8, rotationDeg: 40, solid: true,
+    id: 'blender-armchair-study', seats: [0], asset: armchairLivingUrl, floor: 1, x: -6.75, z: 1.8, rotationDeg: 40, solid: true,
     info: { name: '阅读椅', category: '家具', room: 'study', func: '二层书房实木阅读扶手椅' },
     replaces: ['阅读椅-1'],
   },
@@ -238,22 +242,22 @@ export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
   },
   // ===== 第四批：餐厅写实餐椅/餐边柜/茶具，以及厨房、卫浴、设备间核心写实资产（保留坐便器 OBJ） =====
   {
-    id: 'blender-dining-chair-1', asset: diningChairUrl, floor: 0, x: 2.35, z: -3.86, rotationDeg: 0, solid: false,
+    id: 'blender-dining-chair-1', seats: [0], asset: diningChairUrl, floor: 0, x: 2.35, z: -3.86, rotationDeg: 0, solid: false,
     info: { name: '实木餐椅（西北）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
     replaces: ['餐椅-obj-模型-1'],
   },
   {
-    id: 'blender-dining-chair-2', asset: diningChairUrl, floor: 0, x: 3.15, z: -3.86, rotationDeg: 0, solid: false,
+    id: 'blender-dining-chair-2', seats: [0], asset: diningChairUrl, floor: 0, x: 3.15, z: -3.86, rotationDeg: 0, solid: false,
     info: { name: '实木餐椅（东北）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
     replaces: ['餐椅-obj-模型-2'],
   },
   {
-    id: 'blender-dining-chair-3', asset: diningChairUrl, floor: 0, x: 2.35, z: -2.34, rotationDeg: 180, solid: false,
+    id: 'blender-dining-chair-3', seats: [0], asset: diningChairUrl, floor: 0, x: 2.35, z: -2.34, rotationDeg: 180, solid: false,
     info: { name: '实木餐椅（西南）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
     replaces: ['餐椅-obj-模型-3'],
   },
   {
-    id: 'blender-dining-chair-4', asset: diningChairUrl, floor: 0, x: 3.15, z: -2.34, rotationDeg: 180, solid: false,
+    id: 'blender-dining-chair-4', seats: [0], asset: diningChairUrl, floor: 0, x: 3.15, z: -2.34, rotationDeg: 180, solid: false,
     info: { name: '实木餐椅（东南）', category: '家具', room: 'dining', func: '写实原木餐椅，搭配实木餐桌与餐边柜' },
     replaces: ['餐椅-obj-模型-4'],
   },
