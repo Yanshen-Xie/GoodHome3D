@@ -161,7 +161,10 @@ export async function startApp() {
   const envModel = new EnvModel();
   const clock = new SimulationClock(env, envModel);
   clock.setTime(clock.hour); // 先算好太阳位置，功能页初始化时就能读到
-  const rig = new CameraRig(camera, renderer.domElement, nav);
+  const rig = new CameraRig(camera, renderer.domElement, nav, {
+    people, registry: devices.registry, openings: house.openings,
+    furniture: imported.placed, obstacles: [house.root, furniture.root, devices.root],
+  });
   rig.controls.target.set(...VIEWPOINTS[0].target);
   const postfx = new PostFXPipeline(renderer, scene, camera);
 
@@ -353,18 +356,22 @@ export async function startApp() {
   scheduler.every('门窗', (dt) => house.openings.update(dt));
   scheduler.every('场景模块', (dt) => moduleHost.update(dt));
   scheduler.every('人物', (dt) => people.update(dt));
+  scheduler.every('摄像机', (dt) => rig.update(dt));
   const shadowFocus = new THREE.Vector3();
   const walkForward = new THREE.Vector3();
   scheduler.every('室外环境', (dt) => {
     if (rig.mode === 'walk') {
-      camera.getWorldDirection(walkForward);
-      shadowFocus.copy(camera.position).addScaledVector(walkForward, 3);
+      if (rig.walk.thirdPerson) {
+        shadowFocus.copy(rig.walk.player.object.position);
+      } else {
+        camera.getWorldDirection(walkForward);
+        shadowFocus.copy(camera.position).addScaledVector(walkForward, 3);
+      }
     } else {
       shadowFocus.copy(rig.controls.target);
     }
     env.update(dt, camera, shadowFocus);
   });
-  scheduler.every('摄像机', (dt) => rig.update(dt));
   for (const t of tabs) scheduler.every('功能页 ' + t.id, (dt) => t.feature.update?.(dt, t.id === app.activeTab));
   scheduler.every('选中框', () => app.selection.update());
   scheduler.every('室内细部剔除', () => detailCull.update({
@@ -449,6 +456,8 @@ export async function startApp() {
     lifetime.dispose();
     scheduler.clear();
     selection.dispose();
+    rig.onModeChange = null;
+    rig.walk.onChange = undefined;
     rig.dispose();
     people.dispose();
     moduleHost.dispose();
@@ -464,7 +473,7 @@ export async function startApp() {
     renderer.forceContextLoss();
     renderer.domElement.remove();
     labelRenderer.domElement.remove();
-    for (const id of ['tabs', 'left', 'views', 'timebar', 'info', 'toast']) byId(id).replaceChildren();
+    for (const id of ['tabs', 'left', 'views', 'timebar', 'info', 'toast', 'walkHelp']) byId(id).replaceChildren();
     for (const element of ui.topbarItems) element.remove();
     ui.cleanup();
     document.body.classList.remove('panel-collapsed', 'dash-on');
@@ -570,6 +579,7 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
     panels[t.id] = panel;
   }
   function activate(id) {
+    app.rig.setMode('orbit');
     setCollapsed(false);
     const prev = app.activeTab;
     if (prev === id) return;
@@ -591,7 +601,7 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
   const right = document.querySelector('#topbar .right')!;
   const floorBox = el('div', { class: 'floor-switch' });
   const floorBtns = ([['all', '整栋'], [0, '一层'], [1, '二层']] as [FloorView, string][]).map(([v, label]) => {
-    const b = el('button', { onclick: () => app.viewFloor(v) }, label);
+    const b = el('button', { onclick: () => { app.rig.setMode('orbit'); app.viewFloor(v); } }, label);
     b.dataset.v = String(v);
     floorBox.append(b);
     return b;
@@ -612,11 +622,11 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
     floorBox,
     ...(previewLink ? [previewLink] : []),
     el('button', { class: 'btn reset-btn', title: '结束所有演示，回到启动时的状态', onclick: () => app.resetDemo() }, '↺ 恢复初始状态'),
-    el('button', { class: 'btn dash-btn', onclick: () => app.dashboard.toggle() }, '📊 数据大屏'),
+    el('button', { class: 'btn dash-btn', onclick: () => { app.rig.setMode('orbit'); app.dashboard.toggle(); } }, '📊 数据大屏'),
   ];
   right.prepend(...topbarItems);
 
-  // 视点按钮：常用 4 个常驻单行，其余收纳进「更多视角」弹出菜单，旁边突出「第一人称漫游」
+  // 视点按钮：常用 4 个常驻单行，其余收纳进「更多视角」弹出菜单，旁边突出「角色漫游」
   const views = byId('views');
   const QUICK_VIEW_IDS = new Set(['overview', 'f1', 'f2', 'living']);
   const quickViews = VIEWPOINTS.filter((v) => QUICK_VIEW_IDS.has(v.id));
@@ -649,7 +659,7 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
     onclick: (e: Event) => { e.stopPropagation(); setMoreOpen(!morePopover.classList.contains('show')); },
   }, '更多视角 ▾');
   views.append(moreBtn);
-  const walkBtn = el('button', { class: 'walk', onclick: () => { setMoreOpen(false); app.rig.setMode(app.rig.mode === 'walk' ? 'orbit' : 'walk'); } }, '第一人称漫游');
+  const walkBtn = el('button', { class: 'walk', onclick: () => { setMoreOpen(false); app.rig.setMode(app.rig.mode === 'walk' ? 'orbit' : 'walk'); } }, '角色漫游');
   views.append(walkBtn);
   byId('bottom-dock').append(morePopover);
   extraEls.push(morePopover);
@@ -659,11 +669,51 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
       setMoreOpen(false);
     }
   });
-  app.rig.onModeChange = (m) => {
-    walkBtn.textContent = m === 'walk' ? '退出漫游' : '第一人称漫游';
-    byId('walkHelp').classList.toggle('show', m === 'walk');
-    byId('crosshair').classList.toggle('show', m === 'walk');
-    if (m === 'walk') { app.viewFloor('all'); toast('漫游模式：W/A/S/D 移动，鼠标拖动转向，走到楼梯可以上下楼，Esc 退出'); }
+  const walk = app.rig.walk;
+  const help = byId('walkHelp');
+  const status = el('span', { class: 'walk-status' });
+  const walkAction = (key: string) => el('button', {
+    type: 'button', onclick: () => walk.action('Key' + key),
+  }, el('kbd', {}, key), el('span'));
+  const viewButton = walkAction('V'), seatButton = walkAction('F');
+  const tvButton = walkAction('R'), curtainButton = walkAction('C');
+  help.replaceChildren(
+    el('div', { class: 'walk-actions' }, status, viewButton, seatButton, tvButton, curtainButton),
+    el('div', { class: 'walk-keys' }, 'WASD / 方向键 移动　Shift 奔跑　拖动 / Q E 转向　Esc 退出'),
+  );
+  function syncAction(button: HTMLButtonElement, label: string) {
+    const span = button.lastElementChild!;
+    if (span.textContent === label && button.hidden === !label) return;
+    span.textContent = label;
+    button.hidden = !label;
+  }
+  walk.onChange = () => {
+    const label = walk.location + ' · ' + walk.player.activity;
+    if (status.textContent !== label) status.textContent = label;
+    syncAction(viewButton, walk.thirdPerson ? '切到第一人称' : '切到第三人称');
+    const seatLabel = walk.nearby ? '坐下 · ' + walk.nearby.name : '靠近座椅坐下';
+    syncAction(seatButton, walk.seated ? '起身' : seatLabel);
+    const disabled = !walk.nearby || walk.rising;
+    if (seatButton.disabled !== disabled) seatButton.disabled = disabled;
+    syncAction(tvButton, walk.tvLabel);
+    syncAction(curtainButton, walk.curtainLabel);
+    byId('crosshair').classList.toggle('show', !walk.thirdPerson);
+  };
+  let wasCollapsed = false;
+  app.rig.onModeChange = (mode) => {
+    const active = mode === 'walk';
+    walkBtn.textContent = active ? '退出漫游' : '角色漫游';
+    help.classList.toggle('show', active);
+    if (active) {
+      wasCollapsed = document.body.classList.contains('panel-collapsed');
+      setCollapsed(true);
+      app.selection.select(null);
+      app.setCut(null);
+      app.viewFloor('all');
+    } else {
+      byId('crosshair').classList.remove('show');
+      setCollapsed(wasCollapsed);
+    }
   };
 
   // 时间栏：紧凑悬浮胶囊

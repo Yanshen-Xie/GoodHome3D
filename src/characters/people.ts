@@ -101,7 +101,7 @@ function recolorTexture(tex, fromHue, toHue, lightMul = 0.9) {
     col.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
     col.getHSL(hsl);
     const hue = hsl.h * 360;
-    if (hue >= fromHue[0] && hue <= fromHue[1] && hsl.s > 0.35 && hsl.l > 0.15) {
+    if (hue >= fromHue[0] && hue <= fromHue[1] && hsl.s > 0.10 && hsl.l > 0.15) {
       col.setHSL(toHue / 360, hsl.s * 0.8, hsl.l * lightMul);
       d[i] = col.r * 255; d[i + 1] = col.g * 255; d[i + 2] = col.b * 255;
     }
@@ -113,7 +113,7 @@ function recolorTexture(tex, fromHue, toHue, lightMul = 0.9) {
   return t;
 }
 
-class Person {
+export class Person {
   // Fields are declared here and initialized by the existing runtime flow.
   declare actions: any;
   declare activity: any;
@@ -136,9 +136,12 @@ class Person {
   declare room: any;
   declare running: any;
   declare schedule: any;
+  reservedSeat?: { x: number; z: number; floor: number };
   declare waitTimer: any;
   declare walkSpeed: any;
   declare standTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly ownedMaterials: THREE.Material[] = [];
+  private readonly ownedTextures: THREE.Texture[] = [];
 
   constructor(name, model, clips, nav, { scale = 1, tint = null, speed = 1.1, schedule = [], role = '' }: PersonOptions = {}) {
     this.name = name;
@@ -156,7 +159,10 @@ class Person {
         o.receiveShadow = true;
         o.frustumCulled = false;
         const m = o.material.clone();
-        if (tint && m.map) m.map = recolorTexture(m.map, tint.fromHue, tint.toHue, tint.light);
+        if (tint && m.map) {
+          m.map = recolorTexture(m.map, tint.fromHue, tint.toHue, tint.light);
+          this.ownedTextures.push(m.map);
+        }
         // 收敛 Mixamo 角色皮肤/头发/衣物的粗糙度与环境反射强度，消除强光与逆光下的塑料油光感
         if ('roughness' in m) {
           m.roughness = m.roughnessMap ? Math.max(m.roughness ?? 1, 0.9) : Math.max(m.roughness ?? 0.75, 0.78);
@@ -168,6 +174,7 @@ class Person {
           m.envMapIntensity = 0.42;
         }
         m.clippingPlanes = [sectionPlane]; // 分层查看时，上层的人物也会被剖切隐藏
+        this.ownedMaterials.push(m);
         o.material = m;
       }
     });
@@ -289,11 +296,15 @@ class Person {
     this.mixer.update(0);
   }
 
-  /** 停止动画和待执行的起身计时，从场景移除 */
+  /** 停止动画和待执行的起身计时，释放克隆材质与换色贴图，从场景移除 */
   dispose() {
     clearTimeout(this.standTimer);
     this.mixer?.stopAllAction();
     this.object.removeFromParent();
+    for (const tex of this.ownedTextures) tex.dispose();
+    this.ownedTextures.length = 0;
+    for (const mat of this.ownedMaterials) mat.dispose();
+    this.ownedMaterials.length = 0;
     this.path = [];
     this.onArrive = null;
   }
@@ -373,6 +384,11 @@ class Person {
     const place = m ? m[1] : a.act.replace(/^在/, ''), what = m && m[3] ? `（${m[3]}）` : '';
     this.activity = '前往' + (a.f !== this.floor ? (a.f ? '二楼' : '一楼') : '') + place + what;
     this.pose = 'idle';
+    const reserved = this.reservedSeat;
+    if (a.sit && reserved && reserved.floor === a.f && reserved.x === a.x && reserved.z === a.z) {
+      this.waitTimer = 1;
+      return;
+    }
     const ok = this.goTo(a.x, a.z, { floor: a.f, onArrive: () => {
       this.activity = a.act;
       if (a.yaw !== undefined) this.object.rotation.y = a.yaw;
@@ -392,6 +408,7 @@ export class People {
   declare intruder: any;
   declare list: any;
   declare mom: any;
+  declare player: Person;
   declare nav: any;
   declare paused: any;
   declare scene: any;
@@ -463,6 +480,13 @@ export class People {
     const tRetarget = performance.now();
     console.debug('[people] 动作重定向耗时', Math.round(tRetarget - tDecoded), 'ms（共 18 段）');
 
+    // 漫游者单独驱动，复用已加载的骨架与动作，不计入家庭作息、救助或疏散人数。
+    this.player = new Person('访客', momG.scene, momClips, this.nav, {
+      tint: { fromHue: [295, 337], toHue: 188, light: 0.79 },
+    });
+    this.player.object.visible = false;
+    this.player.mode = 'player';
+    this.scene.add(this.player.object);
     this.mom = new Person('妈妈', momG.scene, momClips, this.nav, { schedule: MOM, role: '家庭主要成员，活动范围覆盖两层' });
     this.girl = new Person('女儿', girlG.scene, girlClips, this.nav, { scale: 0.72, schedule: GIRL, role: '主要在二层儿童房、起居室活动' });
     this.grandma = new Person('奶奶', grandmaG.scene, grandmaClips, this.nav, { scale: 0.92, speed: 0.7, schedule: GRANDMA, role: '行动较慢，只在一层活动（适老设计的主要服务对象）' });
@@ -485,6 +509,7 @@ export class People {
   }
 
   dispose() {
+    this.player?.dispose();
     for (const p of this.all ?? []) p.dispose();
     this.list = [];
     this.all = [];

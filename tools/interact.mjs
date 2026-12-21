@@ -65,20 +65,21 @@ await page.mouse.click(box.x + box.width * 0.9, box.y + box.height / 2);
 ok('时间滑块改到晚上（' + (await page.evaluate(() => app.clock.hour.toFixed(1))) + ' 时）', await page.evaluate(() => app.clock.hour > 20));
 // 7. 漫游：前进、碰撞、走楼梯上二楼
 await page.click('#views button.walk');
+await page.keyboard.press('KeyV');
 await page.waitForTimeout(300);
 const p0 = await page.evaluate(() => app.camera.position.z);
 await page.keyboard.down('KeyW'); await page.waitForTimeout(1000); await page.keyboard.up('KeyW');
 const p1 = await page.evaluate(() => app.camera.position.z);
 ok(`漫游 W 前进（z: ${p0.toFixed(2)} → ${p1.toFixed(2)}）`, p0 - p1 > 1);
-await page.evaluate(() => { app.camera.position.set(1.4, 1.6, 3.5); app.rig.walk.yaw = -Math.PI / 2; app.rig.applyWalkRotation(); });
+await page.evaluate(() => { app.rig.walk.place(1.4, 3.5, 0, -Math.PI / 2); });
 await page.keyboard.down('KeyW'); await page.waitForTimeout(2500); await page.keyboard.up('KeyW');
 const xWall = await page.evaluate(() => app.camera.position.x);
 ok(`漫游碰撞：被东墙挡住（x = ${xWall.toFixed(2)}）`, xWall < 2.9);
-await page.evaluate(() => { app.camera.position.set(-2.3, 1.6, -1.5); app.rig.walk.ground = 0; app.rig.walk.yaw = 0; app.rig.applyWalkRotation(); });
+await page.evaluate(() => { app.rig.walk.place(-2.3, -1.5, 0, 0); });
 await page.keyboard.down('KeyW'); await page.waitForTimeout(2600); await page.keyboard.up('KeyW');
-await page.evaluate(() => { app.rig.walk.yaw = -Math.PI / 2; app.rig.applyWalkRotation(); });
+await page.evaluate(() => { app.rig.walk.yaw = -Math.PI / 2; });
 await page.keyboard.down('KeyW'); await page.waitForTimeout(900); await page.keyboard.up('KeyW');
-await page.evaluate(() => { app.rig.walk.yaw = Math.PI; app.rig.applyWalkRotation(); });
+await page.evaluate(() => { app.rig.walk.yaw = Math.PI; });
 await page.keyboard.down('KeyW'); await page.waitForTimeout(2800); await page.keyboard.up('KeyW');
 await page.waitForTimeout(400);
 const y = await page.evaluate(() => app.rig.walk.ground);
@@ -91,6 +92,63 @@ const up = await page.evaluate(() => { const m = app.people.mom; m.mode = 'stop'
 // 路线约 30 m，正常步速约 25~30 秒走到；最多等 45 秒，到达即判定
 await page.waitForFunction(() => app.people.mom.floor === 1 && app.people.mom.room === 'kid' && !app.people.mom.path.length, null, { timeout: 45000 }).catch(() => {});
 ok('人物从一层客厅沿楼梯走到二楼儿童房（规划成功 ' + up + '，楼层 ' + (await page.evaluate(() => app.people.mom.floor)) + '，房间 ' + (await page.evaluate(() => app.people.mom.room)) + '）', up && await page.evaluate(() => app.people.mom.floor === 1 && app.people.mom.room === 'kid'));
+// 9. 从门厅用真实按键进入餐厅，核对人物位移、动画和座位占用。
+await page.evaluate(() => { app.resetDemo(); app.people.paused = true; });
+await page.click('#views button.walk');
+await page.keyboard.down('KeyW');
+await page.waitForTimeout(450);
+ok('第三人称跟随可见的行走角色', await page.evaluate(() => {
+  const p = app.people.player;
+  return p.object.visible && p.body.visible && p.current === p.actions.walk && p.z < 3.2 && app.camera.position.z > p.z;
+}));
+await page.keyboard.down('Shift');
+await page.waitForFunction(() => app.people.player.z < -1.48, null, { timeout: 3500 }).catch(() => {});
+ok('按住 Shift 跑入餐厅', await page.evaluate(() => {
+  const p = app.people.player;
+  return p.room === 'dining' && p.current === p.actions.run && p.z < -1.45;
+}));
+await page.keyboard.up('KeyW');
+await page.keyboard.up('Shift');
+await page.waitForTimeout(250);
+const start = await page.evaluate(() => app.people.player.object.position.toArray());
+await page.keyboard.press('KeyF');
+await page.waitForTimeout(650);
+ok('餐椅坐姿与实际座位对齐', await page.evaluate(() => {
+  const p = app.people.player;
+  return p.current === p.actions.sit && Math.abs(p.x - 2.35) < 0.01 && Math.abs(p.z + 2.34) < 0.01;
+}));
+await page.keyboard.press('KeyV');
+await page.waitForTimeout(200);
+ok('坐姿切到第一人称时保持位置，视线降低', await page.evaluate(() => {
+  const p = app.people.player;
+  return !p.body.visible && p.pose === 'sit' && p.x === app.camera.position.x && app.camera.position.y < 1.3;
+}));
+await page.keyboard.press('KeyF');
+await page.waitForTimeout(600);
+ok('起身回到原来的可通行位置', await page.evaluate(([x, y, z]) => {
+  const p = app.people.player;
+  return p.pose === 'idle' && Math.hypot(p.x - x, p.z - z, p.object.position.y - y) < 0.01;
+}, start));
+
+// 固定沙发旁的起点，验证访客与房间内真实设备的联动。
+await page.evaluate(() => app.rig.walk.place(-6.05, 3.8, 0, Math.PI / 2));
+await page.keyboard.press('KeyV');
+await page.locator('#walkHelp button', { hasText: '三人布艺沙发' }).click({ timeout: 3000 });
+await page.keyboard.press('KeyR');
+await page.keyboard.press('KeyC');
+await page.waitForTimeout(1500);
+ok('沙发就座、播放客厅电视、合上窗帘', await page.evaluate(() => {
+  const p = app.people.player, registry = app.devices.registry;
+  return p.body.visible && p.pose === 'sit' && registry.getPower('tv').isOn() &&
+    registry.getCurtain('curtain-living').getOpenRatio() < 0.05;
+}));
+await page.click('.reset-btn');
+await page.waitForTimeout(1600);
+ok('坐姿复位后释放座位、设备和输入', await page.evaluate(() =>
+  app.rig.mode === 'orbit' && !app.people.player.object.visible && !app.rig.walk.keys.size &&
+  app.people.list.every(p => !p.reservedSeat) && !app.devices.registry.getPower('tv').isOn() &&
+  !document.querySelector('#walkHelp').classList.contains('show')
+));
 ok('无页面错误', errors.length === 0);
 if (errors.length) console.log(errors);
 console.log(`结果：${pass} 项通过，${fail} 项失败`);
