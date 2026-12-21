@@ -1,7 +1,7 @@
 // 室外环境与光照：天空盒、太阳（主光源+阴影）、环境光、草地、道路、树木、围栏、远山、雨。
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { mat, box, cylinder, setInfo, worldPlaneUV } from './common.js';
+import { mat, box, cylinder, setInfo, worldPlaneUV, isSharedMaterial } from './common.js';
 import { RAIN_TANK, DRIVEWAY } from './layout.js';
 
 const LATITUDE = 23.1; // 广州纬度
@@ -102,9 +102,30 @@ export class Environment {
     this.buildGarden(nav);
     this.buildHills();
     this.buildRain();
+    this.isolateSharedMaterials();
 
     this.state = { hour: 10, day: 172, weather: 'sunny' };
     this.info = sunDirection(10, 172);
+  }
+
+  /** 为室外引用的共享材质建立独立室外副本（每种材质仅克隆一次），避免与室内剖切及数字孪生透明化互相污染 */
+  isolateSharedMaterials() {
+    const clones = new Map<THREE.Material, THREE.Material>();
+    const mapMat = (m: THREE.Material) => {
+      if (!isSharedMaterial(m)) return m;
+      let copy = clones.get(m);
+      if (!copy) {
+        copy = m.clone();
+        copy.clippingPlanes = null;
+        clones.set(m, copy);
+      }
+      return copy;
+    };
+    this.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(mapMat) : mapMat(mesh.material);
+    });
   }
 
   /**

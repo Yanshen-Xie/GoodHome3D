@@ -60,26 +60,24 @@ export function buildHouse(nav) {
   for (const r of ROOMS) {
     const y0 = FLOORS[r.floor].y;
     const m = mat(r.fl);
-    let geo;
-    const shape = new THREE.Shape([new THREE.Vector2(r.x0, r.z0), new THREE.Vector2(r.x1, r.z0), new THREE.Vector2(r.x1, r.z1), new THREE.Vector2(r.x0, r.z1)]);
+    // 形状用 -z 映射，再绕 X 轴旋转 -90°，使法线严格朝上 (+y)，避免逐房间克隆材质和双面渲染
+    const shape = new THREE.Shape([new THREE.Vector2(r.x0, -r.z0), new THREE.Vector2(r.x1, -r.z0), new THREE.Vector2(r.x1, -r.z1), new THREE.Vector2(r.x0, -r.z1)]);
     if (r.id === 'stair2') {
       // 楼梯洞口和电梯井不铺地面
       const h = STAIR.hole, e = ELEVATOR;
-      shape.holes.push(new THREE.Path([new THREE.Vector2(h.x0, h.z0), new THREE.Vector2(h.x0, h.z1), new THREE.Vector2(h.x1, h.z1), new THREE.Vector2(h.x1, h.z0)]));
-      shape.holes.push(new THREE.Path([new THREE.Vector2(e.x0, e.z0), new THREE.Vector2(e.x0, e.z1), new THREE.Vector2(e.x1, e.z1), new THREE.Vector2(e.x1, e.z0)]));
+      shape.holes.push(new THREE.Path([new THREE.Vector2(h.x0, -h.z0), new THREE.Vector2(h.x0, -h.z1), new THREE.Vector2(h.x1, -h.z1), new THREE.Vector2(h.x1, -h.z0)]));
+      shape.holes.push(new THREE.Path([new THREE.Vector2(e.x0, -e.z0), new THREE.Vector2(e.x0, -e.z1), new THREE.Vector2(e.x1, -e.z1), new THREE.Vector2(e.x1, -e.z0)]));
     }
     if (r.id === 'stair1') {
       const e = ELEVATOR;
-      shape.holes.push(new THREE.Path([new THREE.Vector2(e.x0, e.z0), new THREE.Vector2(e.x0, e.z1), new THREE.Vector2(e.x1, e.z1), new THREE.Vector2(e.x1, e.z0)]));
+      shape.holes.push(new THREE.Path([new THREE.Vector2(e.x0, -e.z0), new THREE.Vector2(e.x0, -e.z1), new THREE.Vector2(e.x1, -e.z1), new THREE.Vector2(e.x1, -e.z0)]));
     }
-    geo = new THREE.ShapeGeometry(shape);
-    geo.rotateX(Math.PI / 2); // 形状在 xy 平面，转到 xz 平面（shape 的 y → 世界 z）
+    const geo = new THREE.ShapeGeometry(shape);
+    geo.rotateX(-Math.PI / 2); // 形状 (x, -z, 0) → 世界 (x, 0, z)，法线 (0, 0, 1) → (0, 1, 0)
     const mesh = new THREE.Mesh(geo, m);
     mesh.position.y = y0 + 0.012;
     const uv = geo.attributes.uv, pos = geo.attributes.position, t = tileOf(m);
     for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / t, -pos.getZ(i) / t);
-    mesh.material = m.clone(); mesh.material.side = THREE.DoubleSide; // ShapeGeometry 旋转后法线朝下，用双面材质
-    mesh.material.clippingPlanes = m.clippingPlanes;
     mesh.receiveShadow = true;
     mesh.userData.room = r.id;
     setInfo(mesh, { name: r.name + '地面', category: '地面', room: r.id, func: r.fl === 'bathTile' ? '防滑地砖，与相邻房间无高差，便于轮椅通行' : '同层地面无门槛、无高差，便于轮椅和助行器通行', maintain: '地面平整，无破损' });
@@ -504,7 +502,8 @@ function buildOpening(wd, op, alongX, c, fy) {
     };
     const fixed = makeSash(); fixed.position.set(-pw / 2 + 0.03 + frameT / 2, y0, -0.035);
     const moving = makeSash(); moving.position.set(pw / 2 - 0.03 - frameT / 2, y0, 0.035);
-    moving.userData.dynamic = true; // 会滑动的窗扇，不参与静态合并
+    moving.userData.dynamic = true; // 会滑动的窗扇，不合并进父窗框，但内部同材质构件可刚体合批
+    moving.userData.rigidDynamic = true;
     group.add(fixed, moving);
     result.sash = moving;
     result.closedX = moving.position.x;
@@ -540,7 +539,8 @@ function buildOpening(wd, op, alongX, c, fy) {
     const hingeX = op.hinge === 'a' ? -w / 2 + frameT : w / 2 - frameT;
     const pivot = new THREE.Group();
     pivot.position.set(hingeX, 0, 0);
-    pivot.userData.dynamic = true; // 会转动的门扇
+    pivot.userData.dynamic = true; // 会转动的门扇，内部静态装饰线与把手可刚体合批
+    pivot.userData.rigidDynamic = true;
     const dir = op.hinge === 'a' ? 1 : -1;
     const leafMat = op.fireDoor ? mat('darkMetal') : ext ? mat('woodDark') : mat('woodWhite');
     pivot.add(box(dw, dh, 0.05, leafMat, dir * dw / 2, 0.01, 0));

@@ -30,11 +30,11 @@ export function mergeUnit(unit: THREE.Object3D) {
   const buckets = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; cast: boolean; receive: boolean; order: number }>(); // 材质 → { geos, cast, receive }
   const remove: THREE.Mesh[] = [];
   const found: THREE.Mesh[] = [];
-  // 递归收集：会运动的部分（dynamic）、实例化网格、隐藏的网格整棵跳过，保持原样
+  // 递归收集：会运动的部分（dynamic）、带独立信息的子物体、实例化网格、隐藏的网格整棵跳过，保持原样
   const collect = (o: THREE.Object3D) => {
     for (const child of o.children) {
       const c = child as THREE.Object3D & { isMesh?: boolean; isSkinnedMesh?: boolean; isPoints?: boolean; isLine?: boolean; isInstancedMesh?: boolean };
-      if (c.userData.dynamic || c.isSkinnedMesh || c.isPoints || c.isLine || c.isInstancedMesh || !c.visible) continue;
+      if (c.userData.dynamic || c.userData.info || c.isSkinnedMesh || c.isPoints || c.isLine || c.isInstancedMesh || !c.visible) continue;
       if (c.isMesh) found.push(c as THREE.Mesh);
       collect(c);
     }
@@ -79,9 +79,22 @@ export function mergeUnit(unit: THREE.Object3D) {
 export function mergeStatic(root) {
   let saved = 0;
   const hasInfoInside = (o) => { let f = false; o.traverse((c) => { if (c !== o && c.userData.info) f = true; }); return f; };
+  const mergeRigidDescendants = (o) => {
+    for (const c of [...o.children]) {
+      if (c.userData.rigidDynamic) saved += mergeUnit(c);
+      else if (!c.userData.dynamic) mergeRigidDescendants(c);
+    }
+  };
   const visit = (o) => {
-    if (o.userData.dynamic) return;
-    if ((o.userData.info || o.isGroup) && o !== root && !hasInfoInside(o) && o.children.length > 1) { saved += mergeUnit(o); return; }
+    if (o.userData.dynamic) {
+      if (o.userData.rigidDynamic) saved += mergeUnit(o);
+      return;
+    }
+    if ((o.userData.info || o.isGroup) && o !== root && !hasInfoInside(o) && o.children.length > 0) {
+      saved += mergeUnit(o);
+      mergeRigidDescendants(o);
+      return;
+    }
     for (const c of [...o.children]) visit(c);
     // 这一层直接挂着的零散小网格（没有信息，如踢脚线、窗套）按材质合并成一组
     const loose = o.children.filter((c) => c.isMesh && !c.userData.info && !c.userData.dynamic && c.children.length === 0 && c.visible);

@@ -276,6 +276,7 @@ export class ComfortFeature {
     const blockers = [...app.house.sunBlockers];
     if (withShading) blockers.push(this.shading);
     const ray = new THREE.Raycaster();
+    (ray as THREE.Raycaster & { firstHitOnly?: boolean }).firstHitOnly = true; // 配合 three-mesh-bvh 命中首个遮挡即提前结束
     const result = {};
     let sliceStart = performance.now();
     for (const r of this.sunRooms()) {

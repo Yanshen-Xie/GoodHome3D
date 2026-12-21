@@ -100,9 +100,11 @@ const defs = {
   stone: { map: 'exteriorWall', normal: 3, color: 0xbdb6aa, roughness: 0.9 },
 };
 const mats = new Map();
+const sectionMaterials = new Set<THREE.MeshStandardMaterial>();
 const sharedMaterials = new WeakSet();
 const sharedGeometries = new WeakSet();
 const sharedTextures = new WeakSet();
+let sectionDoubleSided = false;
 
 /** 取材质（同名共享一个实例）。带 section 标记的建筑材质会被剖切平面裁剪 */
 export function mat(name) {
@@ -115,12 +117,30 @@ export function mat(name) {
   if (map && normal) { m.normalMap = getNormal(map, normal); if (m.normalMap) sharedTextures.add(m.normalMap); } // 法线贴图：凹凸质感
   if (section) {
     m.clippingPlanes = [sectionPlane];
-    m.side = THREE.DoubleSide; // 剖切后能看到墙体内侧，截面看起来是实心的
+    // 不透明实体建筑材质平时用 FrontSide 省背面绘制；剖切开启时再动态切 DoubleSide 保证截面实心
+    if (!rest.transparent && rest.side === undefined) {
+      m.side = sectionDoubleSided ? THREE.DoubleSide : THREE.FrontSide;
+      sectionMaterials.add(m);
+    }
   }
   m.name = name;
   sharedMaterials.add(m);
   mats.set(name, m);
   return m;
+}
+
+/** 切换不透明建筑剖切材质的单/双面渲染（不剖切时 FrontSide，剖切时 DoubleSide） */
+export function setSectionDoubleSide(active: boolean) {
+  sectionDoubleSided = active;
+  const side = active ? THREE.DoubleSide : THREE.FrontSide;
+  for (const m of sectionMaterials) {
+    if (m.side !== side) m.side = side;
+  }
+}
+
+export function markSharedMaterial(material: THREE.Material | null | undefined) {
+  if (material) sharedMaterials.add(material);
+  return material;
 }
 
 /** Mark cached model resources as shared so disposing one clone cannot break other instances. */

@@ -24,12 +24,22 @@ interface MaterialSnapshot {
   emissiveIntensity?: number;
 }
 
+interface MaterialBinding {
+  mesh: THREE.Mesh;
+  index: number;
+  original: THREE.Material;
+}
+
 interface MaterialSlotRecord {
   id: string;
   label: string;
+  source: THREE.Material;
   material: AppearanceMaterial;
   snapshot: MaterialSnapshot;
   supports: AppearanceProperty[];
+  bindings: MaterialBinding[];
+  cloned: boolean;
+  dirty: boolean;
 }
 
 interface MaterialAssignment {
@@ -91,48 +101,70 @@ function restoreSnapshot(record: MaterialSlotRecord): void {
 }
 
 /**
- * Creates module-local copies of shared materials while retaining references to
- * module-owned materials used by animation and device capability closures.
+ * Tracks module material slots with lazy copy-on-write cloning: shared materials stay
+ * shared at startup and are cloned onto this module only when setMaterial() is actually called.
  */
 export function createAppearanceCapability(
   root: THREE.Object3D,
   isShared: (material: THREE.Material) => boolean = () => true,
 ): AppearanceCapability {
-  const moduleMaterials = new Map<THREE.Material, THREE.Material>();
+  const slotBySource = new Map<THREE.Material, MaterialSlotRecord>();
   const slots: MaterialSlotRecord[] = [];
   const assignments: MaterialAssignment[] = [];
+  const ownedClones = new Set<THREE.Material>();
   let disposed = false;
 
-  const moduleMaterial = (source: THREE.Material): THREE.Material => {
-    let material = moduleMaterials.get(source);
-    if (!material) {
-      material = isShared(source) ? source.clone() : source;
-      moduleMaterials.set(source, material);
-      const editable = material as AppearanceMaterial;
-      const slot: MaterialSlotRecord = {
+  const ensureSlot = (source: THREE.Material): MaterialSlotRecord => {
+    let slot = slotBySource.get(source);
+    if (!slot) {
+      const editable = source as AppearanceMaterial;
+      slot = {
         id: `material-${slots.length + 1}`,
         label: source.name.trim() || `材质 ${slots.length + 1}`,
+        source,
         material: editable,
         snapshot: snapshot(editable),
         supports: supportedProperties(editable),
+        bindings: [],
+        cloned: false,
+        dirty: false,
       };
+      slotBySource.set(source, slot);
       slots.push(slot);
     }
-    return material;
+    return slot;
   };
 
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh) return;
-    const isArray = Array.isArray(mesh.material);
-    const originals = Array.isArray(mesh.material) ? [...mesh.material] : [mesh.material];
-    const replacements = originals.map((original, index) => {
-      const replacement = moduleMaterial(original);
-      if (replacement !== original) assignments.push({ mesh, index, original, clone: replacement });
-      return replacement;
+    if (!mesh.isMesh || !mesh.material) return;
+    const originals = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    originals.forEach((original, index) => {
+      if (!original) return;
+      const slot = ensureSlot(original);
+      slot.bindings.push({ mesh, index, original });
     });
-    mesh.material = isArray ? replacements : replacements[0];
   });
+
+  const ensureWritable = (slot: MaterialSlotRecord): AppearanceMaterial => {
+    if (!slot.cloned && isShared(slot.material)) {
+      const clone = slot.material.clone() as AppearanceMaterial;
+      ownedClones.add(clone);
+      for (const { mesh, index, original } of slot.bindings) {
+        if (Array.isArray(mesh.material)) {
+          const next = [...mesh.material];
+          if (next[index] === original) next[index] = clone;
+          mesh.material = next;
+        } else if (mesh.material === original) {
+          mesh.material = clone;
+        }
+        assignments.push({ mesh, index, original, clone });
+      }
+      slot.material = clone;
+      slot.cloned = true;
+    }
+    return slot.material;
+  };
 
   const assertActive = () => {
     if (disposed) throw new Error('Cannot edit appearance after the capability has been disposed');
@@ -144,7 +176,6 @@ export function createAppearanceCapability(
       assertActive();
       const slot = slots.find((candidate) => candidate.id === slotId);
       if (!slot) throw new Error(`Unknown appearance material slot: ${slotId}`);
-      const material = slot.material;
       const supported = new Set(slot.supports);
       for (const [property, value] of Object.entries(patch)) {
         if (value === undefined) continue;
@@ -155,6 +186,8 @@ export function createAppearanceCapability(
           throw new Error(`Material slot ${slotId} ${property} must be a 24-bit color`);
         }
       }
+      const material = ensureWritable(slot);
+      slot.dirty = true;
       if (patch.color !== undefined) {
         material.color!.setHex(patch.color);
       }
@@ -180,13 +213,18 @@ export function createAppearanceCapability(
     },
     reset(slotId?: string) {
       assertActive();
+      const resetOne = (slot: MaterialSlotRecord) => {
+        if (!slot.dirty && !slot.cloned) return;
+        restoreSnapshot(slot);
+        slot.dirty = false;
+      };
       if (slotId === undefined) {
-        slots.forEach(restoreSnapshot);
+        slots.forEach(resetOne);
         return;
       }
       const slot = slots.find((candidate) => candidate.id === slotId);
       if (!slot) throw new Error(`Unknown appearance material slot: ${slotId}`);
-      restoreSnapshot(slot);
+      resetOne(slot);
     },
     dispose() {
       if (disposed) return;
@@ -201,10 +239,9 @@ export function createAppearanceCapability(
       for (const [mesh, materials] of materialsByMesh) {
         mesh.material = Array.isArray(mesh.material) ? materials : materials[0];
       }
-      for (const [source, moduleMaterial] of moduleMaterials) {
-        if (source !== moduleMaterial) moduleMaterial.dispose();
-      }
-      moduleMaterials.clear();
+      for (const clone of ownedClones) clone.dispose();
+      ownedClones.clear();
+      slotBySource.clear();
       assignments.length = 0;
       slots.length = 0;
     },

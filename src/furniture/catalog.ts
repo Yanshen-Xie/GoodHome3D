@@ -343,7 +343,7 @@ export function familyTvStand() {
 }
 
 export function bedGuard() { return box(0.05, 0.3, 1.2, 'woodLight'); }
-export function toyBox() { return box(0.7, 0.4, 0.45, 'fabricGreen', 0, 0, 0, { rounded: 0.08 }); }
+export function toyBox() { return group(box(0.7, 0.4, 0.45, 'fabricGreen', 0, 0, 0, { rounded: 0.08 })); }
 export function wallMirror() { return box(0.02, 0.8, 0.7, 'mirror', 0, 0, 0, { cast: false }); }
 
 
