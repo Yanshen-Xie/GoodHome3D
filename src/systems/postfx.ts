@@ -31,8 +31,13 @@ export function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
  * 彻底释放 N8AOPostPass 内部创建的全部 RenderTarget、DataTexture 和 ShaderMaterial。
  * n8ao 2.x 的 N8AOPostPass 未覆写基类 Pass.dispose()，不手动释放会在 rebuild / 重建时残留 GPU 对象。
  */
+interface DisposableInternalResource {
+  dispose?: () => void;
+  depthTexture?: { dispose?: () => void };
+}
+
 function disposeN8AOPostPass(pass: N8AOPostPass): void {
-  const internal = pass as unknown as Record<string, any>;
+  const internal = pass as unknown as Record<string, DisposableInternalResource | null | undefined>;
   const disposables = [
     'writeTargetInternal',
     'readTargetInternal',

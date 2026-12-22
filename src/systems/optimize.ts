@@ -79,6 +79,7 @@ export function mergeUnit(unit: THREE.Object3D) {
   for (const [mat, b] of buckets) {
     alignBucketColors(b.geos);
     const merged = mergeGeometries(b.geos, false);
+    for (const g of b.geos) g.dispose();
     if (!merged) continue;
     const mesh = new THREE.Mesh(merged, mat);
     mesh.castShadow = b.cast; mesh.receiveShadow = b.receive; mesh.renderOrder = b.order;

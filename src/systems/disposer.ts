@@ -12,9 +12,11 @@ export class Disposer {
   /** 添加事件监听，并在 dispose 时移除 */
   listen<K extends keyof WindowEventMap>(target: Window, type: K, handler: (event: WindowEventMap[K]) => void, options?: AddEventListenerOptions): void;
   listen<K extends keyof HTMLElementEventMap>(target: HTMLElement, type: K, handler: (event: HTMLElementEventMap[K]) => void, options?: AddEventListenerOptions): void;
-  listen(target: EventTarget, type: string, handler: (event: any) => void, options?: AddEventListenerOptions): void {
-    target.addEventListener(type, handler, options);
-    this.add(() => target.removeEventListener(type, handler, options));
+  listen(target: EventTarget, type: string, handler: EventListener, options?: AddEventListenerOptions): void;
+  listen(target: EventTarget, type: string, handler: EventListener | ((event: never) => void), options?: AddEventListenerOptions): void {
+    const listener = handler as EventListener;
+    target.addEventListener(type, listener, options);
+    this.add(() => target.removeEventListener(type, listener, options));
   }
 
   /** 延时执行；dispose 后不会再触发 */

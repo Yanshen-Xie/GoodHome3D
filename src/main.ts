@@ -476,10 +476,19 @@ export async function startApp() {
     for (const id of ['info', 'legend', 'walkHelp', 'crosshair']) byId(id).classList.remove('show');
     sectionPlane.constant = 100;
     setSectionDoubleSide(false);
-    if ((window as any).app === app) delete (window as any).app;
+    if (window.app === app) delete window.app;
   };
-  (window as any).app = app;
+  window.app = app;
   return app;
+}
+
+export type AppInstance = Awaited<ReturnType<typeof startApp>>;
+
+declare global {
+  interface Window {
+    app?: AppInstance;
+    startApp?: typeof startApp;
+  }
 }
 
 /** 释放场景里全部几何体、材质和贴图（包括共享材质；共享材质下次使用时会自动重新上传） */
@@ -786,7 +795,7 @@ function buildUI(app: BuildUIApp, tabs: readonly TabEntry[], lifetime: Disposer)
   };
 }
 
-(window as any).startApp = startApp;
+window.startApp = startApp;
 startApp().catch((e) => {
   console.error(e);
   const p = document.querySelector('#loading p');

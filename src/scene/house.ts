@@ -243,8 +243,8 @@ export function buildHouse(nav?: NavWorld) {
       cur = op.b;
       const o = buildOpening(wd, op, alongX, c, fy, windowGlowTex);
       openingsGroup.add(o.group);
-      if (op.kind === 'window' || op.kind === 'slide') windows[op.id] = o;
-      if (op.kind === 'door' || op.kind === 'slide') doors[op.id] = o;
+      if (op.kind === 'window' || op.kind === 'slide') windows[op.id] = o as HouseOpening;
+      if (op.kind === 'door' || op.kind === 'slide') doors[op.id] = o as HouseOpening;
     }
     add(cur, a1, 0, H);
   });
@@ -659,7 +659,20 @@ function toWorld(alongX: boolean, c: number, s: number, n: number, y: number) {
   return alongX ? new THREE.Vector3(s, y, c + n) : new THREE.Vector3(c + n, y, s);
 }
 
-function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, fy: number, windowGlowTex: THREE.CanvasTexture) {
+interface MutableHouseOpening extends Omit<HouseOpening, 'op'> {
+  readonly op: WallOpening;
+  readonly alongX: boolean;
+  readonly wallC: number;
+  sash?: THREE.Group;
+  closedX?: number;
+  openX?: number;
+  target?: number;
+  pivot?: THREE.Group;
+  openAngle?: number;
+  glow?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+}
+
+function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, fy: number, windowGlowTex: THREE.CanvasTexture): MutableHouseOpening {
   const group = new THREE.Group();
   const w = op.b - op.a, h = op.top - op.bottom, mid = (op.a + op.b) / 2;
   const frameT = 0.06;
@@ -712,7 +725,10 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
     }
   }
 
-  const result: any = { group, op, isOpen: false, alongX, wallC: c, width: w, floor: wd.floor, exterior: ext };
+  const result: MutableHouseOpening = {
+    group, op, isOpen: false, alongX, wallC: c, width: w, floor: wd.floor, exterior: ext,
+    t: 0, setOpen: () => {}, update: () => {},
+  };
 
   if (op.kind === 'window' || op.kind === 'slide') {
     const pw = (w - 2 * frameT) / 2 + 0.03, ph = h - 2 * frameT + (op.bottom > 0 ? 0 : frameT);
@@ -733,9 +749,11 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
     moving.userData.dynamic = true; // 会滑动的窗扇，不合并进父窗框，但内部同材质构件可刚体合批
     moving.userData.rigidDynamic = true;
     group.add(fixed, moving);
+    const closedX = moving.position.x;
+    const openX = moving.position.x - pw + 0.08;
     result.sash = moving;
-    result.closedX = moving.position.x;
-    result.openX = moving.position.x - pw + 0.08;
+    result.closedX = closedX;
+    result.openX = openX;
     result.target = 0; result.t = 0;
     result.setOpen = (open: boolean) => { result.isOpen = open; result.target = open ? 1 : 0; };
     if (op.bottom > 0) group.add(box(w + 0.1, 0.04, WALL_T + 0.1, 'marble', 0, -0.04, 0));
@@ -761,8 +779,9 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
       controls: [{ type: 'toggle', label: '开关窗', get: () => result.isOpen, set: (v: boolean) => result.setOpen(v) }],
     });
     result.update = (dt: number) => {
-      result.t += Math.sign(result.target - result.t) * Math.min(Math.abs(result.target - result.t), dt * 1.5);
-      moving.position.x = THREE.MathUtils.lerp(result.closedX, result.openX, result.t);
+      const target = result.target ?? 0;
+      result.t += Math.sign(target - result.t) * Math.min(Math.abs(target - result.t), dt * 1.5);
+      moving.position.x = THREE.MathUtils.lerp(closedX, openX, result.t);
       if (group.userData.info) group.userData.info.data.状态 = result.isOpen ? '开启' : '关闭';
     };
   } else if (op.kind === 'door') {
@@ -793,7 +812,8 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
     result.t = ext ? 0 : 1; result.target = result.t; result.isOpen = !ext;
     result.setOpen = (open: boolean) => { result.isOpen = open; result.target = open ? 1 : 0; };
     result.update = (dt: number) => {
-      result.t += Math.sign(result.target - result.t) * Math.min(Math.abs(result.target - result.t), dt * 1.2);
+      const target = result.target ?? 0;
+      result.t += Math.sign(target - result.t) * Math.min(Math.abs(target - result.t), dt * 1.2);
       pivot.rotation.y = openAngle * result.t;
       if (group.userData.info) group.userData.info.data.状态 = result.isOpen ? '开启' : '关闭';
     };

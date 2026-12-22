@@ -155,8 +155,8 @@ export class Environment {
   carTaillights: THREE.MeshStandardMaterial[];
   carShadowTex: THREE.CanvasTexture | null;
   dashMat: THREE.MeshStandardMaterial | null;
-  envScene: THREE.Scene;
-  envSky: Sky;
+  envScene: THREE.Scene | null;
+  envSky: Sky | null;
   envTarget: THREE.WebGLRenderTarget | null;
   declare fence: THREE.Group;
   foliageCtrl: FoliageController | null;
@@ -173,7 +173,7 @@ export class Environment {
   nightTarget: THREE.WebGLRenderTarget | null;
   declare pit: { x0: number; x1: number; z0: number; z1: number };
   declare pitCover: THREE.Mesh;
-  pmrem: THREE.PMREMGenerator;
+  pmrem: THREE.PMREMGenerator | null;
   declare rain: THREE.LineSegments;
   declare rainSpeed: Float32Array;
   declare rainTank: { group: THREE.Group; water: THREE.Mesh; lid: THREE.Mesh; level: number };
@@ -292,7 +292,7 @@ export class Environment {
       nightTex.colorSpace = THREE.SRGBColorSpace;
       nightTex.mapping = THREE.EquirectangularReflectionMapping;
       nightTex.needsUpdate = true;
-      this.nightTarget = this.pmrem.fromEquirectangular(nightTex);
+      this.nightTarget = this.pmrem!.fromEquirectangular(nightTex);
       nightTex.dispose();
     }
 
@@ -303,7 +303,7 @@ export class Environment {
         const hdrTex = await loader.loadAsync(skyHdriUrl);
         hdrTex.mapping = THREE.EquirectangularReflectionMapping;
         const old = this.hdriTarget;
-        this.hdriTarget = this.pmrem.fromEquirectangular(hdrTex);
+        this.hdriTarget = this.pmrem!.fromEquirectangular(hdrTex);
         hdrTex.dispose();
         old?.dispose();
         this.lastEnvKey = '';
@@ -377,6 +377,16 @@ export class Environment {
     };
 
     await Promise.all([loadHdri(), loadEvCar()]);
+    if (this.hdriTarget && this.nightTarget) {
+      // 白天 HDRI 与深蓝夜空 PMREM 均已预滤波完成，立即释放兜底用的 PMREMGenerator 与离屏天空盒，
+      // 回收常驻在显存里的 10 个内部几何体与编译管线。
+      this.pmrem?.dispose();
+      this.pmrem = null;
+      this.envSky?.geometry?.dispose();
+      this.envSky?.material?.dispose();
+      this.envSky = null;
+      this.envScene = null;
+    }
   }
 
   /** 释放 PMREM、自定义室外子系统及未挂入主场景的环境资源 */
@@ -390,7 +400,10 @@ export class Environment {
     this.envTarget = null;
     this.envSky?.geometry?.dispose();
     this.envSky?.material?.dispose();
+    this.envSky = null;
+    this.envScene = null;
     this.pmrem?.dispose();
+    this.pmrem = null;
     this.foliageCtrl?.dispose();
     this.foliageCtrl = null;
     this.grassCtrl?.dispose();
@@ -1144,7 +1157,7 @@ export class Environment {
       if (this.scene.environmentRotation) {
         this.scene.environmentRotation.set(0, -THREE.MathUtils.degToRad(s.azimuth), 0);
       }
-    } else {
+    } else if (this.pmrem && this.envSky && this.envScene) {
       // 回退：HDRI 未就绪或加载失败时使用程序化天空生成 PMREM
       const key = `${Math.round(hour * 2)}_${day}_${weather}`;
       if (key !== this.lastEnvKey) {

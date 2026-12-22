@@ -1,6 +1,7 @@
 // 数据大屏：覆盖在三维场景左右两侧的现代暗色磨砂玻璃指挥舱，中间留出宽阔三维建筑展示窗。
 // 图表用 ECharts：雷达图（六维特征指数）、仪表盘（实时能源）、饼图（用电分项）、柱状图（各房间温度）、
 // 折线图（能源趋势）、环形图（设备状态），以及告警事件列表。数据每 0.5 秒刷新。
+import type { ECharts } from 'echarts/core';
 import { INDOOR_ROOMS } from '../scene/layout.js';
 import type { FeatureServices, LogLevel } from '../features/services.js';
 import { el, initChart } from './ui.js';
@@ -18,16 +19,17 @@ const FONT = 'PingFang SC, Microsoft YaHei, sans-serif';
 const txt = { color: '#cbd5e1', fontFamily: FONT, fontSize: 11 };
 const mutedAxis = { color: '#94a3b8', fontFamily: FONT, fontSize: 10 };
 
+type DashboardChartKey = 'radar' | 'gauge' | 'pie' | 'temp' | 'trend' | 'devs';
+
 export class Dashboard {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare alarmBox: any;
-  declare app: DashboardServices;
-  declare charts: any;
-  declare els: any;
-  declare kpi: any;
-  declare root: any;
-  declare trend: any;
-  declare visible: any;
+  alarmBox: HTMLDivElement;
+  app: DashboardServices;
+  charts: Record<DashboardChartKey, ECharts> | null;
+  els: Record<DashboardChartKey, HTMLDivElement>;
+  kpi: HTMLDivElement;
+  root: HTMLDivElement;
+  trend: { t: string[]; pv: number[]; load: number[] };
+  visible: boolean;
 
   constructor(app: DashboardServices) {
     this.app = app;
@@ -69,7 +71,16 @@ export class Dashboard {
     this.root.classList.toggle('show', this.visible);
     document.body.classList.toggle('dash-on', this.visible);
     if (this.visible) {
-      if (!this.charts) this.charts = Object.fromEntries(Object.entries(this.els as Record<string, HTMLElement>).map(([k, d]) => [k, initChart(d)]));
+      if (!this.charts) {
+        this.charts = {
+          radar: initChart(this.els.radar),
+          gauge: initChart(this.els.gauge),
+          pie: initChart(this.els.pie),
+          temp: initChart(this.els.temp),
+          trend: initChart(this.els.trend),
+          devs: initChart(this.els.devs),
+        };
+      }
       requestAnimationFrame(() => {
         this.resize();
         this.slowUpdate(true);
@@ -79,7 +90,7 @@ export class Dashboard {
     }
   }
 
-  resize() { if (this.charts) Object.values(this.charts as Record<string, { resize(): void }>).forEach((c) => c.resize()); }
+  resize() { if (this.charts) Object.values(this.charts).forEach((c) => c.resize()); }
 
   // 六维特征指数（0~100）：由当前实时状态连续计算（避免阈值处一刀切跳变）
   scores() {
@@ -112,7 +123,11 @@ export class Dashboard {
     const g = app.home.energy;
     // 趋势数据一直记录，打开大屏时就有历史曲线
     this.trend.t.push(app.clock.hour.toFixed(2)); this.trend.pv.push(+g.state.pv.toFixed(2)); this.trend.load.push(+g.state.load.toFixed(2));
-    if (this.trend.t.length > 120) for (const k in this.trend) this.trend[k].shift();
+    if (this.trend.t.length > 120) {
+      this.trend.t.shift();
+      this.trend.pv.shift();
+      this.trend.load.shift();
+    }
     if (!this.visible && !force) return;
     const c = this.charts;
     if (!c) return;

@@ -27,7 +27,7 @@ export function registerBuiltInSceneModules(catalog: ModuleCatalogContract): voi
   catalog.register(externalModelDefinition());
   for (const definition of furnitureDefinitions()) catalog.register(definition);
   for (const definition of deviceDefinitions()) catalog.register(definition);
-  for (const definition of houseComfortDefinitions()) catalog.register(definition);
+  registerHouseComfortDefinitions(catalog);
   for (const definition of houseSafetyDeviceDefinitions()) catalog.register(definition);
   catalog.register(houseElevatorDefinition());
   for (const definition of houseGreenDeviceDefinitions()) catalog.register(definition);
@@ -54,34 +54,30 @@ function ceilingY(context: ModuleFactoryContext): (floor: number) => number {
 }
 
 /** Actual house-device factories resolve only the narrow services each module needs. */
-function houseComfortDefinitions(): SceneModuleDefinition<any>[] {
-  const definition = <TConfig>(id: string, create: SceneModuleDefinition<TConfig>['create']): SceneModuleDefinition<TConfig> => ({
-    id,
-    kind: 'device',
-    create,
-  });
+function registerHouseComfortDefinitions(catalog: ModuleCatalogContract): void {
+  const register = <TConfig>(id: string, create: SceneModuleDefinition<TConfig>['create']): void => {
+    catalog.register({ id, kind: 'device', create });
+  };
 
-  return [
-    definition<HouseLightConfig>('house-light', (context, config) => {
-      const lightPool = service<LightPool>(context, MODULE_SERVICE.lightPool);
-      if (!lightPool) throw new Error('house-light requires the scene.lightPool factory service');
-      const factoryContext: HouseLightFactoryContext = { lightPool, ceilingY: ceilingY(context) };
-      return houseLightDefinition(factoryContext).create(context, config);
-    }),
-    definition<HouseAirConditionerConfig>('house-air-conditioner', (context, config) => {
-      const factoryContext: HouseAirConditionerFactoryContext = { floorY: floorY(context), facing: HOUSE_FACING };
-      return houseAirConditionerDefinition(factoryContext).create(context, config);
-    }),
-    definition<HouseCurtainConfig>('house-curtain', (context, config) => {
-      const factoryContext: HouseCurtainFactoryContext = { floorY: floorY(context) };
-      return houseCurtainDefinition(factoryContext).create(context, config);
-    }),
-    definition<HouseFreshAirConfig>('house-fresh-air', (context, config) => {
-      const factoryContext: HouseFreshAirFactoryContext = { ceilingY: ceilingY(context) };
-      return houseFreshAirDefinition(factoryContext).create(context, config);
-    }),
-    houseFloorLampDefinition(),
-    houseNightLightDefinition(),
-    houseTelevisionDefinition(),
-  ];
+  register<HouseLightConfig>('house-light', (context, config) => {
+    const lightPool = service<LightPool>(context, MODULE_SERVICE.lightPool);
+    if (!lightPool) throw new Error('house-light requires the scene.lightPool factory service');
+    const factoryContext: HouseLightFactoryContext = { lightPool, ceilingY: ceilingY(context) };
+    return houseLightDefinition(factoryContext).create(context, config);
+  });
+  register<HouseAirConditionerConfig>('house-air-conditioner', (context, config) => {
+    const factoryContext: HouseAirConditionerFactoryContext = { floorY: floorY(context), facing: HOUSE_FACING };
+    return houseAirConditionerDefinition(factoryContext).create(context, config);
+  });
+  register<HouseCurtainConfig>('house-curtain', (context, config) => {
+    const factoryContext: HouseCurtainFactoryContext = { floorY: floorY(context) };
+    return houseCurtainDefinition(factoryContext).create(context, config);
+  });
+  register<HouseFreshAirConfig>('house-fresh-air', (context, config) => {
+    const factoryContext: HouseFreshAirFactoryContext = { ceilingY: ceilingY(context) };
+    return houseFreshAirDefinition(factoryContext).create(context, config);
+  });
+  catalog.register(houseFloorLampDefinition());
+  catalog.register(houseNightLightDefinition());
+  catalog.register(houseTelevisionDefinition());
 }
