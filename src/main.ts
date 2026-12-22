@@ -322,9 +322,11 @@ export async function startApp() {
   const intruderWasVisible = people.intruder.object.visible;
   const playerWasVisible = people.player.object.visible;
   const rainWasVisible = env.rain.visible;
+  const lampPoolsWasVisible = env.lampPools?.visible ?? false;
   people.intruder.object.visible = true;
   people.player.object.visible = true;
   env.rain.visible = true;
+  if (env.lampPools) env.lampPools.visible = true;
   smart.windowGlow();
   postfx.precompile();
   await nextFrame();
@@ -332,6 +334,7 @@ export async function startApp() {
   people.intruder.object.visible = intruderWasVisible;
   people.player.object.visible = playerWasVisible;
   env.rain.visible = rainWasVisible;
+  if (env.lampPools) env.lampPools.visible = lampPoolsWasVisible;
   progress(96, '预热后处理与首帧渲染…'); await nextFrame();
   if (postfx.active) {
     postfx.setTwinMode(false);

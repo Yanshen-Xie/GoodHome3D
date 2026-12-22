@@ -48,6 +48,36 @@ function sideMaterial(px: number, pz: number, floor: number): string {
   return 'wallHall';
 }
 
+/** 生成柔和的夜间室内透窗渐变纹理（顶部暖亮吊灯衰减 + 窗边窗帘柔暗层次，替代纯色方块） */
+function createWindowGlowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  const rad = g.createRadialGradient(64, 42, 6, 64, 58, 86);
+  rad.addColorStop(0, 'rgba(255,252,242,1.0)');
+  rad.addColorStop(0.45, 'rgba(255,236,204,0.92)');
+  rad.addColorStop(0.82, 'rgba(232,190,138,0.78)');
+  rad.addColorStop(1, 'rgba(196,148,96,0.62)');
+  g.fillStyle = rad;
+  g.fillRect(0, 0, 128, 128);
+  // 左右窗帘边缘柔暗遮挡，让外看暖窗更有真实房间纵深
+  const sideL = g.createLinearGradient(0, 0, 22, 0);
+  sideL.addColorStop(0, 'rgba(85,54,30,0.42)');
+  sideL.addColorStop(1, 'rgba(85,54,30,0.0)');
+  g.fillStyle = sideL;
+  g.fillRect(0, 0, 22, 128);
+  const sideR = g.createLinearGradient(128, 0, 106, 0);
+  sideR.addColorStop(0, 'rgba(85,54,30,0.42)');
+  sideR.addColorStop(1, 'rgba(85,54,30,0.0)');
+  g.fillStyle = sideR;
+  g.fillRect(106, 0, 22, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function buildHouse(nav?: NavWorld) {
   const root = new THREE.Group();
   root.name = 'house';
@@ -57,6 +87,7 @@ export function buildHouse(nav?: NavWorld) {
   const details = new THREE.Group(); details.name = 'details';
   root.add(walls, floors, openingsGroup, details);
   const windows: Record<string, HouseOpening> = {}, doors: Record<string, HouseOpening> = {};
+  const windowGlowTex = createWindowGlowTexture();
 
   // ---------------- 地面（每个房间一块，二层楼梯厅开洞；室内房间附加细分与顶点色静态 AO） ----------------
   for (const r of ROOMS) {
@@ -210,7 +241,7 @@ export function buildHouse(nav?: NavWorld) {
       add(op.a, op.b, 0, op.bottom);
       add(op.a, op.b, op.top, H);
       cur = op.b;
-      const o = buildOpening(wd, op, alongX, c, fy);
+      const o = buildOpening(wd, op, alongX, c, fy, windowGlowTex);
       openingsGroup.add(o.group);
       if (op.kind === 'window' || op.kind === 'slide') windows[op.id] = o;
       if (op.kind === 'door' || op.kind === 'slide') doors[op.id] = o;
@@ -628,7 +659,7 @@ function toWorld(alongX: boolean, c: number, s: number, n: number, y: number) {
   return alongX ? new THREE.Vector3(s, y, c + n) : new THREE.Vector3(c + n, y, s);
 }
 
-function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, fy: number) {
+function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, fy: number, windowGlowTex: THREE.CanvasTexture) {
   const group = new THREE.Group();
   const w = op.b - op.a, h = op.top - op.bottom, mid = (op.a + op.b) / 2;
   const frameT = 0.06;
@@ -708,9 +739,12 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
     result.target = 0; result.t = 0;
     result.setOpen = (open: boolean) => { result.isOpen = open; result.target = open ? 1 : 0; };
     if (op.bottom > 0) group.add(box(w + 0.1, 0.04, WALL_T + 0.1, 'marble', 0, -0.04, 0));
-    // 夜间窗户透光：外墙窗户内侧放一块只朝外的暖色发光面，房间开灯且天黑时从室外看窗户是亮的
+    // 夜间窗户透光：外墙窗户内侧放一块只朝外的暖色渐变发光面，房间开灯且黄昏/天黑时从室外看窗户自然透暖
     if (ext) {
-      const glow = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.16, h - 0.16), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0, depthWrite: false, toneMapped: true }));
+      const glow = new THREE.Mesh(
+        new THREE.PlaneGeometry(w - 0.16, h - 0.16),
+        new THREE.MeshBasicMaterial({ map: windowGlowTex, color: 0xffd9a0, transparent: true, opacity: 0, depthWrite: false, toneMapped: true }),
+      );
       glow.position.set(0, h / 2, outSign * 0.07); // 在玻璃外侧一点点，避免被深色玻璃压暗
       if (outSign < 0) glow.rotation.y = Math.PI;
       glow.userData.noPick = true; glow.userData.dynamic = true;
