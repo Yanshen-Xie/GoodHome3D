@@ -39,18 +39,28 @@ export type SubTabsContainer = HTMLDivElement & {
   getActive(): string;
 };
 
+export type ElChild = Node | string | number | boolean | null | undefined | readonly ElChild[];
+export type ElAttrValue = string | number | boolean | null | undefined | ((event: never) => void);
+export type ElAttrs = Record<string, ElAttrValue>;
+
 /** 创建 DOM 元素：el('div', {class:'x'}, 子元素或文字...) */
-export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: Record<string, any>, ...children: any[]): HTMLElementTagNameMap[K];
-export function el(tag: string, attrs?: Record<string, any>, ...children: any[]): HTMLElement;
-export function el(tag: string, attrs: Record<string, any> = {}, ...children: any[]): HTMLElement {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: ElAttrs, ...children: ElChild[]): HTMLElementTagNameMap[K];
+export function el(tag: string, attrs?: ElAttrs, ...children: ElChild[]): HTMLElement;
+export function el(tag: string, attrs: ElAttrs = {}, ...children: ElChild[]): HTMLElement {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === 'class') e.className = v;
-    else if (k === 'style') e.style.cssText = v;
-    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else e.setAttribute(k, v);
+    if (v == null || v === false) continue;
+    if (k === 'class') e.className = String(v);
+    else if (k === 'style') e.style.cssText = String(v);
+    else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v as EventListener);
+    else e.setAttribute(k, v === true ? '' : String(v));
   }
-  for (const c of children.flat()) if (c != null) e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  const appendChild = (c: ElChild) => {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) { for (const item of c) appendChild(item); return; }
+    e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  };
+  for (const c of children) appendChild(c);
   return e;
 }
 

@@ -8,7 +8,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import skyHdriUrl from '../assets/env/kloofendal_partly_cloudy_512.hdr?url';
 import evSedanUrl from '../assets/models/ev_sedan.glb?url';
 import { mat, box, cylinder, setInfo, isSharedMaterial } from './common.js';
-import { RAIN_TANK, DRIVEWAY, YARD_FENCE, PATIO, ACCESS_PATH, BACK_PATH } from './layout.js';
+import { RAIN_TANK, DRIVEWAY, YARD_FENCE, PATIO, ACCESS_PATH, BACK_PATH, EXT, WALL_T, openingById } from './layout.js';
 import { buildOutdoorFoliage } from './outdoorFoliage.js';
 import type { FoliageController } from './outdoorFoliage.js';
 import { buildOutdoorGrass } from './outdoorGrass.js';
@@ -72,6 +72,36 @@ function createCarShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** 生成柔和的暖色地面光晕贴图（路灯、庭院灯与门廊壁灯共享 1 个 InstancedMesh，零点光源开销） */
+function createWarmLightPoolTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, 128, 128);
+  const grd = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+  grd.addColorStop(0, 'rgba(255,232,185,0.85)');
+  grd.addColorStop(0.32, 'rgba(255,204,128,0.46)');
+  grd.addColorStop(0.66, 'rgba(255,176,92,0.14)');
+  grd.addColorStop(1, 'rgba(255,160,72,0.0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+interface WetMaterialEntry {
+  mat: THREE.MeshStandardMaterial;
+  dryColor: THREE.Color;
+  dryRoughness: number;
+  dryEnvIntensity: number;
+  wetDarken: number;
+  wetRoughness: number;
+  wetEnvIntensity: number;
+}
+
 /** 生成 12 骨拱形微垂遮阳伞蓬布几何体（含伞骨间自然下垂弧度与垂边裙檐） */
 function createParasolCanopyGeometry(radius = 1.44, height = 0.52, ribs = 12): THREE.BufferGeometry {
   const segsAround = ribs * 2;
@@ -124,8 +154,9 @@ export class Environment {
   carHeadlights: THREE.MeshStandardMaterial[];
   carTaillights: THREE.MeshStandardMaterial[];
   carShadowTex: THREE.CanvasTexture | null;
-  envScene: THREE.Scene;
-  envSky: Sky;
+  dashMat: THREE.MeshStandardMaterial | null;
+  envScene: THREE.Scene | null;
+  envSky: Sky | null;
   envTarget: THREE.WebGLRenderTarget | null;
   declare fence: THREE.Group;
   foliageCtrl: FoliageController | null;
@@ -134,12 +165,15 @@ export class Environment {
   hdriTarget: THREE.WebGLRenderTarget | null;
   hemi: THREE.HemisphereLight;
   info: ReturnType<typeof sunDirection>;
+  lampPoolMat: THREE.MeshBasicMaterial | null;
+  lampPoolTex: THREE.CanvasTexture | null;
+  lampPools: THREE.InstancedMesh | null;
   lastEnvKey: string;
   neighborsCtrl: NeighborsController | null;
   nightTarget: THREE.WebGLRenderTarget | null;
   declare pit: { x0: number; x1: number; z0: number; z1: number };
   declare pitCover: THREE.Mesh;
-  pmrem: THREE.PMREMGenerator;
+  pmrem: THREE.PMREMGenerator | null;
   declare rain: THREE.LineSegments;
   declare rainSpeed: Float32Array;
   declare rainTank: { group: THREE.Group; water: THREE.Mesh; lid: THREE.Mesh; level: number };
@@ -152,6 +186,7 @@ export class Environment {
   streetLamps: THREE.MeshStandardMaterial[] = [];
   sun: THREE.DirectionalLight;
   sunDir: THREE.Vector3;
+  wetTargets: WetMaterialEntry[];
 
   constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, nav: NavWorld) {
     this.scene = scene;
@@ -160,9 +195,14 @@ export class Environment {
     this.carHeadlights = [];
     this.carTaillights = [];
     this.carShadowTex = null;
+    this.dashMat = null;
     this.foliageCtrl = null;
     this.grassCtrl = null;
+    this.lampPoolMat = null;
+    this.lampPoolTex = null;
+    this.lampPools = null;
     this.neighborsCtrl = null;
+    this.wetTargets = [];
     this.group = new THREE.Group();
     this.group.name = 'environment';
     scene.add(this.group);
@@ -252,7 +292,7 @@ export class Environment {
       nightTex.colorSpace = THREE.SRGBColorSpace;
       nightTex.mapping = THREE.EquirectangularReflectionMapping;
       nightTex.needsUpdate = true;
-      this.nightTarget = this.pmrem.fromEquirectangular(nightTex);
+      this.nightTarget = this.pmrem!.fromEquirectangular(nightTex);
       nightTex.dispose();
     }
 
@@ -263,7 +303,7 @@ export class Environment {
         const hdrTex = await loader.loadAsync(skyHdriUrl);
         hdrTex.mapping = THREE.EquirectangularReflectionMapping;
         const old = this.hdriTarget;
-        this.hdriTarget = this.pmrem.fromEquirectangular(hdrTex);
+        this.hdriTarget = this.pmrem!.fromEquirectangular(hdrTex);
         hdrTex.dispose();
         old?.dispose();
         this.lastEnvKey = '';
@@ -337,6 +377,16 @@ export class Environment {
     };
 
     await Promise.all([loadHdri(), loadEvCar()]);
+    if (this.hdriTarget && this.nightTarget) {
+      // 白天 HDRI 与深蓝夜空 PMREM 均已预滤波完成，立即释放兜底用的 PMREMGenerator 与离屏天空盒，
+      // 回收常驻在显存里的 10 个内部几何体与编译管线。
+      this.pmrem?.dispose();
+      this.pmrem = null;
+      this.envSky?.geometry?.dispose();
+      this.envSky?.material?.dispose();
+      this.envSky = null;
+      this.envScene = null;
+    }
   }
 
   /** 释放 PMREM、自定义室外子系统及未挂入主场景的环境资源 */
@@ -350,7 +400,10 @@ export class Environment {
     this.envTarget = null;
     this.envSky?.geometry?.dispose();
     this.envSky?.material?.dispose();
+    this.envSky = null;
+    this.envScene = null;
     this.pmrem?.dispose();
+    this.pmrem = null;
     this.foliageCtrl?.dispose();
     this.foliageCtrl = null;
     this.grassCtrl?.dispose();
@@ -359,6 +412,14 @@ export class Environment {
     this.neighborsCtrl = null;
     this.carShadowTex?.dispose();
     this.carShadowTex = null;
+    this.lampPoolTex?.dispose();
+    this.lampPoolTex = null;
+    this.lampPoolMat?.dispose();
+    this.lampPoolMat = null;
+    this.lampPools = null;
+    this.dashMat = null;
+    this.wetTargets.length = 0;
+    this.streetLamps.length = 0;
     this.carHeadlights.length = 0;
     this.carTaillights.length = 0;
   }
@@ -372,6 +433,7 @@ export class Environment {
       if (!copy) {
         copy = m.clone();
         copy.clippingPlanes = null;
+        copy.name = m.name;
         clones.set(m, copy);
       }
       return copy;
@@ -381,6 +443,42 @@ export class Environment {
       if (!mesh.isMesh || !mesh.material) return;
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(mapMat) : mapMat(mesh.material);
     });
+
+    // 登记室外可受雨浸湿的路面、铺装、露台、石材与草坪材质，实现零着色器重编译的雨天湿滑反光联动
+    const wetSpecs: Record<string, { wetDarken: number; wetRoughness: number; wetEnvIntensity: number }> = {
+      asphalt: { wetDarken: 0.58, wetRoughness: 0.20, wetEnvIntensity: 2.15 },
+      paving: { wetDarken: 0.66, wetRoughness: 0.25, wetEnvIntensity: 1.95 },
+      deck: { wetDarken: 0.64, wetRoughness: 0.28, wetEnvIntensity: 1.85 },
+      stone: { wetDarken: 0.70, wetRoughness: 0.30, wetEnvIntensity: 1.65 },
+    };
+    const registerWet = (m: THREE.MeshStandardMaterial | null | undefined, spec: { wetDarken: number; wetRoughness: number; wetEnvIntensity: number }) => {
+      if (!m) return;
+      this.wetTargets.push({
+        mat: m,
+        dryColor: m.color.clone(),
+        dryRoughness: m.roughness,
+        dryEnvIntensity: m.envMapIntensity,
+        ...spec,
+      });
+    };
+    for (const cloned of clones.values()) {
+      const spec = wetSpecs[cloned.name];
+      if (spec && cloned instanceof THREE.MeshStandardMaterial) registerWet(cloned, spec);
+    }
+    registerWet(this.dashMat, { wetDarken: 0.85, wetRoughness: 0.24, wetEnvIntensity: 1.75 });
+    registerWet(this.grassCtrl?.lawnMaterial, { wetDarken: 0.82, wetRoughness: 0.54, wetEnvIntensity: 1.25 });
+  }
+
+  /** 根据雨天湿润度（0=干燥，1=暴雨湿透）纯 uniform 调整室外地面反照率、粗糙度与环境反射 */
+  applyWetness(wet: number) {
+    const t = THREE.MathUtils.clamp(wet, 0, 1);
+    for (const w of this.wetTargets) {
+      const darken = THREE.MathUtils.lerp(1, w.wetDarken, t);
+      w.mat.color.copy(w.dryColor).multiplyScalar(darken);
+      w.mat.roughness = THREE.MathUtils.lerp(w.dryRoughness, w.wetRoughness, t);
+      w.mat.envMapIntensity = THREE.MathUtils.lerp(w.dryEnvIntensity, w.wetEnvIntensity, t);
+    }
+    this.neighborsCtrl?.setWetness(t);
   }
 
   /**
@@ -485,9 +583,10 @@ export class Environment {
     const dashGeo = new THREE.PlaneGeometry(0.15, 2.5); dashGeo.rotateX(-Math.PI / 2);
     const mainDashCount = 96;
     const branchDashCount = 42;
+    this.dashMat = new THREE.MeshStandardMaterial({ color: 0xf2f2e8, roughness: 0.8 });
     const dashes = new THREE.InstancedMesh(
       dashGeo,
-      new THREE.MeshStandardMaterial({ color: 0xf2f2e8, roughness: 0.8 }),
+      this.dashMat,
       mainDashCount + branchDashCount * 2,
     );
     const m4 = new THREE.Matrix4();
@@ -654,13 +753,15 @@ export class Environment {
     g.add(this.carAnchor);
     block(DRIVEWAY.x0 + 0.7, DRIVEWAY.x1 - 0.8, DRIVEWAY.z0 + 0.3, DRIVEWAY.z1 - 0.3);
 
-    // ---- 路灯、庭院灯 ----
+    // ---- 路灯、庭院灯、主屋门廊壁灯与单 Draw Call 地面暖光晕 ----
     this.streetLamps = [];
+    const poolSpecs: [number, number, number][] = []; // [x, z, diameter]
     for (let z = -40; z <= 40; z += 16) {
       g.add(cylinder(0.06, 0.08, 5, 'darkMetal', -14.0, 0, z, 8), box(0.6, 0.12, 0.25, 'darkMetal', -14.3, 5, z));
       const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe2a8, emissiveIntensity: 0 });
       g.add(box(0.4, 0.03, 0.18, lampMat, -14.3, 4.98, z));
       this.streetLamps.push(lampMat);
+      poolSpecs.push([-15.0, z, 8.6]);
     }
     // 社区南北支路路灯（共享一套发光材质）
     const branchLampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe2a8, emissiveIntensity: 0 });
@@ -669,13 +770,71 @@ export class Environment {
       g.add(cylinder(0.055, 0.075, 4.6, 'darkMetal', lx, 0, lz, 8));
       g.add(box(0.24, 0.11, 0.56, 'darkMetal', lx, 4.6, lz + armDir * 0.28));
       g.add(box(0.18, 0.03, 0.38, branchLampMat, lx, 4.58, lz + armDir * 0.28));
+      poolSpecs.push([lx, lz + armDir * 1.1, 7.6]);
     }
     for (const [x, z] of [[-12.2, -1.6], [-10, -1.6], [-12.2, 1.2], [-10, 1.2], [9.8, 0.7], [11.8, 0.7]]) {
       g.add(cylinder(0.05, 0.05, 0.6, 'darkMetal', x, 0, z, 8));
       const m = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffd9a0, emissiveIntensity: 0 });
       g.add(cylinder(0.08, 0.08, 0.1, m, x, 0.6, z, 12));
       this.streetLamps.push(m);
+      poolSpecs.push([x, z, 3.5]);
     }
+    // 主屋门廊外墙暖色壁灯（由 layout.ts 门洞推导，黄昏自动渐亮）
+    const entryDoor = openingById('door-entry');
+    const livingDoor = openingById('door-living');
+    const backDoor = openingById('door-back');
+    const sconceGlowMat = new THREE.MeshStandardMaterial({ color: 0xfff4e0, emissive: 0xffcf82, emissiveIntensity: 0, roughness: 0.3 });
+    this.streetLamps.push(sconceGlowMat);
+    const addPorchSconce = (x: number, z: number, outSign: 1 | -1) => {
+      const mountZ = z + outSign * 0.03;
+      const body = box(0.11, 0.26, 0.06, 'darkMetal', x, 1.88, mountZ, { cast: false });
+      const cap = box(0.13, 0.03, 0.09, 'darkMetal', x, 2.13, mountZ + outSign * 0.012, { cast: false });
+      const base = box(0.13, 0.03, 0.09, 'darkMetal', x, 1.86, mountZ + outSign * 0.012, { cast: false });
+      const diff = box(0.085, 0.19, 0.055, sconceGlowMat, x, 1.915, mountZ + outSign * 0.024, { cast: false });
+      body.userData.noPick = cap.userData.noPick = base.userData.noPick = diff.userData.noPick = true;
+      g.add(body, cap, base, diff);
+    };
+    const southFace = EXT.z1 + WALL_T / 2;
+    const northFace = EXT.z0 - WALL_T / 2;
+    addPorchSconce(entryDoor.opening.a - 0.36, southFace, 1);
+    addPorchSconce(entryDoor.opening.b + 0.36, southFace, 1);
+    addPorchSconce(livingDoor.opening.a - 0.36, southFace, 1);
+    addPorchSconce(backDoor.opening.a - 0.36, northFace, -1);
+    poolSpecs.push([entryDoor.mid, EXT.z1 + 1.35, 4.8]);
+    poolSpecs.push([livingDoor.mid, EXT.z1 + 1.55, 5.4]);
+    poolSpecs.push([backDoor.mid, EXT.z0 - 1.05, 3.8]);
+
+    this.lampPoolTex = createWarmLightPoolTexture();
+    this.lampPoolMat = new THREE.MeshBasicMaterial({
+      map: this.lampPoolTex,
+      color: 0xffd596,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const poolGeo = new THREE.PlaneGeometry(1, 1);
+    poolGeo.rotateX(-Math.PI / 2);
+    const poolMesh = new THREE.InstancedMesh(poolGeo, this.lampPoolMat, poolSpecs.length);
+    const poolMat4 = new THREE.Matrix4();
+    const poolPos = new THREE.Vector3();
+    const poolQuat = new THREE.Quaternion();
+    const poolScale = new THREE.Vector3();
+    poolSpecs.forEach(([px, pz, dia], i) => {
+      poolPos.set(px, 0.018, pz);
+      poolScale.set(dia, 1, dia);
+      poolMat4.compose(poolPos, poolQuat, poolScale);
+      poolMesh.setMatrixAt(i, poolMat4);
+    });
+    poolMesh.instanceMatrix.needsUpdate = true;
+    poolMesh.visible = false;
+    poolMesh.userData.noPick = true;
+    poolMesh.userData.dynamic = true;
+    poolMesh.renderOrder = 1;
+    g.add(poolMesh);
+    this.lampPools = poolMesh;
 
     // ---- 邻居住宅（真实坡屋顶/阳台/外墙轮廓 + Interior Mapping 视差窗） ----
     this.neighborsCtrl = buildNeighborHouses(g);
@@ -921,12 +1080,14 @@ export class Environment {
     // 太阳在地平线附近时逐渐变暗、变暖，拉开昼夜与黄金时刻的冷暖对比
     const dayFactor = THREE.MathUtils.smoothstep(elev, -4, 8);
     const warm = THREE.MathUtils.smoothstep(elev, 0, 26);
+    const dusk = (1 - warm) * dayFactor;
+    const lampGlow = THREE.MathUtils.clamp(1 - THREE.MathUtils.smoothstep(dayFactor, 0.06, 0.52), 0, 1);
 
     this.sun.position.copy(this.shadowCenter).addScaledVector(s.dir, 60);
     this.sun.target.position.copy(this.shadowCenter);
     this.sun.target.updateMatrixWorld();
     this.sun.intensity = 3.55 * dayFactor * w.sun;
-    this.sun.color.setRGB(1.0, 0.68 + 0.28 * warm, 0.42 + 0.47 * warm);
+    this.sun.color.setRGB(1.0, 0.60 + 0.36 * warm, 0.32 + 0.57 * warm);
     // 保持 sun.castShadow 恒为 true 避免昼夜切换引起全场景着色器重编译，夜间改为停更阴影贴图省 GPU 开销
     const sunActive = this.sun.intensity > 0.05;
     this.sun.castShadow = true;
@@ -935,40 +1096,50 @@ export class Environment {
       if (sunActive) this.renderer.shadowMap.needsUpdate = true;
     }
 
-    // 适度压低均质半球光，把明暗对比与暗部冷暖交给真实 HDRI IBL + N8AO；夜间保留清冷月光可读性
-    this.hemi.intensity = 0.44 + 0.30 * dayFactor * (0.55 + 0.45 * w.sun);
+    // 压低夜间均质半球光以突出暖色室内透窗与庭院灯火对比，同时保住夜间入侵与车体轮廓可读性；黄昏补入柔和地面暖反弹
+    this.hemi.intensity = 0.40 + 0.34 * dayFactor * (0.55 + 0.45 * w.sun);
     this.hemi.color.setRGB(
-      0.38 + 0.40 * dayFactor,
-      0.46 + 0.40 * dayFactor,
-      0.72 + 0.28 * dayFactor,
+      0.34 + 0.44 * dayFactor,
+      0.45 + 0.41 * dayFactor,
+      0.78 + 0.22 * dayFactor,
     );
     this.hemi.groundColor.setRGB(
-      0.18 + 0.26 * dayFactor,
-      0.17 + 0.20 * dayFactor,
-      0.18 + 0.12 * dayFactor,
+      0.15 + 0.29 * dayFactor + 0.12 * dusk,
+      0.15 + 0.22 * dayFactor + 0.05 * dusk,
+      0.19 + 0.11 * dayFactor,
     );
 
     const u = this.sky.material.uniforms;
     u.sunPosition.value.copy(s.dir);
     u.turbidity.value = w.turbidity;
     u.rayleigh.value = w.rayleigh;
+    u.mieCoefficient.value = 0.003 + 0.0055 * dusk * (weather === 'sunny' ? 1 : 0.35);
 
     // 随天气与黄金时刻柔化地平线雾色与能见度，使双层远山与天空无硬边界
     const baseFogHex = weather === 'sunny' ? 0xc2d5e7 : weather === 'cloudy' ? 0xb1becb : 0x9aa8b6;
-    const duskTint = (1 - warm) * dayFactor * (weather === 'sunny' ? 0.28 : 0.08);
+    const duskTint = dusk * (weather === 'sunny' ? 0.34 : 0.10);
     const fogColor = new THREE.Color(baseFogHex)
-      .lerp(new THREE.Color(0xd9b89c), duskTint)
-      .multiplyScalar(0.09 + 0.91 * dayFactor * (weather === 'sunny' ? 1 : weather === 'cloudy' ? 0.85 : 0.76));
+      .lerp(new THREE.Color(0xe2b086), duskTint)
+      .multiplyScalar(0.08 + 0.92 * dayFactor * (weather === 'sunny' ? 1 : weather === 'cloudy' ? 0.85 : 0.76));
     const fog = this.scene.fog as THREE.Fog;
     fog.color.copy(fogColor);
     fog.near = weather === 'rainy' ? 70 : weather === 'cloudy' ? 95 : 115;
     fog.far = weather === 'rainy' ? 350 : weather === 'cloudy' ? 450 : 540;
 
-    this.rain.visible = weather === 'rainy';
-    const isDark = dayFactor < 0.3;
-    for (const m of this.streetLamps) m.emissiveIntensity = isDark ? 3.2 : 0;
-    for (const m of this.carHeadlights) m.emissiveIntensity = isDark ? 2.4 : 0.45;
-    for (const m of this.carTaillights) m.emissiveIntensity = isDark ? 2.2 : 0.35;
+    const isRainy = weather === 'rainy';
+    this.rain.visible = isRainy;
+    this.applyWetness(isRainy ? 1 : 0);
+
+    // 黄昏到夜间平滑点亮路灯、庭院灯、门廊壁灯、车灯与地面暖光晕（雨夜湿面光晕更亮）
+    const lampIntensity = 3.4 * lampGlow;
+    for (const m of this.streetLamps) m.emissiveIntensity = lampIntensity;
+    for (const m of this.carHeadlights) m.emissiveIntensity = 0.45 + 2.15 * lampGlow;
+    for (const m of this.carTaillights) m.emissiveIntensity = 0.35 + 1.95 * lampGlow;
+    if (this.lampPools && this.lampPoolMat) {
+      const showPools = lampGlow > 0.01;
+      this.lampPools.visible = showPools;
+      this.lampPoolMat.opacity = showPools ? lampGlow * (isRainy ? 0.44 : 0.34) : 0;
+    }
 
     this.neighborsCtrl?.updateLighting(dayFactor, s.dir, fog.color, fog.near, fog.far);
 
@@ -979,14 +1150,14 @@ export class Environment {
       if (this.scene.environment !== desiredTex) {
         this.scene.environment = desiredTex;
       }
-      const weatherEnv = weather === 'sunny' ? 1.0 : weather === 'cloudy' ? 0.74 : 0.54;
+      const weatherEnv = weather === 'sunny' ? 1.0 : weather === 'cloudy' ? 0.74 : 0.56;
       this.scene.environmentIntensity = useNight
-        ? 0.18
+        ? (isRainy ? 0.28 : 0.24)
         : (0.28 + 0.68 * dayFactor) * weatherEnv;
       if (this.scene.environmentRotation) {
         this.scene.environmentRotation.set(0, -THREE.MathUtils.degToRad(s.azimuth), 0);
       }
-    } else {
+    } else if (this.pmrem && this.envSky && this.envScene) {
       // 回退：HDRI 未就绪或加载失败时使用程序化天空生成 PMREM
       const key = `${Math.round(hour * 2)}_${day}_${weather}`;
       if (key !== this.lastEnvKey) {

@@ -408,7 +408,7 @@ if (missingFurniturePreviews.length || previewKinds.size !== furniturePreviewSam
 }
 
 export function createFurnitureGeometry(kind: FurnitureKind | string, config: FurnitureFactoryConfig = {}): THREE.Object3D {
-  const factory = (furnitureFactories as Record<string, (...args: any[]) => THREE.Object3D>)[kind];
+  const factory = (furnitureFactories as unknown as Record<string, (...args: readonly unknown[]) => THREE.Object3D>)[kind];
   if (!factory) throw new Error(`Unknown furniture factory: ${kind}`);
   return factory(...(config.args ?? []));
 }

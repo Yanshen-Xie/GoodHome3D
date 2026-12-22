@@ -167,7 +167,7 @@ export type GreenServices = Pick<FeatureServices,
   | 'devices' | 'people' | 'selection' | 'outdoor' | 'house' | 'home' | 'activeTab'>;
 
 export type SmartServices = Pick<FeatureServices,
-  'scene' | 'viewFloor' | 'flyTo' | 'clock' | 'sunFactor' | 'setTime' | 'setWeather' | 'log' | 'later'
+  'scene' | 'viewFloor' | 'flyTo' | 'clock' | 'sunFactor' | 'setTime' | 'setWeather' | 'onTimeChanged' | 'log' | 'later'
   | 'devices' | 'openings' | 'people' | 'envModel' | 'heatmap' | 'selection' | 'sceneLayers'>;
 
 export type LayersServices = Pick<FeatureServices,

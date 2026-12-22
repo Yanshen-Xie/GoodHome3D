@@ -113,6 +113,7 @@ export class SmartFeature {
     this.gasHistory = [];
     this.pins = new StatusPins(app.scene, app.devices, (d) => d.type !== 'presence' && d.type !== 'envSensor' && d.type !== 'exitSign' && d.type !== 'emergency');
     this.twin = false;
+    app.onTimeChanged(() => this.windowGlow());
   }
 
   // ================= 场景模式 =================
@@ -379,15 +380,16 @@ export class SmartFeature {
     if (!silent) { for (const id of ['w-kitchen-e', 'w-kitchen-n']) app.openings.require(id).setOpen(false); this.logBox.add(this.clock(), '燃气系统检修完成，复位', 'ok'); }
   }
 
-  // 夜间窗户透光：窗户所在房间开着灯时，外侧发光面变亮（亮度跟随灯的亮度和色温）
+  // 黄昏与夜间窗户透光：窗户所在房间开着灯时，外侧渐变暖光面随暮色平滑亮起（跟随灯的亮度和色温）
   windowGlow() {
-    const app = this.app, dark = app.sunFactor < 0.3, registry = app.devices.registry;
+    const app = this.app, registry = app.devices.registry;
+    const dusk = THREE.MathUtils.clamp(1 - THREE.MathUtils.smoothstep(app.sunFactor, 0.05, 0.46), 0, 1);
     for (const w of app.openings.list(['window', 'slide'])) {
       if (!w.setNightGlow) continue;
-      const lamps = registry.byType('light').filter((l) => l.room === w.room && registry.getPower(l.id)?.isOn());
-      const level = dark && lamps.length ? Math.max(...lamps.map((l) => registry.getLighting(l.id)?.getBrightness() ?? 0)) : 0;
+      const lamps = dusk > 0.01 ? registry.byType('light').filter((l) => l.room === w.room && registry.getPower(l.id)?.isOn()) : [];
+      const level = lamps.length ? Math.max(...lamps.map((l) => registry.getLighting(l.id)?.getBrightness() ?? 0)) : 0;
       const color = lamps[0] && registry.getLighting(lamps[0].id)?.getSourceColor?.();
-      w.setNightGlow(Math.min(0.88, 0.28 + level * 0.56) * (level > 0 ? 1 : 0), color ? color.clone().lerp(new THREE.Color(0xffbe6e), 0.52) : undefined);
+      w.setNightGlow(dusk * Math.min(0.90, 0.30 + level * 0.58) * (level > 0 ? 1 : 0), color ? color.clone().lerp(new THREE.Color(0xffbe6e), 0.52) : undefined);
     }
   }
 

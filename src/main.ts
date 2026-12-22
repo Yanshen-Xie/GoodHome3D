@@ -279,9 +279,11 @@ export async function startApp() {
     highQuality: true,
     setQuality(high: boolean) {
       app.highQuality = high;
-      renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
+      const nextRatio = high ? Math.min(window.devicePixelRatio, 1.5) : 1;
+      const ratioChanged = renderer.getPixelRatio() !== nextRatio;
+      if (ratioChanged) renderer.setPixelRatio(nextRatio);
       postfx.setEnabled(high);
-      postfx.setSize(window.innerWidth, window.innerHeight);
+      if (ratioChanged) postfx.setSize(window.innerWidth, window.innerHeight);
       env.sun.shadow.mapSize.set(high ? 2048 : 1024, high ? 2048 : 1024);
       env.sun.shadow.map?.dispose();
       env.sun.shadow.map = null;
@@ -322,9 +324,11 @@ export async function startApp() {
   const intruderWasVisible = people.intruder.object.visible;
   const playerWasVisible = people.player.object.visible;
   const rainWasVisible = env.rain.visible;
+  const lampPoolsWasVisible = env.lampPools?.visible ?? false;
   people.intruder.object.visible = true;
   people.player.object.visible = true;
   env.rain.visible = true;
+  if (env.lampPools) env.lampPools.visible = true;
   smart.windowGlow();
   postfx.precompile();
   await nextFrame();
@@ -332,6 +336,7 @@ export async function startApp() {
   people.intruder.object.visible = intruderWasVisible;
   people.player.object.visible = playerWasVisible;
   env.rain.visible = rainWasVisible;
+  if (env.lampPools) env.lampPools.visible = lampPoolsWasVisible;
   progress(96, '预热后处理与首帧渲染…'); await nextFrame();
   if (postfx.active) {
     postfx.setTwinMode(false);
@@ -402,7 +407,8 @@ export async function startApp() {
     for (const l of app.labels) {
       if (!l.parent) continue;
       const hidden = l.position.y > cut + 0.3 || (hideLower && l.position.y < FLOORS[1].y - 0.1);
-      l.element.style.opacity = hidden ? '0' : '';
+      const nextOpacity = hidden ? '0' : '';
+      if (l.element.style.opacity !== nextOpacity) l.element.style.opacity = nextOpacity;
       app.labels[kept++] = l;
     }
     app.labels.length = kept;
@@ -473,10 +479,19 @@ export async function startApp() {
     for (const id of ['info', 'legend', 'walkHelp', 'crosshair']) byId(id).classList.remove('show');
     sectionPlane.constant = 100;
     setSectionDoubleSide(false);
-    if ((window as any).app === app) delete (window as any).app;
+    if (window.app === app) delete window.app;
   };
-  (window as any).app = app;
+  window.app = app;
   return app;
+}
+
+export type AppInstance = Awaited<ReturnType<typeof startApp>>;
+
+declare global {
+  interface Window {
+    app?: AppInstance;
+    startApp?: typeof startApp;
+  }
 }
 
 /** 释放场景里全部几何体、材质和贴图（包括共享材质；共享材质下次使用时会自动重新上传） */
@@ -783,7 +798,7 @@ function buildUI(app: BuildUIApp, tabs: readonly TabEntry[], lifetime: Disposer)
   };
 }
 
-(window as any).startApp = startApp;
+window.startApp = startApp;
 startApp().catch((e) => {
   console.error(e);
   const p = document.querySelector('#loading p');

@@ -1020,23 +1020,21 @@ select:hover { border-color: var(--line-strong); }
 
 /* ---------- 三维场景中的 HTML 标签（严禁动画修改 transform） ---------- */
 .lbl {
-  background: rgba(255, 255, 255, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.95);
   border-radius: 999px;
   padding: 3px 9px;
   font-size: 11.5px;
   white-space: nowrap;
   color: var(--text);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 .lbl b { font-weight: 600; }
 .lbl .lbl-sub { color: var(--muted); font-size: 10.5px; margin-left: 2px; }
 .lbl.dark {
-  background: rgba(15, 23, 42, 0.84);
+  background: rgba(15, 23, 42, 0.88);
   color: #f8fafc;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.18);
 }
 .lbl.alarm {
   background: #dc2626;
@@ -1046,12 +1044,12 @@ select:hover { border-color: var(--line-strong); }
   animation: pulse 1.1s infinite;
 }
 .lbl.energy {
-  background: rgba(255, 251, 235, 0.92);
+  background: rgba(255, 251, 235, 0.94);
   border-color: rgba(245, 158, 11, 0.55);
   color: #78350f;
 }
 .lbl.room {
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.9);
   font-size: 11px;
   padding: 2px 8px;
 }

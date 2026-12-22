@@ -13,6 +13,7 @@ export interface NeighborsController {
     fogNear: number,
     fogFar: number,
   ): void;
+  setWetness(wet: number): void;
   dispose(): void;
 }
 
@@ -663,6 +664,8 @@ export function buildNeighborHouses(group: THREE.Group): NeighborsController {
     group.add(house);
   }
 
+  const dryYardPavingColor = yardPavingMat.color.clone();
+  const dryPlinthColor = plinthMat.color.clone();
   return {
     updateLighting(dayFactor, sunDir, fogColor, fogNear, fogFar) {
       const night = THREE.MathUtils.clamp(1 - THREE.MathUtils.smoothstep(dayFactor, 0.05, 0.42), 0, 1);
@@ -672,8 +675,16 @@ export function buildNeighborHouses(group: THREE.Group): NeighborsController {
       winMat.uniforms.uFogColor.value.copy(fogColor);
       winMat.uniforms.uFogNear.value = fogNear;
       winMat.uniforms.uFogFar.value = fogFar;
-      const porchIntensity = night > 0.25 ? 2.6 * night : 0;
+      const porchIntensity = night > 0.15 ? 2.8 * night : 0;
       for (const p of porchLights) p.emissiveIntensity = porchIntensity;
+    },
+    setWetness(wet) {
+      const t = THREE.MathUtils.clamp(wet, 0, 1);
+      yardPavingMat.color.copy(dryYardPavingColor).multiplyScalar(THREE.MathUtils.lerp(1, 0.66, t));
+      yardPavingMat.roughness = THREE.MathUtils.lerp(1.0, 0.26, t);
+      yardPavingMat.envMapIntensity = THREE.MathUtils.lerp(1.0, 1.9, t);
+      plinthMat.color.copy(dryPlinthColor).multiplyScalar(THREE.MathUtils.lerp(1, 0.78, t));
+      plinthMat.roughness = THREE.MathUtils.lerp(1.0, 0.36, t);
     },
     dispose() {
       for (const m of ownedMaterials) m.dispose();
