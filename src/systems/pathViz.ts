@@ -25,9 +25,9 @@ function arrowTexture(): THREE.CanvasTexture {
 
 export class FloorPath {
   // Fields are declared here and initialized by the existing runtime flow.
-  declare length: any;
-  declare mesh: any;
-  declare texture: any;
+  declare length: number;
+  declare mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  declare texture: THREE.CanvasTexture;
 
   /**
    * @param points [{x,z}] 路线点
@@ -66,7 +66,7 @@ export class FloorPath {
     this.length = dist;
   }
 
-  update(dt, speed = 1.2) { this.texture.offset.x -= dt * speed; }
+  update(dt: number, speed = 1.2) { this.texture.offset.x -= dt * speed; }
 
   dispose() {
     this.mesh.parent?.remove(this.mesh);

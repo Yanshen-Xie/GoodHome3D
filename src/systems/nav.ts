@@ -1,6 +1,8 @@
 // 导航网格 + A* 寻路。
 // 把地面划分成 0.2m × 0.2m 的格子，墙和家具所在的格子标记为"不可通行"。
 // 用途：人物日常走动的路线、火灾时的疏散路线、漫游模式下的碰撞检测。
+import { NAV_BOUNDS } from '../scene/layout.js';
+
 /** 平面上的点 */
 export interface XZ { x: number; z: number }
 /** 带高度的路点（跨楼层路线上的点都带 y） */
@@ -12,20 +14,19 @@ export interface PathOptions { avoidDanger?: boolean; radius?: number }
 export interface FootprintRect { x0: number; x1: number; z0: number; z1: number }
 
 export class NavGrid {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare blocked: any;
-  declare staticBlocked: Uint8Array;
-  declare footprintCount: Uint16Array;
-  declare cell: any;
-  declare clearance: any;
-  declare clearanceCache: any;
-  declare danger: any;
-  declare nx: any;
-  declare nz: any;
-  declare x0: any;
-  declare z0: any;
+  blocked: Uint8Array;
+  staticBlocked: Uint8Array;
+  footprintCount: Uint16Array;
+  cell: number;
+  clearance: Uint8Array | null;
+  clearanceCache: Record<number, Uint8Array>;
+  danger: Uint8Array;
+  nx: number;
+  nz: number;
+  x0: number;
+  z0: number;
 
-  constructor(x0 = -13, x1 = 13, z0 = -10, z1 = 10, cell = 0.2) {
+  constructor(x0 = NAV_BOUNDS.x0, x1 = NAV_BOUNDS.x1, z0 = NAV_BOUNDS.z0, z1 = NAV_BOUNDS.z1, cell = NAV_BOUNDS.cell) {
     this.x0 = x0; this.z0 = z0; this.cell = cell;
     this.nx = Math.round((x1 - x0) / cell);
     this.nz = Math.round((z1 - z0) / cell);
@@ -37,12 +38,12 @@ export class NavGrid {
     this.clearanceCache = {};                            // 不同外扩半径（格数）的结果
   }
 
-  ix(x) { return Math.floor((x - this.x0) / this.cell); }
-  iz(z) { return Math.floor((z - this.z0) / this.cell); }
-  cx(i) { return this.x0 + (i + 0.5) * this.cell; }
-  cz(j) { return this.z0 + (j + 0.5) * this.cell; }
-  idx(i, j) { return j * this.nx + i; }
-  inside(i, j) { return i >= 0 && j >= 0 && i < this.nx && j < this.nz; }
+  ix(x: number) { return Math.floor((x - this.x0) / this.cell); }
+  iz(z: number) { return Math.floor((z - this.z0) / this.cell); }
+  cx(i: number) { return this.x0 + (i + 0.5) * this.cell; }
+  cz(j: number) { return this.z0 + (j + 0.5) * this.cell; }
+  idx(i: number, j: number) { return j * this.nx + i; }
+  inside(i: number, j: number) { return i >= 0 && j >= 0 && i < this.nx && j < this.nz; }
 
   /** 矩形覆盖的每个格子 */
   private forCells(x0: number, x1: number, z0: number, z1: number, fn: (k: number) => void) {
@@ -57,7 +58,7 @@ export class NavGrid {
   }
 
   /** 把矩形区域标记为固定障碍（墙体、围栏等，不会再移除） */
-  blockRect(x0, x1, z0, z1) {
+  blockRect(x0: number, x1: number, z0: number, z1: number) {
     this.forCells(x0, x1, z0, z1, (k) => { this.staticBlocked[k] = 1; this.blocked[k] = 1; });
     this.invalidate();
   }
@@ -72,7 +73,7 @@ export class NavGrid {
   }
 
   /** 设置危险区域：以 (x,z) 为圆心、半径 r 的圆 */
-  setDanger(x, z, r) {
+  setDanger(x: number, z: number, r: number) {
     this.danger.fill(0);
     if (r <= 0) return;
     for (let j = this.iz(z - r); j <= this.iz(z + r); j++)
@@ -83,7 +84,7 @@ export class NavGrid {
   /**
    * 障碍物向外扩 r 格：人的肩宽约 0.4m，路线中心至少离墙 0.2m（1 格）；轮椅更宽，需要外扩更多。
    */
-  buildClearance(r = 1) {
+  buildClearance(r = 1): Uint8Array {
     if (this.clearanceCache[r]) { this.clearance = this.clearanceCache[r]; return this.clearance; }
     const c = new Uint8Array(this.blocked);
     for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
@@ -99,10 +100,10 @@ export class NavGrid {
   /**
    * 通行宽度：从 (x,z) 出发，沿垂直于行进方向 (dx,dz) 的左右两侧各走到第一个障碍，两段距离之和。
    */
-  passWidth(x, z, dx, dz, max = 3) {
+  passWidth(x: number, z: number, dx: number, dz: number, max = 3): number {
     const L = Math.hypot(dx, dz) || 1;
     const nx = -dz / L, nz = dx / L;
-    const reach = (s) => {
+    const reach = (s: number) => {
       for (let d = 0; d <= max; d += this.cell / 4) if (!this.isFree(x + nx * d * s, z + nz * d * s)) return d;
       return max;
     };
@@ -110,21 +111,21 @@ export class NavGrid {
   }
 
   /** (x,z) 是否可以站人（漫游碰撞用，只看原始障碍） */
-  isFree(x, z) {
+  isFree(x: number, z: number): boolean {
     const i = this.ix(x), j = this.iz(z);
     return this.inside(i, j) && !this.blocked[this.idx(i, j)];
   }
 
-  walkable(i, j, avoidDanger) {
+  walkable(i: number, j: number, avoidDanger: boolean): boolean {
     if (!this.inside(i, j)) return false;
     const k = this.idx(i, j);
-    if (this.clearance[k]) return false;
+    if (this.clearance?.[k]) return false;
     if (avoidDanger && this.danger[k]) return false;
     return true;
   }
 
   /** 找离 (x,z) 最近的可通行格子（起点或终点恰好落在家具边上时用） */
-  nearestWalkable(x, z, avoidDanger) {
+  nearestWalkable(x: number, z: number, avoidDanger: boolean): [number, number] | null {
     const i0 = this.ix(x), j0 = this.iz(z);
     for (let r = 0; r < 15; r++)
       for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
@@ -149,7 +150,7 @@ export class NavGrid {
     const closed = new Uint8Array(N);
     const heap = new MinHeap();
     const start = this.idx(s[0], s[1]), goal = this.idx(t[0], t[1]);
-    const h = (i, j) => Math.hypot(i - t[0], j - t[1]);
+    const h = (i: number, j: number) => Math.hypot(i - t[0], j - t[1]);
     g[start] = 0;
     heap.push(start, h(s[0], s[1]));
     const dirs = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]];
@@ -190,7 +191,7 @@ export class NavGrid {
     return out;
   }
 
-  lineFree(p, q, avoidDanger) {
+  lineFree(p: XZ, q: XZ, avoidDanger: boolean): boolean {
     const d = Math.hypot(q.x - p.x, q.z - p.z);
     const n = Math.ceil(d / (this.cell * 0.5));
     for (let k = 0; k <= n; k++) {
@@ -203,13 +204,12 @@ export class NavGrid {
 
 /** 二叉堆（小根堆），A* 用来快速取出 f 值最小的格子 */
 class MinHeap {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare k: any;
-  declare v: any;
+  k: number[];
+  v: number[];
 
   constructor() { this.k = []; this.v = []; }
   get size() { return this.k.length; }
-  push(key, val) {
+  push(key: number, val: number) {
     const k = this.k, v = this.v;
     k.push(key); v.push(val);
     let i = k.length - 1;
@@ -220,10 +220,10 @@ class MinHeap {
       i = p;
     }
   }
-  pop() {
+  pop(): number {
     const k = this.k, v = this.v;
     const top = k[0];
-    const lk = k.pop(), lv = v.pop();
+    const lk = k.pop()!, lv = v.pop()!;
     if (k.length) {
       k[0] = lk; v[0] = lv;
       let i = 0;
@@ -247,22 +247,21 @@ class MinHeap {
  * 返回的路点都带有高度 y，人物沿路点移动时就能自然地上下楼。
  */
 export class NavWorld {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare floorY: any;
-  declare grids: any;
-  declare stair: any;
+  floorY: readonly number[];
+  grids: NavGrid[];
+  stair: { readonly path: readonly NavPoint[] };
 
-  constructor(stair, floorY) {
+  constructor(stair: { readonly path: readonly NavPoint[] }, floorY: readonly number[]) {
     this.grids = [new NavGrid(), new NavGrid()];
     this.stair = stair;       // layout.js 中的 STAIR（含上楼路点 path）
     this.floorY = floorY;     // 各层地面高度
   }
 
   grid(floor = 0) { return this.grids[floor]; }
-  blockRect(floor, x0, x1, z0, z1) { this.grids[floor].blockRect(x0, x1, z0, z1); }
-  isFree(x, z, floor = 0) { return this.grids[floor].isFree(x, z); }
-  passWidth(x, z, dx, dz, floor = 0) { return this.grids[floor].passWidth(x, z, dx, dz); }
-  setDanger(x, z, r, floor = 0) { this.grids.forEach((g, i) => g.setDanger(x, z, i === floor ? r : 0)); }
+  blockRect(floor: number, x0: number, x1: number, z0: number, z1: number) { this.grids[floor].blockRect(x0, x1, z0, z1); }
+  isFree(x: number, z: number, floor = 0) { return this.grids[floor].isFree(x, z); }
+  passWidth(x: number, z: number, dx: number, dz: number, floor = 0) { return this.grids[floor].passWidth(x, z, dx, dz); }
+  setDanger(x: number, z: number, r: number, floor = 0) { this.grids.forEach((g, i) => g.setDanger(x, z, i === floor ? r : 0)); }
   applyFootprint(floor: number, rect: FootprintRect, delta: 1 | -1) { this.grids[floor].applyFootprint(rect, delta); }
   buildClearance() { this.grids.forEach((g) => g.buildClearance()); }
 

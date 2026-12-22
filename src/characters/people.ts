@@ -2,12 +2,13 @@
 // （站立 / 行走 / 跑步 / 坐下 / 跌倒 / 起身），沿 A* 路径在房间和楼层之间走动（上下楼梯），
 // 按各自作息切换活动地点；疏散时改为跑向安全出口。
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { retargetClip } from './retarget.js';
-import { roomAt, floorOfY } from '../scene/layout.js';
+import { LANDMARKS, floorOfY, inRoom, roomAt, type RoomAnchorX, type RoomAnchorZ } from '../scene/layout.js';
 import { setInfo, sectionPlane } from '../scene/common.js';
+import type { NavPoint, NavWorld } from '../systems/nav.js';
 import intruderUrl from '../assets/models/intruder.glb?url';
 import momUrl from '../assets/models/mom.glb?url';
 import girlUrl from '../assets/models/girl.glb?url';
@@ -33,27 +34,45 @@ const ANIM_URLS = {
   sit: animSitUrl, fall: animFallUrl, standUp: animStandUpUrl,
 };
 
-// 各人的日常活动地点：楼层、位置、活动内容、停留时间（秒）
-const MOM = [
-  { f: 0, x: 6.2, z: -2.45, act: '在厨房备餐', stay: 12 }, { f: 0, x: 6.0, z: -4.1, act: '在厨房准备食材', stay: 6 },
-  { f: 0, x: 2.35, z: -3.86, act: '在餐厅吃饭', stay: 14, sit: true, yaw: 0 },
-  { f: 0, x: -6.0, z: 3.1, act: '在客厅看电视', stay: 10 },
-  { f: 0, x: -5.8, z: 0.25, act: '在设备间洗衣服', stay: 6 }, { f: 1, x: -5.3, z: -2.6, act: '在主卧休息', stay: 8 },
-  { f: 1, x: 0.4, z: 2.3, act: '在起居室看书', stay: 8 }, { f: 1, x: -5.6, z: 3.6, act: '在书房办公', stay: 10 },
-  { f: 0, x: 4.5, z: 3.5, act: '在老人房陪伴老人', stay: 6 },
+// 各人的日常活动地点：按房间相对坐标与餐椅地标推导（改户型时自动跟随）
+const spot = (
+  roomId: string,
+  ax: RoomAnchorX,
+  az: RoomAnchorZ,
+  act: string,
+  stay: number,
+  extra?: { sit?: boolean; yaw?: number },
+): ScheduleItem => {
+  const s = inRoom(roomId, ax, az);
+  return { f: s.floor, x: s.x, z: s.z, act, stay, ...extra };
+};
+
+const MOM: readonly ScheduleItem[] = [
+  spot('kitchen', { fromE: 1.3 }, { fromS: 1.45 }, '在厨房备餐', 12),
+  spot('kitchen', { fromCX: 0 }, { fromN: 1.4 }, '在厨房准备食材', 6),
+  { f: 0, x: LANDMARKS.diningChairs[0].x, z: LANDMARKS.diningChairs[0].z, act: '在餐厅吃饭', stay: 14, sit: true, yaw: LANDMARKS.diningChairs[0].yaw },
+  spot('living', { fromW: 1.5 }, { fromCZ: -0.05 }, '在客厅看电视', 10),
+  spot('utility', { fromW: 1.7 }, { fromS: 0.55 }, '在设备间洗衣服', 6),
+  spot('master', { fromW: 2.2 }, { fromS: 1.6 }, '在主卧休息', 8),
+  spot('family', { fromCX: 0.4 }, { fromN: 1.5 }, '在起居室看书', 8),
+  spot('study', { fromW: 1.9 }, { fromS: 1.9 }, '在书房办公', 10),
+  spot('elder', { fromW: 1.5 }, { fromN: 2.1 }, '在老人房陪伴老人', 6),
 ];
-const GIRL = [
-  { f: 1, x: 5.8, z: -3.6, act: '在儿童房学习', stay: 12 }, { f: 1, x: 5.0, z: -2.8, act: '在儿童房玩耍', stay: 6 },
-  { f: 1, x: 0.4, z: 3.2, act: '在起居室看电视', stay: 8 }, { f: 1, x: 0.0, z: 6.2, act: '在阳台晒太阳', stay: 6 },
-  { f: 1, x: 2.3, z: -2.5, act: '在二层卫生间洗漱', stay: 5 },
-  { f: 0, x: 3.15, z: -3.86, act: '在餐厅吃饭', stay: 12, sit: true, yaw: 0 },
-  { f: 0, x: -1.6, z: 3.4, act: '在客厅玩耍', stay: 6 },
+const GIRL: readonly ScheduleItem[] = [
+  spot('kid', { fromW: 2.5 }, { fromN: 1.9 }, '在儿童房学习', 12),
+  spot('kid', { fromW: 1.7 }, { fromS: 1.8 }, '在儿童房玩耍', 6),
+  spot('family', { fromCX: 0.4 }, { fromCZ: 0.05 }, '在起居室看电视', 8),
+  spot('balcony', { fromCX: 0 }, { fromN: 0.7 }, '在阳台晒太阳', 6),
+  spot('bath2', { fromW: 1.3 }, { fromS: 1.5 }, '在二层卫生间洗漱', 5),
+  { f: 0, x: LANDMARKS.diningChairs[1].x, z: LANDMARKS.diningChairs[1].z, act: '在餐厅吃饭', stay: 12, sit: true, yaw: LANDMARKS.diningChairs[1].yaw },
+  spot('living', { fromE: 1.6 }, { fromS: 2.1 }, '在客厅玩耍', 6),
 ];
-const GRANDMA = [
-  { f: 0, x: 4.4, z: 3.5, act: '在老人房休息', stay: 14 }, { f: 0, x: -6.0, z: 3.6, act: '在客厅看电视', stay: 12 },
-  { f: 0, x: 2.35, z: -2.34, act: '在餐厅吃饭', stay: 16, sit: true, yaw: Math.PI },
-  { f: 0, x: 4.6, z: 0.4, act: '在卫生间', stay: 5 },
-  { f: 0, x: 1.4, z: 1.6, act: '在门厅散步', stay: 4 },
+const GRANDMA: readonly ScheduleItem[] = [
+  spot('elder', { fromW: 1.4 }, { fromN: 2.1 }, '在老人房休息', 14),
+  spot('living', { fromW: 1.5 }, { fromS: 1.9 }, '在客厅看电视', 12),
+  { f: 0, x: LANDMARKS.diningChairs[2].x, z: LANDMARKS.diningChairs[2].z, act: '在餐厅吃饭', stay: 16, sit: true, yaw: LANDMARKS.diningChairs[2].yaw },
+  spot('bath1', { fromW: 1.6 }, { fromS: 1.0 }, '在卫生间', 5),
+  spot('hall1', { fromW: 1.4 }, { fromN: 2.6 }, '在门厅散步', 4),
 ];
 
 /** 换色参数：色相范围 fromHue 内的像素换成 toHue，亮度乘 light */
@@ -88,15 +107,15 @@ interface GoToOptions {
 /**
  * 贴图换色：把色相在 fromHue 范围内、饱和度较高的像素换成 toHue（HSL 颜色空间中只改色相和亮度）。
  */
-function recolorTexture(tex, fromHue, toHue, lightMul = 0.9) {
-  const img = tex.image;
+function recolorTexture(tex: THREE.Texture, fromHue: readonly [number, number], toHue: number, lightMul = 0.9): THREE.CanvasTexture {
+  const img = tex.image as HTMLImageElement | HTMLCanvasElement | ImageBitmap;
   const c = document.createElement('canvas');
   c.width = img.width; c.height = img.height;
   const g = c.getContext('2d', { willReadFrequently: true })!;
   g.drawImage(img, 0, 0);
   const data = g.getImageData(0, 0, c.width, c.height);
   const d = data.data;
-    const col = new THREE.Color(), hsl = { h: 0, s: 0, l: 0 };
+  const col = new THREE.Color(), hsl = { h: 0, s: 0, l: 0 };
   for (let i = 0; i < d.length; i += 4) {
     col.setRGB(d[i] / 255, d[i + 1] / 255, d[i + 2] / 255);
     col.getHSL(hsl);
@@ -113,37 +132,45 @@ function recolorTexture(tex, fromHue, toHue, lightMul = 0.9) {
   return t;
 }
 
+export type PersonPose = 'idle' | 'walk' | 'run' | 'sit';
+export type PersonMode = 'routine' | 'evacuate' | 'stop' | 'fallen' | 'player';
+
 export class Person {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare actions: any;
-  declare activity: any;
-  declare body: any;
-  declare current: any;
-  declare fallSettled: any;
-  declare fallTarget: any;
-  declare fallT: any;
-  declare floor: any;
-  declare idleStop: any;
-  declare lastIndex: any;
-  declare mixer: any;
-  declare mode: any;
-  declare name: any;
-  declare nav: any;
-  declare object: any;
-  declare onArrive: any;
-  declare path: any;
-  declare pose: any;
-  declare room: any;
-  declare running: any;
-  declare schedule: any;
+  actions: Record<string, THREE.AnimationAction>;
+  activity: string;
+  body: THREE.Object3D;
+  current: THREE.AnimationAction | null;
+  fallSettled: boolean;
+  fallTarget: number;
+  fallT: number;
+  floor: number;
+  idleStop = 0;
+  lastIndex: number;
+  mixer: THREE.AnimationMixer;
+  mode: PersonMode;
+  name: string;
+  nav: NavWorld;
+  object: THREE.Group;
+  onArrive: (() => void) | null;
+  path: NavPoint[];
+  pose: PersonPose;
+  room: string | null;
+  running = false;
+  schedule: readonly ScheduleItem[];
   reservedSeat?: { x: number; z: number; floor: number };
-  declare waitTimer: any;
-  declare walkSpeed: any;
-  declare standTimer: ReturnType<typeof setTimeout> | undefined;
+  waitTimer: number;
+  walkSpeed: number;
+  standTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly ownedTextures: THREE.Texture[] = [];
 
-  constructor(name, model, clips, nav, { scale = 1, tint = null, speed = 1.1, schedule = [], role = '' }: PersonOptions = {}) {
+  constructor(
+    name: string,
+    model: THREE.Object3D,
+    clips: Record<string, THREE.AnimationClip>,
+    nav: NavWorld,
+    { scale = 1, tint = null, speed = 1.1, schedule = [], role = '' }: PersonOptions = {},
+  ) {
     this.name = name;
     this.nav = nav;
     this.schedule = schedule;
@@ -154,11 +181,13 @@ export class Person {
     this.body.scale.setScalar(scale);
     this.object.add(this.body);
     this.body.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.receiveShadow = true;
-        o.frustumCulled = false;
-        const m = o.material.clone();
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) {
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        const srcMat = (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material) as THREE.MeshStandardMaterial;
+        const m = srcMat.clone();
         if (tint && m.map) {
           m.map = recolorTexture(m.map, tint.fromHue, tint.toHue, tint.light);
           this.ownedTextures.push(m.map);
@@ -175,7 +204,7 @@ export class Person {
         }
         m.clippingPlanes = [sectionPlane]; // 分层查看时，上层的人物也会被剖切隐藏
         this.ownedMaterials.push(m);
-        o.material = m;
+        mesh.material = m;
       }
     });
     this.mixer = new THREE.AnimationMixer(this.body);
@@ -204,7 +233,7 @@ export class Person {
     });
   }
 
-  play(name, fade = 0.3) {
+  play(name: string, fade = 0.3) {
     const next = this.actions[name];
     if (!next || this.current === next) return;
     next.reset().play();
@@ -212,7 +241,7 @@ export class Person {
     this.current = next;
   }
 
-  setPosition(x, z, floor = this.floor, y) {
+  setPosition(x: number, z: number, floor = this.floor, y?: number) {
     this.floor = floor;
     this.object.position.set(x, (y ?? floor * 3.2) + 0.02, z);
   }
@@ -220,7 +249,7 @@ export class Person {
   get z() { return this.object.position.z; }
 
   /** 规划路线并走过去；floor 为目标楼层 */
-  goTo(x, z, { floor = this.floor, run = false, avoidDanger = false, onArrive = null }: GoToOptions = {}) {
+  goTo(x: number, z: number, { floor = this.floor, run = false, avoidDanger = false, onArrive = null }: GoToOptions = {}) {
     const p = this.nav.findPath({ x: this.x, z: this.z, floor: this.floor }, { x, z, floor }, { avoidDanger });
     if (!p) return false;
     this.path = p.slice(1);
@@ -280,7 +309,7 @@ export class Person {
   }
 
   /** 一键复位用：立即回到指定位置，取消跌倒、路线和待执行的回调，恢复为给定的状态 */
-  resetTo(x: number, z: number, floor: number, { visible = true, mode = 'routine' }: { visible?: boolean; mode?: string } = {}) {
+  resetTo(x: number, z: number, floor: number, { visible = true, mode = 'routine' }: { visible?: boolean; mode?: PersonMode } = {}) {
     clearTimeout(this.standTimer);
     this.fallT = 0; this.fallTarget = 0; this.fallSettled = false;
     this.body.rotation.x = 0; this.body.position.y = 0;
@@ -309,7 +338,7 @@ export class Person {
     this.onArrive = null;
   }
 
-  update(dt) {
+  update(dt: number) {
     // 跌倒：真实跌倒动画自然播到躺倒姿势；没有动画时退回绕 x 轴倒下
     if (this.fallTarget !== this.fallT) {
       this.fallT += Math.sign(this.fallTarget - this.fallT) * Math.min(Math.abs(this.fallTarget - this.fallT), dt * 2.2);
@@ -401,19 +430,18 @@ export class Person {
 }
 
 export class People {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare all: any;
-  declare girl: any;
-  declare grandma: any;
-  declare intruder: any;
-  declare list: any;
-  declare mom: any;
+  all: Person[] = [];
+  declare girl: Person;
+  declare grandma: Person;
+  declare intruder: Person;
+  list: Person[];
+  declare mom: Person;
   declare player: Person;
-  declare nav: any;
-  declare paused: any;
-  declare scene: any;
+  nav: NavWorld;
+  paused: boolean;
+  scene: THREE.Object3D;
 
-  constructor(scene, nav) {
+  constructor(scene: THREE.Object3D, nav: NavWorld) {
     this.scene = scene;
     this.nav = nav;
     this.list = [];
@@ -423,7 +451,7 @@ export class People {
   async load() {
     const tLoad = performance.now();
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-    const clipOf = (g, name) => g.animations.find((a) => a.name === name);
+    const clipOf = (g: GLTF, name: string) => g.animations.find((a) => a.name === name);
 
     // 角色模型 + 6 段动作 GLB 一次性并发解码（合并原两段串行 await 缩短冷启动）
     const allUrls = [momUrl, girlUrl, grandmaUrl, intruderUrl, ...Object.values(ANIM_URLS)];
@@ -434,7 +462,7 @@ export class People {
     console.debug('[people] 模型与动作解码耗时', Math.round(tDecoded - tLoad), 'ms');
 
     // 动作名 → 动画片段
-    const srcClips: Record<string, any> = {};
+    const srcClips: Record<string, THREE.AnimationClip> = {};
     for (const g of animGlbs) {
       for (const c of g.animations) srcClips[c.name] = c;
     }
@@ -455,17 +483,17 @@ export class People {
     const animKeyToName = (key: string) => (key === 'standUp' ? 'StandUp' : key.charAt(0).toUpperCase() + key.slice(1));
 
     // 妈妈：动作原始就属于这套骨架，直接绑定，精度最高
-    const momClips = {};
+    const momClips: Record<string, THREE.AnimationClip> = {};
     for (const key of Object.keys(ANIM_URLS)) {
       const src = srcClips[animKeyToName(key)];
       if (src) momClips[key] = src;
     }
 
     /** 把 6 段动作重定向到其他角色模型上，得到该角色自己的一套动作 */
-    const retargetFor = (gltf, yaw) => {
+    const retargetFor = (gltf: GLTF, yaw: number): Record<string, THREE.AnimationClip> => {
       const tgtT = clipOf(gltf, 'TPose');
       if (!tgtT) throw new Error('角色模型缺少 TPose 动画，重定向无法进行');
-      const out = {};
+      const out: Record<string, THREE.AnimationClip> = {};
       for (const key of Object.keys(ANIM_URLS)) {
         const src = srcClips[animKeyToName(key)];
         if (src) out[key] = retargetClip(srcRoot, src, srcT, gltf.scene, tgtT, yaw);
@@ -491,10 +519,11 @@ export class People {
     this.girl = new Person('女儿', girlG.scene, girlClips, this.nav, { scale: 0.72, schedule: GIRL, role: '主要在二层儿童房、起居室活动' });
     this.grandma = new Person('奶奶', grandmaG.scene, grandmaClips, this.nav, { scale: 0.92, speed: 0.7, schedule: GRANDMA, role: '行动较慢，只在一层活动（适老设计的主要服务对象）' });
     this.intruder = new Person('陌生人', intruderG.scene, intruderClips, this.nav, { scale: 1.02, schedule: [], role: '入侵检测演示用的陌生人' });
-    this.mom.setPosition(-6.0, 3.1, 0);
-    this.girl.setPosition(5.8, -3.6, 1);
-    this.grandma.setPosition(4.4, 3.5, 0);
-    this.intruder.setPosition(16, -12, 0);
+    const homes = LANDMARKS.peopleHomes;
+    this.mom.setPosition(homes.mom.x, homes.mom.z, homes.mom.floor);
+    this.girl.setPosition(homes.girl.x, homes.girl.z, homes.girl.floor);
+    this.grandma.setPosition(homes.grandma.x, homes.grandma.z, homes.grandma.floor);
+    this.intruder.setPosition(homes.intruder.x, homes.intruder.z, homes.intruder.floor);
     this.intruder.mode = 'stop';
     this.intruder.object.visible = false;
     this.list.push(this.mom, this.girl, this.grandma);
@@ -503,7 +532,7 @@ export class People {
     return this;
   }
 
-  update(dt) {
+  update(dt: number) {
     if (this.paused) return;
     for (const p of this.all) p.update(dt);
   }

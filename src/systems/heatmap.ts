@@ -3,49 +3,60 @@
 // 贴图用 Canvas 绘制：每个房间先填充该房间数值对应的颜色，再在空调、窗户、灶台等位置画径向渐变表示局部差异，
 // 每个房间单独裁剪绘制，数值不会"穿墙"。活动热力图则由人员位置累积的密度场生成。
 import * as THREE from 'three';
-import { INDOOR_ROOMS, EXT, WALL_T, FLOORS } from '../scene/layout.js';
+import { INDOOR_ROOMS, EXT, WALL_T, FLOORS, type Room } from '../scene/layout.js';
 import { sectionPlane } from '../scene/common.js';
 
 const PX = 24; // 每米多少像素
 
 /** 数值归一化到 0~1 后映射成颜色（5 段线性插值） */
-export function colorMap(t) {
+export function colorMap(t: number): [number, number, number] {
   t = Math.min(1, Math.max(0, t));
   const stops: [number, [number, number, number]][] = [[0, [40, 80, 220]], [0.25, [40, 190, 230]], [0.5, [60, 200, 90]], [0.75, [250, 220, 50]], [1, [230, 50, 40]]];
   for (let i = 1; i < stops.length; i++) {
     if (t <= stops[i][0]) {
       const [t0, c0] = stops[i - 1], [t1, c1] = stops[i];
       const f = (t - t0) / (t1 - t0);
-      return c0.map((v, k) => Math.round(v + (c1[k] - v) * f));
+      return [
+        Math.round(c0[0] + (c1[0] - c0[0]) * f),
+        Math.round(c0[1] + (c1[1] - c0[1]) * f),
+        Math.round(c0[2] + (c1[2] - c0[2]) * f),
+      ];
     }
   }
   return stops[stops.length - 1][1];
 }
 
+export interface HeatmapSource {
+  room: string;
+  x: number;
+  z: number;
+  r: number;
+  value: number;
+}
+
 /** 每层一张热力图（floor = 0 或 1） */
 export class Heatmap {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare canvas: any;
-  declare cell: any;
-  declare density: any;
-  declare dh: any;
-  declare dw: any;
-  declare floor: any;
-  declare g: any;
-  declare h: any;
-  declare mesh: any;
-  declare rooms: any;
-  declare texture: any;
-  declare w: any;
+  canvas: HTMLCanvasElement;
+  cell: number;
+  density: Float32Array;
+  dh: number;
+  dw: number;
+  floor: number;
+  g: CanvasRenderingContext2D;
+  h: number;
+  mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  rooms: Room[];
+  texture: THREE.CanvasTexture;
+  w: number;
 
-  constructor(scene, floor = 0) {
+  constructor(scene: THREE.Object3D, floor = 0) {
     this.floor = floor;
     this.rooms = INDOOR_ROOMS.filter((r) => r.floor === floor);
     this.w = (EXT.x1 - EXT.x0) * PX;
     this.h = (EXT.z1 - EXT.z0) * PX;
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.w; this.canvas.height = this.h;
-    this.g = this.canvas.getContext('2d');
+    this.g = this.canvas.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
     const geo = new THREE.PlaneGeometry(EXT.x1 - EXT.x0, EXT.z1 - EXT.z0);
@@ -64,10 +75,10 @@ export class Heatmap {
   }
 
   // 世界坐标 → 画布像素
-  px(x) { return (x - EXT.x0) * PX; }
-  pz(z) { return (z - EXT.z0) * PX; }
+  px(x: number) { return (x - EXT.x0) * PX; }
+  pz(z: number) { return (z - EXT.z0) * PX; }
 
-  roomClip(r) {
+  roomClip(r: Room) {
     const g = this.g;
     g.save();
     g.beginPath();
@@ -79,11 +90,11 @@ export class Heatmap {
    * 绘制环境参数热力图。
    * values: { roomId: 数值 }；sources: [{x,z,r,value}] 局部源（空调出风口、打开的窗、灶台）
    */
-  drawField(metric, values, sources) {
+  drawField(metric: { min: number; max: number }, values: Record<string, number>, sources: readonly HeatmapSource[]) {
     const g = this.g;
     g.clearRect(0, 0, this.w, this.h);
-    const norm = (v) => (v - metric.min) / (metric.max - metric.min);
-    const css = (v, a = 1) => { const [r, gg, b] = colorMap(norm(v)); return `rgba(${r},${gg},${b},${a})`; };
+    const norm = (v: number) => (v - metric.min) / (metric.max - metric.min);
+    const css = (v: number, a = 1) => { const [r, gg, b] = colorMap(norm(v)); return `rgba(${r},${gg},${b},${a})`; };
     for (const r of this.rooms) {
       const v = values[r.id];
       this.roomClip(r);
@@ -106,7 +117,7 @@ export class Heatmap {
   clearDensity() { this.density.fill(0); }
 
   /** 在 (x,z) 处累加一个高斯"印章"，weight 为停留权重 */
-  addActivity(x, z, weight = 1, radius = 0.6) {
+  addActivity(x: number, z: number, weight = 1, radius = 0.6) {
     const c = this.cell, R = Math.ceil(radius / c * 2);
     const ci = Math.floor((x - EXT.x0) / c), cj = Math.floor((z - EXT.z0) / c);
     for (let j = cj - R; j <= cj + R; j++) for (let i = ci - R; i <= ci + R; i++) {
@@ -145,8 +156,8 @@ export class Heatmap {
   }
 
   /** 每个房间的活动量占比（raw = true 时返回未归一化的累计量，便于两层合并） */
-  roomShares(raw = false) {
-    const sums = {};
+  roomShares(raw = false): Record<string, number> {
+    const sums: Record<string, number> = {};
     let total = 0;
     for (const r of this.rooms) sums[r.id] = 0;
     for (let j = 0; j < this.dh; j++) for (let i = 0; i < this.dw; i++) {

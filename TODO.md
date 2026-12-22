@@ -97,8 +97,8 @@
 
 ### 7. 代码维护
 
-- [ ] 把户型相关的散落坐标（教程 4.3 的清单）逐步收进 `layout.ts`，改为按房间相对位置计算。户型任务做的时候顺手改最省事。
-- [ ] 开启 `noImplicitAny`。12 月 3 日实测有 614 处错误，最多的是 `src/scene/house.ts`（91 处）、`src/systems/nav.ts`（55 处）和 `src/scene/environment.ts`（45 处）。不影响评分，放到交付之后或空档时做。
+- [x] 把户型相关的散落坐标（教程 4.3 的清单）收进 `layout.ts`，改为按房间与地标相对位置计算（commit `704db19`，改 `src/scene/layout.ts` 及 17 个调用文件，新增 `requireRoom` / `inRoom` / `openingById` 及室外/地标常量，前后快照校验 213 模块、55 处导航占地、38 处洞口、双层导航网格与 11 个预设视角均 0 偏移）。全套验收均 0 报错：`typecheck`、`build`、`offline_check`、`tour`（34/34，46.6 FPS）、`overlap_check`、`float_check`、`points_check`（25/25）、`evac_check`（409/409）、`asset_check`（47/47，199,520 面）、`interact`（25/25）、`rebuild_check`（三轮一致：几何体 1089 / 纹理 248 / 导航占地 55 / 场景模块 213）与 `repeat_check`（3 轮复位严格项 0 差异，游离几何体 12 → 12 → 12）。
+- [x] 开启 `noImplicitAny`（commit `1a94633`，移除 `tsconfig.json` 中的 `noImplicitAny: false` 启用完整 `strict` 检查，补全 `src/` 下 31 个文件的显式类型、消除全部 604 处隐式 `any`，并修复 `src/features/safety.ts` 中 `StatusPins` 误读 `d.info?.category` 改为 `d.module.info?.category`，使 41 个安全与消防状态标记正常挂载）。已在 `1a94633` 及后续 `704db19` 上通过 `typecheck`、`build` 与全套浏览器回归（0 报错）。
 - [x] 户型、资产和人物改完后，同步更新 README 第四、五节和《代码说明》。
 
 ## 已完成的地基（12 月 3 日）

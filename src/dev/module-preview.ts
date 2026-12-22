@@ -769,7 +769,7 @@ function localizePreviewGeometry(root: THREE.Object3D): void {
       }
       if (source.index) geometry.setIndex(copyBufferAttribute(source.index));
       for (const [name, attributes] of Object.entries(source.morphAttributes)) {
-        geometry.morphAttributes[name] = attributes.map((attribute) => copyBufferAttribute(attribute as THREE.BufferAttribute | THREE.InterleavedBufferAttribute));
+        (geometry.morphAttributes as Record<string, (THREE.BufferAttribute | THREE.InterleavedBufferAttribute)[]>)[name] = attributes.map((attribute) => copyBufferAttribute(attribute as THREE.BufferAttribute | THREE.InterleavedBufferAttribute));
       }
       geometry.morphTargetsRelative = source.morphTargetsRelative;
       for (const group of source.groups) geometry.addGroup(group.start, group.count, group.materialIndex);

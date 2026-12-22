@@ -20,9 +20,9 @@ echarts.use([
   CanvasRenderer,
 ]);
 
-type Refreshable<T extends HTMLElement = HTMLElement> = T & { refresh(): void };
-type ChartContainer = HTMLDivElement & { getChart(): echarts.ECharts; _chart?: echarts.ECharts };
-type LogContainer = HTMLDivElement & {
+export type Refreshable<T extends HTMLElement = HTMLElement> = T & { refresh(): void };
+export type ChartContainer = HTMLDivElement & { getChart(): echarts.ECharts; _chart?: echarts.ECharts };
+export type LogContainer = HTMLDivElement & {
   add(time: string, text: string, cls?: string): void;
   clear(): void;
   _onAdd?: (time: string, text: string, cls: string) => void;
@@ -192,12 +192,12 @@ export function collapsibleLog(title: string, box: LogContainer) {
   return drawer;
 }
 
-export function button(label, onClick, cls = '') {
+export function button(label: string, onClick: (e: MouseEvent) => void, cls = '') {
   return el('button', { class: 'btn ' + cls, onclick: onClick }, label);
 }
 
 /** 一组互斥按钮（如场景模式），返回容器，调用 set(value) 可更新高亮 */
-export function buttonGroup(options, get, set) {
+export function buttonGroup<T>(options: readonly { label: string; value: T }[], get: () => T, set: (value: T) => void) {
   const box = el('div', { class: 'btns' }) as Refreshable<HTMLDivElement>;
   const refresh = () => [...box.children].forEach((b, i) => b.classList.toggle('on', options[i].value === get()));
   options.forEach((o) => box.append(button(o.label, () => { set(o.value); refresh(); })));
@@ -206,7 +206,7 @@ export function buttonGroup(options, get, set) {
   return box;
 }
 
-export function toggle(label, get, set) {
+export function toggle(label: string, get: () => boolean, set: (value: boolean) => void) {
   const input = el('input', { type: 'checkbox' });
   input.checked = !!get();
   input.addEventListener('change', () => set(input.checked));
@@ -215,20 +215,28 @@ export function toggle(label, get, set) {
   return row;
 }
 
-export function slider(label, min, max, step, get, set, fmt = (v) => v) {
+export function slider(
+  label: string,
+  min: number,
+  max: number,
+  step: number,
+  get: () => number,
+  set: (value: number) => void,
+  fmt: (value: number) => string | number = (v) => v,
+) {
   const input = el('input', { type: 'range', min, max, step });
-  input.value = get();
-  const val = el('span', { class: 'val' }, fmt(get()));
-  input.addEventListener('input', () => { set(+input.value); val.textContent = fmt(+input.value); });
+  input.value = String(get());
+  const val = el('span', { class: 'val' }, String(fmt(get())));
+  input.addEventListener('input', () => { set(+input.value); val.textContent = String(fmt(+input.value)); });
   const row = el('div', { class: 'row' }, el('label', {}, label), input, val) as Refreshable<HTMLDivElement>;
-  row.refresh = () => { input.value = get(); val.textContent = fmt(get()); };
+  row.refresh = () => { input.value = String(get()); val.textContent = String(fmt(get())); };
   return row;
 }
 
-export function select(label, options, get, set) {
+export function select<T extends string>(label: string, options: readonly { label: string; value: T }[], get: () => T, set: (value: T) => void) {
   const s = el('select', {}, ...options.map((o) => el('option', { value: o.value }, o.label)));
   s.value = get();
-  s.addEventListener('change', () => set(s.value));
+  s.addEventListener('change', () => set(s.value as T));
   const row = el('div', { class: 'row' }, el('label', {}, label), s) as Refreshable<HTMLDivElement>;
   row.refresh = () => { s.value = get(); };
   return row;
@@ -238,7 +246,7 @@ export function select(label, options, get, set) {
  * 数值卡片组：items = [{k:'标题', v:()=>数值字符串, unit}]
  * 返回的容器有 refresh() 方法，每隔一段时间调用一次刷新数值。
  */
-export function stats(items, cols = 2) {
+export function stats(items: readonly { k: string; v: () => string | number; unit?: string }[], cols = 2) {
   const box = el('div', { class: 'stats' + (cols === 3 ? ' three' : '') }) as Refreshable<HTMLDivElement>;
   const vals = items.map((it) => {
     const v = el('div', { class: 'v' });
@@ -308,14 +316,14 @@ export function logBox() {
   return box;
 }
 
-export function hint(text) {
+export function hint(text: string) {
   const d = el('div', { class: 'hint' });
   d.innerHTML = text;
   return d;
 }
 
 /** 顶部弹出提示 */
-export function toast(text, cls = '', ms = 2600) {
+export function toast(text: string, cls = '', ms = 2600) {
   const t = el('div', { class: cls }, text);
   document.getElementById('toast')?.append(t);
   setTimeout(() => t.remove(), ms);

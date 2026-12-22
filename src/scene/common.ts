@@ -13,7 +13,7 @@ export const sectionPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100);
  * 这里把每个面的 UV 乘以该面的真实边长 / 贴图代表的边长，使纹理密度处处相同。
  * BoxGeometry 的 6 个面依次是 +x, -x, +y, -y, +z, -z，每个面 4 个顶点。
  */
-export function worldBoxUV(geo, w, h, d, tile = 1) {
+export function worldBoxUV<T extends THREE.BufferGeometry>(geo: T, w: number, h: number, d: number, tile = 1): T {
   const uv = geo.attributes.uv;
   if (!uv) return geo;
   const faceSize = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
@@ -29,7 +29,7 @@ export function worldBoxUV(geo, w, h, d, tile = 1) {
 }
 
 /** 平面（PlaneGeometry）的 UV 同样按真实尺寸缩放 */
-export function worldPlaneUV(geo, w, h, tile = 1) {
+export function worldPlaneUV<T extends THREE.BufferGeometry>(geo: T, w: number, h: number, tile = 1): T {
   const uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / tile, uv.getY(i) * h / tile);
   uv.needsUpdate = true;
@@ -38,7 +38,17 @@ export function worldPlaneUV(geo, w, h, tile = 1) {
 
 // ---------------- 材质库 ----------------
 // name -> 参数。map 是 textures.js 里的纹理名，它自带 worldSize，用来算 UV 缩放。
-const defs = {
+interface MaterialDef extends Omit<THREE.MeshPhysicalMaterialParameters, 'map' | 'normalScale' | 'roughnessMap'> {
+  map?: string;
+  section?: boolean;
+  normal?: number;
+  normalScale?: number;
+  aoIntensity?: number;
+  roughnessMap?: boolean;
+  physical?: boolean;
+}
+
+const defs: Record<string, MaterialDef> = {
   wallPaint: { map: 'wallPaint', normal: 0.35, normalScale: 0.28, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
   wallHall: { map: 'wallHall', normal: 0.35, normalScale: 0.25, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
   wallPlaster: { map: 'wallPlaster', normal: 0.5, normalScale: 0.36, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
@@ -123,21 +133,21 @@ const defs = {
   water: { color: 0x3d7ea6, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.8 },
   stone: { map: 'exteriorWall', normalScale: 0.85, aoIntensity: 0.70, color: 0xc2bcb2, roughness: 1.0, metalness: 0 },
 };
-const mats = new Map();
+const mats = new Map<string, THREE.MeshStandardMaterial>();
 const aoMats = new Map<string, THREE.MeshStandardMaterial>();
 const sectionMaterials = new Set<THREE.MeshStandardMaterial>();
-const sharedMaterials = new WeakSet();
-const sharedGeometries = new WeakSet();
-const sharedTextures = new WeakSet();
+const sharedMaterials = new WeakSet<THREE.Material>();
+const sharedGeometries = new WeakSet<THREE.BufferGeometry>();
+const sharedTextures = new WeakSet<THREE.Texture>();
 let sectionDoubleSided = false;
 
 /** 取材质（同名共享一个实例）。带 section 标记的建筑材质会被剖切平面裁剪 */
-export function mat(name) {
-  if (mats.has(name)) return mats.get(name);
+export function mat(name: string): THREE.MeshStandardMaterial {
+  if (mats.has(name)) return mats.get(name)!;
   const d = defs[name];
   if (!d) throw new Error('未知材质: ' + name);
   const { map, section, normal, normalScale, aoIntensity, roughnessMap, physical, ...rest } = d;
-  const m = physical ? new THREE.MeshPhysicalMaterial(rest) : new THREE.MeshStandardMaterial(rest);
+  const m: THREE.MeshStandardMaterial = physical ? new THREE.MeshPhysicalMaterial(rest) : new THREE.MeshStandardMaterial(rest);
   const pbr = map ? getPbrSet(map) : null;
   if (pbr) {
     // 真实 CC0 PBR+ORM 贴图组：单张线性 ORM 同时驱动 aoMap(channel=0) / roughnessMap / metalnessMap，共享显存实例
@@ -213,44 +223,62 @@ export function markSharedMaterial(material: THREE.Material | null | undefined) 
 }
 
 /** Mark cached model resources as shared so disposing one clone cannot break other instances. */
-export function markSharedResources(root) {
+export function markSharedResources<T extends THREE.Object3D>(root: T): T {
   root.traverse((object) => {
-    if (object.geometry) sharedGeometries.add(object.geometry);
-    for (const material of (Array.isArray(object.material) ? object.material : [object.material])) {
-      if (material) {
-        sharedMaterials.add(material);
-        for (const value of Object.values(material as any) as any[]) if (value?.isTexture) sharedTextures.add(value as object);
+    const mesh = object as THREE.Mesh;
+    if (mesh.geometry) sharedGeometries.add(mesh.geometry);
+    const matList = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+    for (const material of matList) {
+      sharedMaterials.add(material);
+      for (const value of Object.values(material as unknown as Record<string, unknown>)) {
+        if (value && typeof value === 'object' && 'isTexture' in value && (value as THREE.Texture).isTexture) {
+          sharedTextures.add(value as THREE.Texture);
+        }
       }
     }
   });
   return root;
 }
 
-export function markSharedTexture(texture) {
+export function markSharedTexture<T extends THREE.Texture | null | undefined>(texture: T): T {
   if (texture) sharedTextures.add(texture);
   return texture;
 }
 
-export function isSharedMaterial(material) { return sharedMaterials.has(material); }
-export function isSharedGeometry(geometry) { return sharedGeometries.has(geometry); }
-export function isSharedTexture(texture) { return sharedTextures.has(texture); }
+export function isSharedMaterial(material: THREE.Material): boolean { return sharedMaterials.has(material); }
+export function isSharedGeometry(geometry: THREE.BufferGeometry): boolean { return sharedGeometries.has(geometry); }
+export function isSharedTexture(texture: THREE.Texture): boolean { return sharedTextures.has(texture); }
 
 /** 该材质贴图对应的世界尺寸（米），没有贴图时返回 1 */
-export function tileOf(material) {
-  return material.map?.userData.worldSize ?? 1;
+export function tileOf(material: THREE.Material): number {
+  const m = material as THREE.MeshStandardMaterial;
+  return (m.map?.userData.worldSize as number | undefined) ?? 1;
 }
 
 /** 新建一个不共享的材质（需要单独改颜色/亮度的物体，如灯、状态灯） */
-export function uniqueMat(params) {
+export function uniqueMat(params?: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial(params);
 }
+
+export type MaterialInput = string | THREE.Material;
 
 /**
  * 创建盒子。x,y,z 是盒子"底面中心"的位置（摆家具时更直观），材质可以是名字或材质对象，
  * 也可以是 6 个面的材质数组。
  */
-export function box(w, h, d, material, x = 0, y = 0, z = 0, { rounded = 0, cast = true, receive = true } = {}) {
-  const m = Array.isArray(material) ? material.map((k) => (typeof k === 'string' ? mat(k) : k)) : typeof material === 'string' ? mat(material) : material;
+export function box(
+  w: number,
+  h: number,
+  d: number,
+  material: MaterialInput | readonly MaterialInput[],
+  x = 0,
+  y = 0,
+  z = 0,
+  { rounded = 0, cast = true, receive = true } = {},
+): THREE.Mesh {
+  const m: THREE.Material | THREE.Material[] = Array.isArray(material)
+    ? material.map((k) => (typeof k === 'string' ? mat(k) : k))
+    : typeof material === 'string' ? mat(material) : material as THREE.Material;
   const first = Array.isArray(m) ? m[0] : m;
   const geo = rounded > 0 ? new RoundedBoxGeometry(w, h, d, 2, Math.min(rounded, w / 2, h / 2, d / 2)) : new THREE.BoxGeometry(w, h, d);
   if (!rounded) worldBoxUV(geo, w, h, d, tileOf(first));
@@ -262,13 +290,22 @@ export function box(w, h, d, material, x = 0, y = 0, z = 0, { rounded = 0, cast 
   return mesh;
 }
 
-function scaleAllUV(geo, su, sv) {
+function scaleAllUV(geo: THREE.BufferGeometry, su: number, sv: number) {
   const uv = geo.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv);
 }
 
 /** 圆柱。x,y,z 为底面中心 */
-export function cylinder(rTop, rBottom, h, material, x = 0, y = 0, z = 0, seg = 24) {
+export function cylinder(
+  rTop: number,
+  rBottom: number,
+  h: number,
+  material: MaterialInput,
+  x = 0,
+  y = 0,
+  z = 0,
+  seg = 24,
+): THREE.Mesh {
   const m = typeof material === 'string' ? mat(material) : material;
   const geo = new THREE.CylinderGeometry(rTop, rBottom, h, seg);
   scaleAllUV(geo, (Math.PI * 2 * Math.max(rTop, rBottom)) / tileOf(m), h / tileOf(m));
@@ -279,17 +316,28 @@ export function cylinder(rTop, rBottom, h, material, x = 0, y = 0, z = 0, seg = 
   return mesh;
 }
 
+export interface SceneObjectInfo {
+  name?: string;
+  category?: string | null;
+  func?: string | null;
+  status?: string | null;
+  maintain?: string | null;
+  room?: string | null;
+  data?: unknown;
+  controls?: unknown;
+}
+
 /**
  * 给物体登记"可点击信息"。点击场景中的物体时，会沿父节点向上找到第一个带 info 的对象并显示。
  * info: { name, category, func, status: 'normal'|'warning'|'fault', maintain, room, data, controls }
  */
-export function setInfo(obj, info) {
+export function setInfo<T extends THREE.Object3D>(obj: T, info: SceneObjectInfo): T {
   obj.userData.info = { status: 'normal', ...info };
   return obj;
 }
 
 /** 物体的包围盒底面投影（用于导航网格标记障碍） */
-export function footprint(obj, pad = 0) {
+export function footprint(obj: THREE.Object3D, pad = 0) {
   obj.updateMatrixWorld(true);
   const b = new THREE.Box3().setFromObject(obj);
   return { x0: b.min.x - pad, x1: b.max.x + pad, z0: b.min.z - pad, z1: b.max.z + pad, y0: b.min.y, y1: b.max.y };

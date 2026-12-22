@@ -3,7 +3,9 @@
 import type { DeviceRegistry } from '../scene/deviceRegistry.js';
 import type { OpeningsService } from '../modules/contracts';
 import type { DeviceStatus } from '../modules/contracts';
+import type { PersonMode } from '../characters/people.js';
 import type { Weather } from '../features/services.js';
+import type { RoomEnvState } from './envModel.js';
 
 interface DeviceSnapshot {
   on?: boolean;
@@ -22,13 +24,13 @@ interface DeviceSnapshot {
   maintain?: string;
 }
 
-interface PersonSnapshot { x: number; z: number; floor: number; visible: boolean; mode: string }
+interface PersonSnapshot { x: number; z: number; floor: number; visible: boolean; mode: PersonMode }
 
 export interface InitialState {
   devices: Map<string, DeviceSnapshot>;
   openings: Map<string, boolean>;
   clock: { hour: number; day: number; weather: Weather; playing: boolean; speed: number };
-  rooms: Record<string, Record<string, number>>;
+  rooms: Record<string, RoomEnvState>;
   tankLevel: number;
   people: PersonSnapshot[];
 }
@@ -38,9 +40,9 @@ export interface ResettableApp {
   devices: { registry: DeviceRegistry };
   openings: OpeningsService;
   clock: { hour: number; day: number; weather: Weather; playing: boolean; speed: number; setTime(h: number): void; setDay(d: number): void; setWeather(w: Weather): void; setPlaying(p: boolean, speed?: number): void };
-  envModel: { rooms: Record<string, Record<string, number>>; extra: Record<string, unknown>; haze: number };
+  envModel: { rooms: Record<string, RoomEnvState>; extra: Record<string, unknown>; haze: number };
   outdoor: { getTankLevel(): number; setTankLevel(level: number): void; showTankSection(visible: boolean): void; setPerimeterAlert(active: boolean): void };
-  people: { all: { x: number; z: number; floor: number; mode: string; object: { visible: boolean }; resetTo(x: number, z: number, floor: number, options: { visible: boolean; mode: string }): void }[] };
+  people: { all: { x: number; z: number; floor: number; mode: PersonMode; object: { visible: boolean }; resetTo(x: number, z: number, floor: number, options: { visible: boolean; mode: PersonMode }): void }[] };
 }
 
 export function captureInitialState(app: ResettableApp): InitialState {

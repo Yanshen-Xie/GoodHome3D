@@ -22,7 +22,7 @@ interface MtlMaterial {
   map_Kd?: string;
 }
 
-export function parseMTL(text) {
+export function parseMTL(text: string): Record<string, MtlMaterial> {
   const out: Record<string, MtlMaterial> = {};
   let cur: MtlMaterial | null = null;
   for (const raw of text.split('\n')) {
@@ -44,7 +44,7 @@ export function parseMTL(text) {
  * Phong 模型的高光指数 Ns（0~1000）越大表面越光滑，这里换算成粗糙度 roughness = sqrt(2/(Ns+2))。
  * 贴图文件名（如 woodGrain.png）映射到本系统的程序化纹理。
  */
-export function toMaterial(m) {
+export function toMaterial(m: MtlMaterial): THREE.MeshStandardMaterial {
   const diffuse = m.Kd ?? [0.8, 0.8, 0.8];
   const params: THREE.MeshStandardMaterialParameters = {
     color: new THREE.Color().setRGB(diffuse[0], diffuse[1], diffuse[2], THREE.SRGBColorSpace),
@@ -65,15 +65,15 @@ export function toMaterial(m) {
  * 解析 OBJ 文本，返回一个 Group，每种材质生成一个 Mesh。
  * 多边形面按"扇形"拆成三角形：(v0,v1,v2), (v0,v2,v3), ...
  */
-export function parseOBJ(text, mtl = {}) {
+export function parseOBJ(text: string, mtl: Record<string, MtlMaterial> = {}): THREE.Group {
   const P: number[] = [], T: number[] = [], N: number[] = [];
-  const buckets = new Map(); // 材质名 -> { pos:[], uv:[], nor:[] }
+  const buckets = new Map<string, { pos: number[]; uv: number[]; nor: number[] }>(); // 材质名 -> { pos:[], uv:[], nor:[] }
   let current = 'default';
   const bucket = () => {
     if (!buckets.has(current)) buckets.set(current, { pos: [], uv: [], nor: [] });
-    return buckets.get(current);
+    return buckets.get(current)!;
   };
-  const ref = (s, arrLen) => { const i = parseInt(s, 10); return i < 0 ? arrLen + i : i - 1; };
+  const ref = (s: string, arrLen: number) => { const i = parseInt(s, 10); return i < 0 ? arrLen + i : i - 1; };
 
   for (const raw of text.split('\n')) {
     const line = raw.trim();
@@ -124,6 +124,6 @@ export function parseOBJ(text, mtl = {}) {
 }
 
 /** 加载一个 OBJ 模型（OBJ 文本 + MTL 文本），返回可反复 clone 的模板 */
-export function loadOBJ(objText, mtlText) {
+export function loadOBJ(objText: string, mtlText?: string): THREE.Group {
   return parseOBJ(objText, parseMTL(mtlText ?? ''));
 }

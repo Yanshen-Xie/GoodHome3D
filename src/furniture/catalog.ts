@@ -1,7 +1,8 @@
 // 室内家具：按房间摆放。家具都用基本几何体组合而成，餐椅、马桶、花盆来自 OBJ 模型（自写解析器加载）。
 // 大件家具会登记到导航网格上作为障碍物，人物走路和疏散时会绕开。
 import * as THREE from 'three';
-import { mat, box, cylinder, setInfo, uniqueMat, markSharedResources } from '../scene/common.js';
+import { mat, box, cylinder, setInfo, uniqueMat, markSharedResources, type MaterialInput } from '../scene/common.js';
+import { LANDMARKS } from '../scene/layout.js';
 import { loadOBJ } from '../loaders/objLoader.js';
 import type { FurnitureFactoryConfig } from './types';
 
@@ -30,9 +31,9 @@ export function models() {
 }
 
 // ---------------- 单件家具 ----------------
-export function group(...children) { const g = new THREE.Group(); children.forEach((c) => g.add(c)); return g; }
+export function group(...children: THREE.Object3D[]) { const g = new THREE.Group(); children.forEach((c) => g.add(c)); return g; }
 
-export function bed(w, l, duvet) {
+export function bed(w: number, l: number, duvet: MaterialInput) {
   const g = group(
     box(w + 0.08, 0.3, l + 0.05, 'woodLight', 0, 0, 0, { rounded: 0.03 }),
     box(w, 0.22, l - 0.05, 'fabricWhite', 0, 0.3, 0.02, { rounded: 0.06 }),
@@ -44,7 +45,7 @@ export function bed(w, l, duvet) {
   return g;
 }
 
-export function sofa(len, fabric = 'fabricGrey') {
+export function sofa(len: number, fabric: MaterialInput = 'fabricGrey') {
   const d = 0.9;
   const g = group(
     box(len, 0.42, d, fabric, 0, 0.05, 0, { rounded: 0.06 }),
@@ -60,14 +61,14 @@ export function sofa(len, fabric = 'fabricGrey') {
   return g;
 }
 
-export function table(w, d, h, top = 'woodLight', legs = 'woodLight') {
+export function table(w: number, d: number, h: number, top: MaterialInput = 'woodLight', legs: MaterialInput = 'woodLight') {
   const g = group(box(w, 0.04, d, top, 0, h - 0.04, 0, { rounded: 0.015 }));
   const lx = w / 2 - 0.06, lz = d / 2 - 0.06;
   for (const [x, z] of [[-lx, -lz], [lx, -lz], [-lx, lz], [lx, lz]]) g.add(box(0.05, h - 0.04, 0.05, legs, x, 0, z));
   return g;
 }
 
-export function cabinet(w, h, d, m = 'woodWhite', doors = 2) {
+export function cabinet(w: number, h: number, d: number, m: MaterialInput = 'woodWhite', doors = 2) {
   const g = group(box(w, h, d, m, 0, 0, 0, { rounded: 0.01 }));
   for (let i = 0; i < doors; i++) {
     const x = -w / 2 + (w / doors) * (i + 0.5);
@@ -97,7 +98,7 @@ export function plant(scale = 1) {
   return g;
 }
 
-export function books(w) {
+export function books(w: number) {
   const g = new THREE.Group();
   const colors = [0x8c3b3b, 0x3b5f8c, 0xd9c27a, 0x4f7a4a, 0xe0e0e0, 0x6b4c7a];
   let x = -w / 2 + 0.03, i = 0;
@@ -111,7 +112,7 @@ export function books(w) {
   return g;
 }
 
-export function bookshelf(w, h) {
+export function bookshelf(w: number, h: number) {
   const d = 0.32;
   const g = group(box(w, h, 0.02, 'woodLight', 0, 0, -d / 2 + 0.01));
   g.add(box(0.03, h, d, 'woodLight', -w / 2 + 0.015, 0, 0), box(0.03, h, d, 'woodLight', w / 2 - 0.015, 0, 0));
@@ -124,7 +125,7 @@ export function bookshelf(w, h) {
   return g;
 }
 
-export function rug(w, d, m = 'rug') {
+export function rug(w: number, d: number, m = 'rug') {
   const geo = new THREE.PlaneGeometry(w, d);
   geo.rotateX(-Math.PI / 2);
   const mesh = new THREE.Mesh(geo, mat(m));
@@ -152,7 +153,7 @@ export function officeChair() {
   return g;
 }
 
-export function grabBar(len, vertical = false) {
+export function grabBar(len: number, vertical = false) {
   const geo = new THREE.CylinderGeometry(0.018, 0.018, len, 10);
   const m = new THREE.Mesh(geo, mat('metal'));
   if (!vertical) m.rotation.z = Math.PI / 2;
@@ -175,7 +176,7 @@ export function bedRail(len = 0.9, h = 0.75) {
 }
 
 // 靠墙安装的连续扶手（走廊、卫生间）。x0/x1 为沿墙起止，axis 为墙方向
-export function wallRail(g, pts, y = 0.85) {
+export function wallRail(g: THREE.Group, pts: readonly (readonly [number, number])[], y = 0.85) {
   for (let i = 0; i < pts.length - 1; i++) {
     const [a, b] = [pts[i], pts[i + 1]];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -188,19 +189,14 @@ export function wallRail(g, pts, y = 0.85) {
   }
 }
 
-export function continuousHallwayRail() {
+export function continuousHallwayRail(railRuns: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = LANDMARKS.hallwayRailRuns) {
   const g = new THREE.Group();
-  for (const pts of [
-    [[-6.2, 0.94], [-3.2, 0.94]],
-    [[2.86, -0.85], [2.86, -0.1]],
-    [[2.86, 1.15], [2.86, 1.55]],
-    [[2.86, 2.75], [2.86, 3.35]],
-  ]) wallRail(g, pts);
+  for (const pts of railRuns) wallRail(g, pts);
   return g;
 }
 
 // 装饰画：画框 + 用 Canvas 生成的抽象画
-export function painting(w, h, seed) {
+export function painting(w: number, h: number, seed: number) {
   const c = document.createElement('canvas'); c.width = 256; c.height = Math.round(256 * h / w);
   const g = c.getContext('2d')!;
   let s = seed * 9301 + 49297;
@@ -350,7 +346,7 @@ export function wallMirror() { return box(0.02, 0.8, 0.7, 'mirror', 0, 0, 0, { c
 
 export const furnitureFactories = {
   bed, sofa, table, cabinet, plant, books, bookshelf, rug, armchair, officeChair,
-  grabBar, bedRail, wallRail: (pts, y) => { const g = new THREE.Group(); wallRail(g, pts, y); return g; },
+  grabBar, bedRail, wallRail: (pts: readonly (readonly [number, number])[], y?: number) => { const g = new THREE.Group(); wallRail(g, pts, y); return g; },
   painting, bathtub, washer, stool, deskLamp,
   coffeeTable, tvPartition, southKitchenCounter, eastKitchenCounter, cooktop, rangeHood, refrigerator,
   kitchenUpperCabinet, kitchenIsland, showerZone, bathroomVanity, laundrySink, vanityWithMirror,
@@ -411,8 +407,8 @@ if (missingFurniturePreviews.length || previewKinds.size !== furniturePreviewSam
   throw new Error(`Furniture catalog preview coverage mismatch: ${missingFurniturePreviews.join(', ') || 'duplicate sample kind'}`);
 }
 
-export function createFurnitureGeometry(kind: FurnitureKind | string, config: FurnitureFactoryConfig = {}) {
-  const factory = furnitureFactories[kind];
+export function createFurnitureGeometry(kind: FurnitureKind | string, config: FurnitureFactoryConfig = {}): THREE.Object3D {
+  const factory = (furnitureFactories as Record<string, (...args: any[]) => THREE.Object3D>)[kind];
   if (!factory) throw new Error(`Unknown furniture factory: ${kind}`);
   return factory(...(config.args ?? []));
 }

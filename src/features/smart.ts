@@ -5,15 +5,18 @@
 //  4. 数字孪生运维：建筑半透明、设备按状态着色、模拟故障并自动定位
 import * as THREE from 'three';
 import { disposeObjectResources } from '../modules/runtime.js';
-import { INDOOR_ROOMS as ROOMS, roomById, FLOORS } from '../scene/layout.js';
+import { FLOORS, INDOOR_ROOMS as ROOMS, LANDMARKS, STOVE, requireRoom } from '../scene/layout.js';
 import { sectionPlane } from '../scene/common.js';
 import { STATUS_COLOR, STATUS_TEXT } from '../scene/devices.js';
 import { Emitter } from '../systems/particles.js';
 import { StatusPins } from '../systems/statusPins.js';
-import { section, subTabs, collapsibleLog, button, buttonGroup, logBox, chart, chartBase, hint, el, toast, toggle } from '../ui/ui.js';
+import { section, subTabs, collapsibleLog, button, buttonGroup, logBox, chart, chartBase, hint, el, toast, toggle, type ChartContainer, type LogContainer, type Refreshable } from '../ui/ui.js';
+import type { ModuleInfoControl } from '../modules/contracts.js';
 import type { SmartServices } from './services.js';
 
-const MODES = [
+type SmartMode = 'home' | 'away' | 'sleep' | 'movie' | 'auto';
+
+const MODES: readonly { value: SmartMode; label: string }[] = [
   { value: 'home', label: '🏠 回家' }, { value: 'away', label: '🚪 离家' }, { value: 'sleep', label: '🌙 睡眠' },
   { value: 'movie', label: '🎬 观影' }, { value: 'auto', label: '👣 自动感应' },
 ];
@@ -21,47 +24,46 @@ const MODES = [
 const modeLabel = (value: string) => MODES.find((x) => x.value === value)?.label ?? value;
 
 export class SmartFeature {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare alarmTime: any;
-  declare app: SmartServices;
-  declare autoRainClose: any;
-  declare devHtml: any;
-  declare devList: any;
-  declare twinTargets: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[]; castShadow: boolean; receiveShadow: boolean; isHouse: boolean }[] | null;
-  declare twinHouseMat: THREE.MeshLambertMaterial | null;
-  declare twinFurnitureMat: THREE.MeshBasicMaterial | null;
-  declare faultId: any;
-  declare faultOriginalControls: any;
-  declare gas: any;
-  declare gasActive: any;
-  declare gasAlarm: any;
-  declare gasChart: any;
-  declare gasHistory: any;
-  declare gasLevel: any;
-  declare gasSteps: any;
-  declare gasT: any;
-  declare gasVent: any;
-  declare hazeActed: any;
-  declare hazeWatch: any;
-  declare leak: any;
-  declare logBox: any;
-  declare mode: any;
-  declare modeBtns: any;
-  declare pins: any;
-  declare presence: any;
-  declare puddle: any;
-  declare rainCloseToggle: any;
-  declare time: any;
-  declare tvCanvas: any;
-  declare tvFamilyCanvas: any;
-  declare tvFamilyLight: any;
-  declare tvFamilyOn: any;
-  declare tvFamilyTex: any;
-  declare tvLight: any;
-  declare tvOn: any;
-  declare tvTex: any;
-  declare twin: any;
-  declare twinToggle: any;
+  alarmTime: number | null = null;
+  app: SmartServices;
+  autoRainClose = true;
+  devHtml = '';
+  declare devList: HTMLDivElement;
+  twinTargets: { mesh: THREE.Mesh; mat: THREE.Material | THREE.Material[]; castShadow: boolean; receiveShadow: boolean; isHouse: boolean }[] | null = null;
+  twinHouseMat: THREE.MeshLambertMaterial | null = null;
+  twinFurnitureMat: THREE.MeshBasicMaterial | null = null;
+  faultId: string | null = null;
+  faultOriginalControls: readonly ModuleInfoControl[] | undefined;
+  gas: Emitter;
+  gasActive = false;
+  gasAlarm = false;
+  declare gasChart: ChartContainer;
+  gasHistory: [number, number][];
+  gasLevel: number;
+  gasSteps: Set<string> = new Set();
+  gasT = 0;
+  gasVent = false;
+  hazeActed = false;
+  hazeWatch = false;
+  leak: { t: number; stage: number } | null = null;
+  declare logBox: LogContainer;
+  mode: SmartMode;
+  modeBtns?: Refreshable<HTMLDivElement>;
+  pins: StatusPins;
+  presence: Record<string, number>;
+  puddle: THREE.Mesh | null = null;
+  rainCloseToggle?: Refreshable<HTMLDivElement>;
+  time: number;
+  tvCanvas: HTMLCanvasElement;
+  tvFamilyCanvas: HTMLCanvasElement;
+  tvFamilyLight: THREE.PointLight;
+  tvFamilyOn: boolean;
+  tvFamilyTex: THREE.CanvasTexture;
+  tvLight: THREE.PointLight;
+  tvOn: boolean;
+  tvTex: THREE.CanvasTexture;
+  twin: boolean;
+  twinToggle?: Refreshable<HTMLDivElement>;
 
   constructor(app: SmartServices) {
     this.app = app;
@@ -77,7 +79,7 @@ export class SmartFeature {
     this.tvTex.colorSpace = THREE.SRGBColorSpace;
     app.devices.registry.getDisplay('tv')?.setTexture(this.tvTex);
     this.tvLight = new THREE.PointLight(0x88aaff, 0, 6, 2);
-    this.tvLight.position.set(-4.1, 1.4, 3.1);
+    this.tvLight.position.set(LANDMARKS.tvLiving.x - 0.94, 1.4, LANDMARKS.tvLiving.z);
     app.scene.add(this.tvLight);
     // 二层家庭起居室电视画面与背光灯（可独立开关控制）
     const c2 = document.createElement('canvas'); c2.width = 256; c2.height = 144;
@@ -86,24 +88,25 @@ export class SmartFeature {
     this.tvFamilyTex.colorSpace = THREE.SRGBColorSpace;
     app.devices.registry.getDisplay('tv-family')?.setTexture(this.tvFamilyTex);
     this.tvFamilyLight = new THREE.PointLight(0x88b8ff, 0, 6, 2);
-    this.tvFamilyLight.position.set(1.9, 4.45, 3.15);
+    this.tvFamilyLight.position.set(LANDMARKS.tvFamily.x - 0.96, FLOORS[1].y + 1.25, LANDMARKS.tvFamily.z);
     app.scene.add(this.tvFamilyLight);
     this.drawTV();
     this.drawFamilyTV();
     this.tvLight.intensity = 0;
     this.tvFamilyLight.intensity = 0;
     // 燃气泄漏粒子：淡黄色半透明团雾，从灶台扩散并向上聚集
+    const kitchen = requireRoom('kitchen');
     this.gas = new Emitter(app.scene, {
       count: 700, rate: 90, life: [5, 8], size: [0.3, 1.3], alpha: [0.35, 0],
       colors: [new THREE.Color(0.95, 0.9, 0.35), new THREE.Color(0.85, 0.85, 0.55)],
-      spawn: (p) => { p.x = 7.0 + (Math.random() - 0.5) * 0.4; p.y = 1.0; p.z = -4.15 + (Math.random() - 0.5) * 0.4; p.vx = -Math.random() * 0.5; p.vy = 0.3 + Math.random() * 0.3; p.vz = (Math.random() - 0.5) * 0.6; },
+      spawn: (p) => { p.x = STOVE.x - 0.08 + (Math.random() - 0.5) * 0.4; p.y = 1.0; p.z = STOVE.z + (Math.random() - 0.5) * 0.4; p.vx = -Math.random() * 0.5; p.vy = 0.3 + Math.random() * 0.3; p.vz = (Math.random() - 0.5) * 0.6; },
       force: (p, dt) => {
         if (this.gasVent) { p.vx += dt * 1.2; p.vz -= dt * 0.6; } // 开窗排风后被吹向东/北侧窗户
         if (p.y > 2.7) { p.y = 2.7; p.vy = 0; }
-        if (p.x < 4.7) { p.x = 4.7; p.vx = Math.abs(p.vx); }
-        if (p.z < -5.3 && !this.gasVent) { p.z = -5.3; p.vz = Math.abs(p.vz); }
-        if (p.z > -1.2) { p.z = -1.2; p.vz = -Math.abs(p.vz); }
-        if (p.x > 7.3 && !this.gasVent) { p.x = 7.3; p.vx = -Math.abs(p.vx); }
+        if (p.x < kitchen.x0 + 0.2) { p.x = kitchen.x0 + 0.2; p.vx = Math.abs(p.vx); }
+        if (p.z < kitchen.z0 + 0.2 && !this.gasVent) { p.z = kitchen.z0 + 0.2; p.vz = Math.abs(p.vz); }
+        if (p.z > kitchen.z1 - 0.2) { p.z = kitchen.z1 - 0.2; p.vz = -Math.abs(p.vz); }
+        if (p.x > kitchen.x1 - 0.2 && !this.gasVent) { p.x = kitchen.x1 - 0.2; p.vx = -Math.abs(p.vx); }
       },
     });
     this.gasLevel = 0;
@@ -113,14 +116,14 @@ export class SmartFeature {
   }
 
   // ================= 场景模式 =================
-  setMode(m) {
-    const app = this.app, devices = app.devices, registry = app.devices.registry;
+  setMode(m: SmartMode) {
+    const app = this.app, registry = app.devices.registry;
     this.mode = m;
     const dark = app.sunFactor < 0.25 || app.clock.hour < 7 || app.clock.hour > 18.5;
     const curtains = registry.byType('curtain');
     const acs = registry.byType('ac');
     const changes: string[] = [];
-    const allLights = (on) => registry.byType('light').forEach((light) => registry.setPower(light.id, on));
+    const allLights = (on: boolean) => registry.byType('light').forEach((light) => registry.setPower(light.id, on));
     registry.setPower('night-light', false);
     registry.setPower('lamp-floor', false);
     this.setTV(false);
@@ -198,7 +201,7 @@ export class SmartFeature {
       if (!p.object.visible) continue;
       p.mode = 'stop'; p.activity = '出门';
       // 走到门外时如果还是"离家"模式就隐藏；中途切换了模式则留在原地，由 bringPeopleHome 叫回
-      p.goTo(1.4, 7.6, { floor: 0, onArrive: () => { if (this.mode === 'away') { p.object.visible = false; p.activity = '不在家'; } } });
+      p.goTo(LANDMARKS.entryApproach.x, LANDMARKS.entryApproach.z, { floor: 0, onArrive: () => { if (this.mode === 'away') { p.object.visible = false; p.activity = '不在家'; } } });
     }
     const entry = this.app.openings.require('door-entry');
     entry.setOpen(true);
@@ -210,7 +213,7 @@ export class SmartFeature {
     app.people.list.forEach((p, i) => {
       const leaving = p.activity === '出门' || p.activity === '不在家';
       if (p.object.visible && !leaving) return;
-      if (!p.object.visible) { p.object.visible = true; p.setPosition(1.4 + (i - 1) * 0.6, 8.2, 0); }
+      if (!p.object.visible) { p.object.visible = true; p.setPosition(LANDMARKS.entryApproach.x + (i - 1) * 0.6, LANDMARKS.entryApproach.z + 0.6, 0); }
       entry.setOpen(true);
       p.mode = 'stop';
       p.activity = '回家';
@@ -220,7 +223,7 @@ export class SmartFeature {
     for (const p of app.people.list) if (p.mode === 'stop' && p.object.visible && !p.path.length) p.mode = 'routine';
   }
 
-  setTV(on) {
+  setTV(on: boolean) {
     this.tvOn = on;
     this.app.devices.registry.setPower('tv', on);
     this.tvLight.intensity = on ? 4.6 : 0;
@@ -232,7 +235,7 @@ export class SmartFeature {
   }
 
   drawTV() {
-    const g = this.tvCanvas.getContext('2d'), t = this.time;
+    const g = this.tvCanvas.getContext('2d')!, t = this.time;
     const grd = g.createLinearGradient(0, 0, 256, 144);
     grd.addColorStop(0, `hsl(${(t * 20) % 360},60%,35%)`);
     grd.addColorStop(1, `hsl(${(t * 20 + 120) % 360},60%,20%)`);
@@ -252,7 +255,7 @@ export class SmartFeature {
   }
 
   drawFamilyTV() {
-    const g = this.tvFamilyCanvas.getContext('2d'), t = this.time + 4.5;
+    const g = this.tvFamilyCanvas.getContext('2d')!, t = this.time + 4.5;
     const grd = g.createLinearGradient(0, 0, 0, 144);
     grd.addColorStop(0, `hsl(${(205 + Math.sin(t * 0.4) * 25) % 360},65%,24%)`);
     grd.addColorStop(0.65, `hsl(${(175 + Math.cos(t * 0.35) * 30) % 360},58%,36%)`);
@@ -321,10 +324,10 @@ export class SmartFeature {
     app.flyTo([2.6, 4.8, 0.6], [6.2, 1.2, -3.5], 0.8);
   }
 
-  gasTimeline(dt) {
+  gasTimeline(dt: number) {
     const app = this.app, registry = app.devices.registry, T = (this.gasT += dt);
     const gasSensor = registry.getGasSensor('gas-detector');
-    const once = (k, fn) => { if (!this.gasSteps.has(k) && fn.cond()) { this.gasSteps.add(k); fn.run(); } };
+    const once = (k: string, fn: { cond: () => boolean; run: () => void }) => { if (!this.gasSteps.has(k) && fn.cond()) { this.gasSteps.add(k); fn.run(); } };
     // 浓度：阀门开着时持续上升，关阀后停止增加，开窗排风后快速下降
     if (registry.getValve('gas-valve')?.isOpen()) this.gasLevel = Math.min(100, this.gasLevel + dt * 4.5);
     else if (this.gasVent) this.gasLevel = Math.max(0, this.gasLevel - dt * 6);
@@ -404,10 +407,10 @@ export class SmartFeature {
     const app = this.app;
     if (this.leak) return;
     this.leak = { t: 0, stage: 0 };
-    const r = roomById('bath2');
+    const leakSpot = LANDMARKS.bath2LeakSpot;
     this.puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshStandardMaterial({ color: 0x4a90c8, transparent: true, opacity: 0.6, roughness: 0.05, metalness: 0.2 }));
     this.puddle.rotation.x = -Math.PI / 2;
-    this.puddle.position.set(2.3, FLOORS[1].y + 0.025, -3.5);
+    this.puddle.position.set(leakSpot.x, FLOORS[leakSpot.floor].y + 0.025, leakSpot.z);
     this.puddle.scale.setScalar(0.05);
     this.puddle.userData.noPick = true;
     app.scene.add(this.puddle);
@@ -416,10 +419,10 @@ export class SmartFeature {
     app.flyTo([3.6, 6.8, -0.8], [2.2, 3.4, -3.4], 0.8);
   }
 
-  leakTimeline(dt) {
-    const L = this.leak, app = this.app, registry = app.devices.registry;
+  leakTimeline(dt: number) {
+    const L = this.leak!, app = this.app, registry = app.devices.registry;
     L.t += dt;
-    if (L.stage < 2) this.puddle.scale.setScalar(Math.min(0.8, 0.05 + L.t * 0.12));
+    if (L.stage < 2 && this.puddle) this.puddle.scale.setScalar(Math.min(0.8, 0.05 + L.t * 0.12));
     if (L.stage === 0 && L.t > 2) {
       L.stage = 1;
       registry.setStatus('leak-bath2', 'fault');
@@ -591,7 +594,7 @@ export class SmartFeature {
     }, 300);
   }
 
-  repair(id = this.faultId) {
+  repair(id: string | null = this.faultId) {
     if (!id) return;
     const registry = this.app.devices.registry;
     const module = registry.getModule(id);
@@ -601,14 +604,14 @@ export class SmartFeature {
     registry.deleteInfoData(id, '影响');
     module.info.maintain = '2026-09 维修完成，运行正常';
     module.info.controls = this.faultOriginalControls;
-    this.faultOriginalControls = null;
+    this.faultOriginalControls = undefined;
     this.logBox.add(this.clock(), `${module.info.name} 维修完成，恢复正常`, 'ok');
     this.faultId = null;
     this.app.selection.select(module.root);
   }
 
   // ================= 面板 =================
-  buildPanel(root) {
+  buildPanel(root: HTMLElement) {
     const app = this.app;
     const s1 = section('场景模式', '一键切换生活场景，灯光（亮度、色温）、窗帘、空调、新风、电视、门锁协同变化。“自动感应”模式下，人体存在传感器检测到有人就开灯，走廊灯随人员移动依次点亮。');
     this.modeBtns = buttonGroup(MODES, () => this.mode, (v) => this.setMode(v));
@@ -696,7 +699,9 @@ export class SmartFeature {
     if (html !== this.devHtml) {
       this.devHtml = html;
       this.devList.innerHTML = html;
-      for (const item of this.devList.children) item.onclick = () => app.selection.selectDevice(item.dataset.id);
+      for (const item of Array.from(this.devList.children) as HTMLElement[]) {
+        item.onclick = () => { if (item.dataset.id) app.selection.selectDevice(item.dataset.id); };
+      }
     }
   }
 
@@ -718,7 +723,7 @@ export class SmartFeature {
   enter() {}
   leave() { if (this.twin) this.setTwin(false); }
 
-  update(dt, active) {
+  update(dt: number, _active: boolean) {
     this.time += dt;
     const actualTvOn = !!this.app.devices.registry.getPower('tv')?.isOn();
     if (actualTvOn !== this.tvOn) {
@@ -738,7 +743,7 @@ export class SmartFeature {
     this.pins.update(this.time);
   }
 
-  slowUpdate(dt, active) {
+  slowUpdate(_dt: number, active: boolean) {
     if (this.mode === 'auto' || this.mode === 'home') this.presenceControl();
     this.hazeControl();
     this.rainControl();

@@ -3,6 +3,8 @@
 // 使用单 InstancedMesh（圆球）+ 单 LineSegments（立杆），将 120+ 台设备的 250+ 次 Draw Call 合并为 2 次。
 import * as THREE from 'three';
 import { STATUS_COLOR } from '../scene/devices.js';
+import type { DeviceRegistry, DeviceRegistryEntry } from '../scene/deviceRegistry.js';
+import type { DeviceStatus } from '../modules/contracts.js';
 
 interface PinEntry {
   id: string;
@@ -23,14 +25,18 @@ const _color = new THREE.Color();
 export class StatusPins {
   declare group: THREE.Group;
   declare pins: PinEntry[];
-  declare registry: any;
+  declare registry: DeviceRegistry;
   private ballMesh: THREE.InstancedMesh | null = null;
   private lineMesh: THREE.LineSegments | null = null;
   private linePosAttr: THREE.BufferAttribute | null = null;
   private lineColAttr: THREE.BufferAttribute | null = null;
 
-  constructor(scene, devices, filter) {
-    this.registry = devices.registry ?? devices;
+  constructor(
+    scene: THREE.Object3D,
+    devices: DeviceRegistry | { registry: DeviceRegistry },
+    filter: (d: DeviceRegistryEntry) => boolean,
+  ) {
+    this.registry = 'registry' in devices ? devices.registry : devices;
     this.group = new THREE.Group();
     this.group.visible = false;
     this.group.userData.noPick = true;
@@ -114,10 +120,10 @@ export class StatusPins {
     this.lineColAttr = colAttr;
   }
 
-  set visible(v) { this.group.visible = v; }
-  get visible() { return this.group.visible; }
+  set visible(v: boolean) { this.group.visible = v; }
+  get visible(): boolean { return this.group.visible; }
 
-  update(t) {
+  update(t: number) {
     if (!this.group.visible || !this.ballMesh || !this.linePosAttr || !this.lineColAttr) return;
     let matrixDirty = false;
     let colorDirty = false;
@@ -126,7 +132,7 @@ export class StatusPins {
 
     for (let i = 0; i < this.pins.length; i++) {
       const p = this.pins[i];
-      const status = this.registry.getStatus(p.id) ?? 'normal';
+      const status: DeviceStatus = this.registry.getStatus(p.id) ?? 'normal';
       const isAbnormal = status !== 'normal';
       const statusChanged = status !== p.lastStatus;
 

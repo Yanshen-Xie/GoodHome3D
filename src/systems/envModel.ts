@@ -9,12 +9,35 @@ const SOUTH = new Set(['living', 'elder', 'hall1', 'study', 'family', 'guest']);
 // 二层（屋顶下）夏季午后更热一些
 const UPPER = new Set(['master', 'bath2', 'stair2', 'kid', 'hall2', 'study', 'family', 'guest']);
 
+export type EnvMetricKey = 'temp' | 'rh' | 'pm' | 'co2' | 'noise';
+
+export interface RoomEnvState {
+  temp: number;
+  rh: number;
+  pm: number;
+  co2: number;
+  noise: number;
+}
+
+export interface EnvStepContext {
+  sun: { elevation: number };
+  sunFactor: number;
+  windowsOpen: (roomId: string) => boolean;
+  acOn: (roomId: string) => boolean;
+  acSet: (roomId: string) => number;
+  fresh: { on: boolean; level: number; rooms: Set<string> };
+  curtainOpen: (roomId: string) => number | undefined;
+  people: (roomId: string) => number;
+  cooking: boolean;
+  shading: boolean;
+  tvOn: boolean;
+}
+
 export class EnvModel {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare extra: any;
-  declare haze: any;
-  declare outdoor: any;
-  declare rooms: any;
+  extra: Record<string, Partial<RoomEnvState>>;
+  haze: number;
+  outdoor: RoomEnvState;
+  rooms: Record<string, RoomEnvState>;
 
   constructor() {
     this.rooms = {};
@@ -25,7 +48,7 @@ export class EnvModel {
   }
 
   /** 室外气象：按季节和时刻给出温度（白天 15 点最高，凌晨 3 点最低） */
-  updateOutdoor(hour, day, weather) {
+  updateOutdoor(hour: number, day: number, weather: string) {
     const summer = Math.cos(((day - 200) / 365) * 2 * Math.PI); // 7 月中旬 = 1，1 月中旬 = -1
     const mean = 22.5 + 6.5 * summer;
     const swing = weather === 'sunny' ? 4.5 : weather === 'cloudy' ? 3 : 1.8;
@@ -46,9 +69,9 @@ export class EnvModel {
    *   people(roomId) 房间里有几个人；cooking 厨房是否在做饭
    *   shading 是否有外遮阳
    */
-  step(dt, ctx) {
+  step(dt: number, ctx: EnvStepContext) {
     const o = this.outdoor;
-    const k = (tau) => 1 - Math.exp(-dt / tau);
+    const k = (tau: number) => 1 - Math.exp(-dt / tau);
     for (const r of ROOMS) {
       const s = this.rooms[r.id];
       const open = ctx.windowsOpen(r.id);
@@ -97,11 +120,20 @@ export class EnvModel {
     }
   }
 
-  get(roomId, key) { return this.rooms[roomId]?.[key]; }
+  get(roomId: string, key: EnvMetricKey): number | undefined { return this.rooms[roomId]?.[key]; }
+}
+
+export interface EnvMetricMeta {
+  readonly name: string;
+  readonly unit: string;
+  readonly min: number;
+  readonly max: number;
+  readonly good: readonly [number, number];
+  readonly digits: number;
 }
 
 // 热力图用的指标：名称、单位、显示范围（低 → 高）、舒适区间
-export const METRICS = {
+export const METRICS: Record<EnvMetricKey, EnvMetricMeta> = {
   temp: { name: '温度', unit: '℃', min: 16, max: 36, good: [20, 26], digits: 1 },
   rh: { name: '相对湿度', unit: '%', min: 30, max: 90, good: [40, 65], digits: 0 },
   pm: { name: 'PM2.5', unit: 'μg/m³', min: 0, max: 150, good: [0, 35], digits: 0 },

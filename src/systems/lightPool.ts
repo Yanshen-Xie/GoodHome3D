@@ -5,13 +5,23 @@
 // 把位置、颜色、亮度复制给真实光源。其余的灯只显示灯具本身的发光材质。
 import * as THREE from 'three';
 
-export class LightPool {
-  // Fields are declared here and initialized by the existing runtime flow.
-  declare lamps: any;
-  declare lights: any;
-  declare tmp: any;
+export interface VirtualLamp {
+  position: THREE.Vector3;
+  color: THREE.Color;
+  intensity: number;
+  distance: number;
+  priority: number;
+  _score?: number;
+}
 
-  constructor(parent, size = 10) {
+export type VirtualLampInput = Partial<Omit<VirtualLamp, '_score'>>;
+
+export class LightPool {
+  lamps: VirtualLamp[];
+  lights: THREE.PointLight[];
+  tmp: THREE.Vector3;
+
+  constructor(parent: THREE.Object3D, size = 10) {
     this.lights = [];
     for (let i = 0; i < size; i++) {
       const l = new THREE.PointLight(0xffffff, 0, 9, 2);
@@ -23,25 +33,25 @@ export class LightPool {
   }
 
   /** 登记一盏"虚拟灯"：{ position: Vector3, color: Color, intensity, distance, priority } */
-  add(lamp) {
-    const l = { position: new THREE.Vector3(), color: new THREE.Color(0xffffff), intensity: 0, distance: 9, priority: 0, ...lamp };
+  add(lamp: VirtualLampInput = {}): VirtualLamp {
+    const l: VirtualLamp = { position: new THREE.Vector3(), color: new THREE.Color(0xffffff), intensity: 0, distance: 9, priority: 0, ...lamp };
     this.lamps.push(l);
     return l;
   }
 
-  remove(lamp) {
+  remove(lamp: VirtualLamp): boolean {
     const index = this.lamps.indexOf(lamp);
     if (index < 0) return false;
     this.lamps.splice(index, 1);
     return true;
   }
 
-  update(camera, cutY = Infinity) {
+  update(camera: THREE.Camera, cutY = Infinity) {
     const cam = camera.position;
     // 只考虑发光且没有被剖切掉的灯；报警、火焰等 priority 高的优先
     const active = this.lamps.filter((l) => l.intensity > 0.01 && l.position.y < cutY + 0.2);
     for (const l of active) l._score = l.position.distanceToSquared(cam) - l.priority * 1e4;
-    active.sort((a, b) => a._score - b._score);
+    active.sort((a, b) => (a._score ?? 0) - (b._score ?? 0));
     this.lights.forEach((real, i) => {
       const l = active[i];
       if (l) {
