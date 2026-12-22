@@ -279,9 +279,11 @@ export async function startApp() {
     highQuality: true,
     setQuality(high: boolean) {
       app.highQuality = high;
-      renderer.setPixelRatio(high ? Math.min(window.devicePixelRatio, 1.5) : 1);
+      const nextRatio = high ? Math.min(window.devicePixelRatio, 1.5) : 1;
+      const ratioChanged = renderer.getPixelRatio() !== nextRatio;
+      if (ratioChanged) renderer.setPixelRatio(nextRatio);
       postfx.setEnabled(high);
-      postfx.setSize(window.innerWidth, window.innerHeight);
+      if (ratioChanged) postfx.setSize(window.innerWidth, window.innerHeight);
       env.sun.shadow.mapSize.set(high ? 2048 : 1024, high ? 2048 : 1024);
       env.sun.shadow.map?.dispose();
       env.sun.shadow.map = null;
@@ -405,7 +407,8 @@ export async function startApp() {
     for (const l of app.labels) {
       if (!l.parent) continue;
       const hidden = l.position.y > cut + 0.3 || (hideLower && l.position.y < FLOORS[1].y - 0.1);
-      l.element.style.opacity = hidden ? '0' : '';
+      const nextOpacity = hidden ? '0' : '';
+      if (l.element.style.opacity !== nextOpacity) l.element.style.opacity = nextOpacity;
       app.labels[kept++] = l;
     }
     app.labels.length = kept;

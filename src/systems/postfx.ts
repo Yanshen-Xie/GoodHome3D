@@ -1,5 +1,6 @@
 // 后处理管线：HalfFloat EffectComposer + 半分辨率 N8AO + 克制 HDR Bloom + ACES Filmic 色调映射 + SMAA。
-// 遇到 SwiftShader 软件渲染器、不支持 WebGL2 或关闭高画质（setQuality(false)）时自动绕过后处理，回退到直出 renderer.render。
+// 遇到 SwiftShader 软件渲染器或不支持 WebGL2 时自动回退直出 renderer.render；
+// 关闭高画质（setQuality(false)）时关闭 N8AO / Bloom / SMAA，仅保留单 Pass ACES 输出，避免离屏/直出切换引发全场景着色器重编译。
 import * as THREE from 'three';
 import {
   BloomEffect,
@@ -112,6 +113,8 @@ export class PostFXPipeline {
           stencilBuffer: false,
           multisampling: 0,
         });
+        // 手动指定高/低画质各自的尾 Pass 输出到屏幕，避免 addPass 的 autoRenderToScreen 覆写 smaaPass.renderToScreen 导致首屏黑屏
+        composer.autoRenderToScreen = false;
 
         const renderPass = new RenderPass(scene, camera);
         composer.addPass(renderPass);
@@ -151,6 +154,7 @@ export class PostFXPipeline {
           preset: SMAAPreset.MEDIUM,
         });
         const smaaPass = new EffectPass(camera, smaaEffect);
+        smaaPass.renderToScreen = true;
         composer.addPass(smaaPass);
 
         // 低画质快速通道：关闭 N8AO / Bloom / SMAA，仅保留一次轻量 ACES 输出，
@@ -159,9 +163,8 @@ export class PostFXPipeline {
           mode: ToneMappingMode.ACES_FILMIC,
         });
         const lowQualityTonePass = new EffectPass(camera, lowQualityToneEffect);
+        lowQualityTonePass.renderToScreen = true;
         lowQualityTonePass.enabled = false;
-        lowQualityTonePass.renderToScreen = false;
-        smaaPass.renderToScreen = true;
         composer.addPass(lowQualityTonePass);
 
         this.composer = composer;
@@ -198,14 +201,8 @@ export class PostFXPipeline {
     }
     if (this.n8aoPass) this.n8aoPass.enabled = this.enabled && !this.twinMode;
     if (this.colorPass) this.colorPass.enabled = this.enabled;
-    if (this.smaaPass) {
-      this.smaaPass.enabled = this.enabled;
-      this.smaaPass.renderToScreen = this.enabled;
-    }
-    if (this.lowQualityTonePass) {
-      this.lowQualityTonePass.enabled = !this.enabled;
-      this.lowQualityTonePass.renderToScreen = !this.enabled;
-    }
+    if (this.smaaPass) this.smaaPass.enabled = this.enabled;
+    if (this.lowQualityTonePass) this.lowQualityTonePass.enabled = !this.enabled;
   }
 
   /** 数字孪生半透明运维视图时关闭 N8AO，避免透明建筑重绘与深度穿帮 */
