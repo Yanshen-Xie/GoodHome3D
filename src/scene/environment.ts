@@ -1096,17 +1096,17 @@ export class Environment {
       if (sunActive) this.renderer.shadowMap.needsUpdate = true;
     }
 
-    // 压低夜间均质半球光以突出暖色室内透窗与庭院灯火对比，黄昏补入柔和地面暖反弹
-    this.hemi.intensity = 0.34 + 0.40 * dayFactor * (0.55 + 0.45 * w.sun);
+    // 压低夜间均质半球光以突出暖色室内透窗与庭院灯火对比，同时保住夜间入侵与车体轮廓可读性；黄昏补入柔和地面暖反弹
+    this.hemi.intensity = 0.40 + 0.34 * dayFactor * (0.55 + 0.45 * w.sun);
     this.hemi.color.setRGB(
-      0.30 + 0.48 * dayFactor,
-      0.42 + 0.44 * dayFactor,
-      0.76 + 0.24 * dayFactor,
+      0.34 + 0.44 * dayFactor,
+      0.45 + 0.41 * dayFactor,
+      0.78 + 0.22 * dayFactor,
     );
     this.hemi.groundColor.setRGB(
-      0.12 + 0.32 * dayFactor + 0.12 * dusk,
-      0.12 + 0.25 * dayFactor + 0.05 * dusk,
-      0.16 + 0.14 * dayFactor,
+      0.15 + 0.29 * dayFactor + 0.12 * dusk,
+      0.15 + 0.22 * dayFactor + 0.05 * dusk,
+      0.19 + 0.11 * dayFactor,
     );
 
     const u = this.sky.material.uniforms;
@@ -1138,7 +1138,7 @@ export class Environment {
     if (this.lampPools && this.lampPoolMat) {
       const showPools = lampGlow > 0.01;
       this.lampPools.visible = showPools;
-      this.lampPoolMat.opacity = showPools ? lampGlow * (isRainy ? 0.56 : 0.40) : 0;
+      this.lampPoolMat.opacity = showPools ? lampGlow * (isRainy ? 0.44 : 0.34) : 0;
     }
 
     this.neighborsCtrl?.updateLighting(dayFactor, s.dir, fog.color, fog.near, fog.far);
@@ -1152,7 +1152,7 @@ export class Environment {
       }
       const weatherEnv = weather === 'sunny' ? 1.0 : weather === 'cloudy' ? 0.74 : 0.56;
       this.scene.environmentIntensity = useNight
-        ? (isRainy ? 0.28 : 0.20)
+        ? (isRainy ? 0.28 : 0.24)
         : (0.28 + 0.68 * dayFactor) * weatherEnv;
       if (this.scene.environmentRotation) {
         this.scene.environmentRotation.set(0, -THREE.MathUtils.degToRad(s.azimuth), 0);
