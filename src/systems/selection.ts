@@ -17,6 +17,7 @@ export class Selection {
   declare panel: any;
   declare raycaster: any;
   declare selected: any;
+  declare selectedInstanceId: number | null;
   private readonly events = new Disposer();
 
   constructor(app) {
@@ -24,6 +25,7 @@ export class Selection {
     this.raycaster = new THREE.Raycaster();
     this.mouse = new THREE.Vector2();
     this.selected = null;
+    this.selectedInstanceId = null;
     this.helper = new THREE.Box3Helper(new THREE.Box3(), 0xffb300);
     this.helper.visible = false;
     this.helper.material.depthTest = false;
@@ -65,21 +67,43 @@ export class Selection {
       if (m?.opacity < 0.2 && m.transparent && !h.object.userData.info) continue;
       let o = h.object;
       while (o && !o.userData.info) o = o.parent;
-      if (o) { this.select(o); return; }
+      if (o) {
+        const instId = (o as THREE.InstancedMesh).isInstancedMesh && typeof h.instanceId === 'number' ? h.instanceId : null;
+        this.select(o, instId);
+        return;
+      }
     }
     this.select(null);
   }
 
-  select(obj) {
+  private updateHelperBox(obj: THREE.Object3D, instanceId: number | null): void {
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh && instanceId !== null && instanceId >= 0 && instanceId < inst.count && inst.geometry) {
+      if (!inst.geometry.boundingBox) inst.geometry.computeBoundingBox();
+      if (inst.geometry.boundingBox) {
+        const m = new THREE.Matrix4();
+        inst.getMatrixAt(instanceId, m);
+        inst.updateMatrixWorld(true);
+        m.premultiply(inst.matrixWorld);
+        this.helper.box.copy(inst.geometry.boundingBox).applyMatrix4(m);
+        this.helper.box.expandByScalar(0.03);
+        return;
+      }
+    }
+    this.helper.box.setFromObject(obj);
+    this.helper.box.expandByScalar(0.03);
+  }
+
+  select(obj, instanceId: number | null = null) {
     this.selected = obj;
+    this.selectedInstanceId = obj ? instanceId : null;
     if (!obj) {
       this.helper.visible = false;
       this.panel.classList.remove('show');
       this.onSelect?.(null);
       return;
     }
-    this.helper.box.setFromObject(obj);
-    this.helper.box.expandByScalar(0.03);
+    this.updateHelperBox(obj, this.selectedInstanceId);
     this.helper.visible = true;
     this.render();
     this.onSelect?.(obj);
@@ -151,8 +175,7 @@ export class Selection {
 
   update() {
     if (this.selected) {
-      this.helper.box.setFromObject(this.selected);
-      this.helper.box.expandByScalar(0.03);
+      this.updateHelperBox(this.selected, this.selectedInstanceId);
     }
   }
 }

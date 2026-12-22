@@ -1,8 +1,20 @@
-// 室外环境与光照：天空盒、太阳（主光源+阴影）、环境光、草地、道路、树木、围栏、远山、雨。
+// 室外环境与光照：天空盒、真实 CC0 HDRI 环境反射、太阳（动态视锥软阴影）、环境光、去平铺微风草地、
+// 道路、程序化分枝乔木与灌木花坛、视差窗邻里住宅、流线新能源车、露台软装、双层远山与雨。
 import * as THREE from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
-import { mat, box, cylinder, setInfo, worldPlaneUV } from './common.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import skyHdriUrl from '../assets/env/kloofendal_partly_cloudy_512.hdr?url';
+import evSedanUrl from '../assets/models/ev_sedan.glb?url';
+import { mat, box, cylinder, setInfo, isSharedMaterial } from './common.js';
 import { RAIN_TANK, DRIVEWAY } from './layout.js';
+import { buildOutdoorFoliage } from './outdoorFoliage.js';
+import type { FoliageController } from './outdoorFoliage.js';
+import { buildOutdoorGrass } from './outdoorGrass.js';
+import type { GrassController } from './outdoorGrass.js';
+import { buildNeighborHouses } from './outdoorNeighbors.js';
+import type { NeighborsController } from './outdoorNeighbors.js';
 
 const LATITUDE = 23.1; // 广州纬度
 
@@ -32,17 +44,97 @@ export const WEATHER = {
   rainy: { name: '雨', sun: 0.08, turbidity: 20, rayleigh: 4, pv: 0.12 },
 };
 
+/** 生成柔和的椭圆形车底接触阴影纹理（无外部文件，随 env.dispose 释放） */
+function createCarShadowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, 128, 64);
+  g.save();
+  g.translate(64, 32);
+  g.scale(1, 0.5);
+  const grd = g.createRadialGradient(0, 0, 14, 0, 0, 60);
+  grd.addColorStop(0, 'rgba(10,12,16,0.72)');
+  grd.addColorStop(0.58, 'rgba(10,12,16,0.44)');
+  grd.addColorStop(0.84, 'rgba(10,12,16,0.14)');
+  grd.addColorStop(1, 'rgba(10,12,16,0.0)');
+  g.fillStyle = grd;
+  g.beginPath();
+  g.arc(0, 0, 62, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** 生成 12 骨拱形微垂遮阳伞蓬布几何体（含伞骨间自然下垂弧度与垂边裙檐） */
+function createParasolCanopyGeometry(radius = 1.44, height = 0.52, ribs = 12): THREE.BufferGeometry {
+  const segsAround = ribs * 2;
+  const radialSteps = 6; // 0=顶心, 1..4=拱形伞面, 5=下垂裙檐
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let r = 0; r <= radialSteps; r++) {
+    const isValance = r === radialSteps;
+    const t = isValance ? 1.0 : r / (radialSteps - 1);
+    for (let s = 0; s <= segsAround; s++) {
+      const u = s / segsAround;
+      const ang = u * Math.PI * 2;
+      const isMidPanel = s % 2 === 1;
+      // 伞骨之间布面微凹下垂，呈现自然绷紧织物轮廓
+      const sag = isMidPanel && r > 0 ? Math.sin(t * Math.PI * 0.85) * 0.032 : 0;
+      const rad = radius * t * (isMidPanel ? 0.986 : 1.0);
+      const archY = isValance
+        ? -0.105 - (isMidPanel ? 0.014 : 0)
+        : height * (1 - Math.pow(t, 1.55)) - sag;
+      positions.push(Math.cos(ang) * rad, archY, Math.sin(ang) * rad);
+      uvs.push(u * 4, isValance ? 1.0 : t);
+    }
+  }
+
+  const stride = segsAround + 1;
+  for (let r = 0; r < radialSteps; r++) {
+    for (let s = 0; s < segsAround; s++) {
+      const a = r * stride + s;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export class Environment {
   // Fields are declared here and initialized by the existing runtime flow.
+  declare animTime: number;
   declare beamPosts: any;
+  declare carAnchor: THREE.Group;
+  declare carHeadlights: THREE.MeshStandardMaterial[];
+  declare carTaillights: THREE.MeshStandardMaterial[];
+  declare carShadowTex: THREE.CanvasTexture | null;
   declare envScene: any;
   declare envSky: any;
   declare envTarget: any;
   declare fence: any;
+  declare foliageCtrl: FoliageController | null;
+  declare grassCtrl: GrassController | null;
   declare group: any;
+  declare hdriTarget: THREE.WebGLRenderTarget | null;
   declare hemi: any;
   declare info: any;
   declare lastEnvKey: any;
+  declare neighborsCtrl: NeighborsController | null;
+  declare nightTarget: THREE.WebGLRenderTarget | null;
   declare pit: any;
   declare pitCover: any;
   declare pmrem: any;
@@ -51,14 +143,24 @@ export class Environment {
   declare rainTank: any;
   declare renderer: any;
   declare scene: any;
+  declare shadowCenter: THREE.Vector3;
+  declare shadowHalf: number;
   declare sky: any;
   declare state: any;
   declare streetLamps: any;
   declare sun: any;
+  declare sunDir: THREE.Vector3;
 
   constructor(scene, renderer, nav) {
     this.scene = scene;
     this.renderer = renderer;
+    this.animTime = 0;
+    this.carHeadlights = [];
+    this.carTaillights = [];
+    this.carShadowTex = null;
+    this.foliageCtrl = null;
+    this.grassCtrl = null;
+    this.neighborsCtrl = null;
     this.group = new THREE.Group();
     this.group.name = 'environment';
     scene.add(this.group);
@@ -72,39 +174,185 @@ export class Environment {
     u.mieDirectionalG.value = 0.85;
     scene.add(this.sky);
 
-    // ---- 主光源：太阳（平行光 + 软阴影） ----
-    this.sun = new THREE.DirectionalLight(0xfff2e0, 3);
+    // ---- 主光源：太阳（平行光 + 动态收紧软阴影） ----
+    this.sun = new THREE.DirectionalLight(0xfff2e0, 3.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = -16; sc.right = 16; sc.top = 16; sc.bottom = -16; sc.near = 1; sc.far = 120;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
+    sc.left = -18; sc.right = 18; sc.top = 18; sc.bottom = -18; sc.near = 1; sc.far = 130;
+    this.sun.shadow.bias = -0.00035;
+    this.sun.shadow.normalBias = 0.028;
     scene.add(this.sun, this.sun.target);
+    this.sunDir = new THREE.Vector3(0.4, 0.8, 0.4).normalize();
+    this.shadowCenter = new THREE.Vector3(0, 0, 0);
+    this.shadowHalf = 18;
 
-    // ---- 环境光：半球光（天空色 + 地面反射色） ----
-    this.hemi = new THREE.HemisphereLight(0xcfe3ff, 0x6b5b45, 0.9);
+    // ---- 环境光：半球光（冷天光 + 暖地面反弹，避免暗部死灰） ----
+    this.hemi = new THREE.HemisphereLight(0xbcd6f8, 0x6e5c47, 0.65);
     scene.add(this.hemi);
 
-    // 环境贴图：由当前天空生成，用于玻璃、金属的反射
+    // 环境贴图：优先使用压缩 CC0 HDRI 生成 PMREM，夜间自动切换到深蓝夜空 PMREM
     this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.pmrem.compileEquirectangularShader();
     this.envScene = new THREE.Scene();
     this.envSky = new Sky();
     this.envSky.scale.setScalar(100);
-    Environment.dimSky(this.envSky, 0.4);
+    Environment.dimSky(this.envSky, 0.35);
     this.envScene.add(this.envSky);
     this.envTarget = null;
+    this.hdriTarget = null;
+    this.nightTarget = null;
     this.lastEnvKey = '';
 
-    scene.fog = new THREE.Fog(0xb9cde0, 140, 700);
+    scene.fog = new THREE.Fog(0xb9cde0, 115, 540);
 
     this.buildGround(nav);
     this.buildGarden(nav);
     this.buildHills();
     this.buildRain();
+    this.isolateSharedMaterials();
 
     this.state = { hour: 10, day: 172, weather: 'sunny' };
     this.info = sunDirection(10, 172);
+  }
+
+  /** 异步加载打包内嵌的 CC0 HDRI（PMREM 预滤波）与室外新能源车 GLB（离线 data URL 共 <60ms） */
+  async initEnvironment(): Promise<void> {
+    if (!this.nightTarget) {
+      const eu = this.envSky.material.uniforms;
+      eu.sunPosition.value.set(0, -0.35, -0.94);
+      eu.turbidity.value = 3;
+      eu.rayleigh.value = 2.2;
+      eu.mieCoefficient.value = 0.004;
+      eu.mieDirectionalG.value = 0.8;
+      this.nightTarget = this.pmrem.fromScene(this.envScene);
+    }
+
+    const loadHdri = async () => {
+      try {
+        const loader = new RGBELoader();
+        loader.setDataType(THREE.HalfFloatType);
+        const hdrTex = await loader.loadAsync(skyHdriUrl);
+        hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+        const old = this.hdriTarget;
+        this.hdriTarget = this.pmrem.fromEquirectangular(hdrTex);
+        hdrTex.dispose();
+        old?.dispose();
+        this.lastEnvKey = '';
+      } catch (err) {
+        console.warn('HDRI 加载失败，回退程序化天空环境贴图：', err);
+      }
+    };
+
+    const loadEvCar = async () => {
+      try {
+        const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(evSedanUrl);
+        const carModel = gltf.scene;
+        const clearcoatPaint = new THREE.MeshPhysicalMaterial({
+          color: 0xa8222a,
+          roughness: 0.17,
+          metalness: 0.64,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.04,
+          envMapIntensity: 1.65,
+        });
+        const carGlass = new THREE.MeshPhysicalMaterial({
+          color: 0x0b131c,
+          roughness: 0.04,
+          metalness: 0.10,
+          ior: 1.52,
+          reflectivity: 0.95,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.03,
+          envMapIntensity: 1.75,
+        });
+        let paintUsed = false;
+        let glassUsed = false;
+
+        carModel.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const m = mesh.material as THREE.MeshStandardMaterial;
+          if (!m) return;
+          if (m.name === 'EV_BodyPaint') {
+            mesh.material = clearcoatPaint;
+            paintUsed = true;
+            m.dispose();
+          } else if (m.name === 'EV_Glass') {
+            mesh.material = carGlass;
+            glassUsed = true;
+            m.dispose();
+          } else if (m.name === 'EV_Headlight') {
+            m.color.setHex(0xf8fbff);
+            m.emissive.setHex(0xf4f8ff);
+            m.emissiveIntensity = 0.45;
+            this.carHeadlights.push(m);
+          } else if (m.name === 'EV_Taillight') {
+            m.color.setHex(0xaa1114);
+            m.emissive.setHex(0xff1e16);
+            m.emissiveIntensity = 0.35;
+            this.carTaillights.push(m);
+          }
+        });
+        if (!paintUsed) clearcoatPaint.dispose();
+        if (!glassUsed) carGlass.dispose();
+
+        // 稍微收紧至与原车道尺寸完美匹配（约 4.44m × 1.94m）
+        carModel.scale.setScalar(0.98);
+        this.carAnchor.add(carModel);
+      } catch (err) {
+        console.warn('新能源车 GLB 加载失败，回退基础车体模型：', err);
+        this.carAnchor.add(this.buildFallbackCar());
+      }
+    };
+
+    await Promise.all([loadHdri(), loadEvCar()]);
+  }
+
+  /** 释放 PMREM、自定义室外子系统及未挂入主场景的环境资源 */
+  dispose(): void {
+    this.scene.environment = null;
+    this.hdriTarget?.dispose();
+    this.hdriTarget = null;
+    this.nightTarget?.dispose();
+    this.nightTarget = null;
+    this.envTarget?.dispose();
+    this.envTarget = null;
+    this.envSky?.geometry?.dispose();
+    this.envSky?.material?.dispose();
+    this.pmrem?.dispose();
+    this.foliageCtrl?.dispose();
+    this.foliageCtrl = null;
+    this.grassCtrl?.dispose();
+    this.grassCtrl = null;
+    this.neighborsCtrl?.dispose();
+    this.neighborsCtrl = null;
+    this.carShadowTex?.dispose();
+    this.carShadowTex = null;
+    this.carHeadlights.length = 0;
+    this.carTaillights.length = 0;
+  }
+
+  /** 为室外引用的共享材质建立独立室外副本（每种材质仅克隆一次），避免与室内剖切及数字孪生透明化互相污染 */
+  isolateSharedMaterials() {
+    const clones = new Map<THREE.Material, THREE.Material>();
+    const mapMat = (m: THREE.Material) => {
+      if (!isSharedMaterial(m)) return m;
+      let copy = clones.get(m);
+      if (!copy) {
+        copy = m.clone();
+        copy.clippingPlanes = null;
+        clones.set(m, copy);
+      }
+      return copy;
+    };
+    this.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(mapMat) : mapMat(mesh.material);
+    });
   }
 
   /**
@@ -123,21 +371,37 @@ export class Environment {
     const g = this.group;
     const T = RAIN_TANK, pit = { x0: T.x - 1.5, x1: T.x + 1.5, z0: T.z - 1.5, z1: T.z + 1.5 };
     this.pit = pit;
-    // 草地：一整块大平面，在雨水蓄水池处挖一个洞（剖切时可以看到地下的蓄水池）
-    const size = 400;
-    const shape = new THREE.Shape([new THREE.Vector2(-size / 2, -size / 2), new THREE.Vector2(size / 2, -size / 2), new THREE.Vector2(size / 2, size / 2), new THREE.Vector2(-size / 2, size / 2)]);
-    shape.holes.push(new THREE.Path([new THREE.Vector2(pit.x0, -pit.z0), new THREE.Vector2(pit.x0, -pit.z1), new THREE.Vector2(pit.x1, -pit.z1), new THREE.Vector2(pit.x1, -pit.z0)]));
+
+    // 去平铺双尺度宏观噪点草坪材质 + 弯曲微风草叶簇
+    this.grassCtrl = buildOutdoorGrass(g, pit);
+    const lawnMat = this.grassCtrl.lawnMaterial;
+
+    // 扩展草坪至 1100m×1100m（直抵远山山脚之外，彻底消除地平线断层白缝），雨水蓄水池处挖洞
+    const size = 1100;
+    const shape = new THREE.Shape([
+      new THREE.Vector2(-size / 2, -size / 2),
+      new THREE.Vector2(size / 2, -size / 2),
+      new THREE.Vector2(size / 2, size / 2),
+      new THREE.Vector2(-size / 2, size / 2),
+    ]);
+    shape.holes.push(new THREE.Path([
+      new THREE.Vector2(pit.x0, -pit.z0),
+      new THREE.Vector2(pit.x0, -pit.z1),
+      new THREE.Vector2(pit.x1, -pit.z1),
+      new THREE.Vector2(pit.x1, -pit.z0),
+    ]));
     const geo = new THREE.ShapeGeometry(shape);
     geo.rotateX(-Math.PI / 2); // 形状 y → 世界 -z
     const uv = geo.attributes.uv, pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 3, pos.getZ(i) / 3);
-    const ground = new THREE.Mesh(geo, mat('grass'));
+    const ground = new THREE.Mesh(geo, lawnMat);
     ground.receiveShadow = true;
     ground.position.y = -0.02;
     setInfo(ground, { name: '庭院草坪', category: '室外环境', func: '透水绿地，雨水就地下渗，降低热岛效应' });
     g.add(ground);
-    // 洞口上的"盖板"草皮：平时盖住，剖切时隐藏
-    this.pitCover = new THREE.Mesh(new THREE.PlaneGeometry(pit.x1 - pit.x0, pit.z1 - pit.z0).rotateX(-Math.PI / 2), mat('grass'));
+
+    // 洞口上的"盖板"草皮：共享同一世界坐标去平铺草坪材质，严丝合缝，剖切时隐藏
+    this.pitCover = new THREE.Mesh(new THREE.PlaneGeometry(pit.x1 - pit.x0, pit.z1 - pit.z0).rotateX(-Math.PI / 2), lawnMat);
     this.pitCover.position.set(T.x, -0.02, T.z);
     this.pitCover.userData.dynamic = true; // 剖切时单独移除草皮，不能烘入静态草地。
     this.pitCover.receiveShadow = true;
@@ -155,17 +419,19 @@ export class Environment {
       g.add(mesh);
       return mesh;
     };
-    // 道路、路缘石、人行道
-    flat(-21.5, -14.5, -200, 200, 'asphalt', -0.005);
-    for (const x of [-21.6, -14.4]) g.add(box(0.2, 0.12, 400, 'stone', x, -0.02, 0, { cast: false }));
-    flat(-14.3, -13.1, -200, 200, 'paving', 0.003);
-    flat(-25.5, -21.7, -200, 200, 'paving', 0.003);
+    // 道路、路缘石、人行道（延伸至 ±460m 顺滑没入远雾）
+    flat(-21.5, -14.5, -460, 460, 'asphalt', -0.005);
+    for (const x of [-21.6, -14.4]) g.add(box(0.2, 0.12, 920, 'stone', x, -0.02, 0, { cast: false }));
+    flat(-14.3, -13.1, -460, 460, 'paving', 0.003);
+    flat(-25.5, -21.7, -460, 460, 'paving', 0.003);
     const dashGeo = new THREE.PlaneGeometry(0.15, 2.5); dashGeo.rotateX(-Math.PI / 2);
-    const dashes = new THREE.InstancedMesh(dashGeo, new THREE.MeshStandardMaterial({ color: 0xf2f2e8, roughness: 0.8 }), 67);
+    const dashCount = 96;
+    const dashes = new THREE.InstancedMesh(dashGeo, new THREE.MeshStandardMaterial({ color: 0xf2f2e8, roughness: 0.8 }), dashCount);
     const m4 = new THREE.Matrix4();
-    for (let i = 0; i < 67; i++) dashes.setMatrixAt(i, m4.makeTranslation(-18, 0.002, -200 + i * 6));
+    for (let i = 0; i < dashCount; i++) dashes.setMatrixAt(i, m4.makeTranslation(-18, 0.002, -285 + i * 6));
     g.add(dashes);
-    // 入户无障碍通道（由西侧人行道绕南向露台直达南主入户门）、车道、南露台、北后门小路
+
+    // 入户无障碍通道、车道、南露台、北后门小路
     setInfo(flat(-13.1, -8.15, 5.6, 8.2, 'paving', 0.004), { name: '无障碍入户通道', category: '适老无障碍', func: '宽 2.6m，坡度 < 1:20，与南露台及室内地面无高差，轮椅可直接进入南主入户门', maintain: '防滑铺装，状态良好' });
     setInfo(flat(DRIVEWAY.x0, DRIVEWAY.x1, DRIVEWAY.z0, DRIVEWAY.z1, 'paving', 0.005), { name: '车道与停车位', category: '室外环境', func: '透水砖铺装，配家用充电桩' });
     setInfo(flat(-8.15, 3.0, 5.6, 8.6, 'deck', 0.006), { name: '南向露台与门廊', category: '室外环境', func: '客厅与南主入户门延伸空间，也是南向双安全出口的室外集合区域' });
@@ -179,7 +445,6 @@ export class Environment {
   buildRainTank() {
     const T = RAIN_TANK, p = this.pit;
     const tank = new THREE.Group();
-    // 土坑四壁（剖切面）
     const soil = new THREE.MeshStandardMaterial({ color: 0x6b4f36, roughness: 1, side: THREE.DoubleSide });
     const depth = T.depth + 0.6;
     const walls = [
@@ -188,22 +453,18 @@ export class Environment {
     ];
     for (const [w, h, d, x, y, z] of walls) tank.add(box(w, h, d, soil, x, y, z, { cast: false }));
     tank.add(box(p.x1 - p.x0, 0.02, p.z1 - p.z0, soil, T.x, -depth, T.z, { cast: false }));
-    // 池体：切掉四分之一的混凝土圆柱壳，露出内部水位
     const shellMat = new THREE.MeshStandardMaterial({ color: 0xa9a59c, roughness: 0.9, side: THREE.DoubleSide });
     const shell = new THREE.Mesh(new THREE.CylinderGeometry(T.r, T.r, T.depth, 32, 1, true, Math.PI * 0.75, Math.PI * 1.5), shellMat);
     shell.position.set(T.x, -0.3 - T.depth / 2, T.z);
     tank.add(shell);
     tank.add(cylinder(T.r, T.r, 0.08, shellMat, T.x, -0.3 - T.depth - 0.08, T.z, 32));
-    // 水体：高度随水位缩放
     const water = new THREE.Mesh(new THREE.CylinderGeometry(T.r - 0.05, T.r - 0.05, 1, 32), new THREE.MeshStandardMaterial({ color: 0x3d8fc6, roughness: 0.1, transparent: true, opacity: 0.75 }));
     water.position.set(T.x, -0.3 - T.depth, T.z);
     water.userData.dynamic = true;
     tank.add(water);
-    // 顶盖与检修口（地面上可见）
     const lid = cylinder(0.35, 0.35, 0.05, 'darkMetal', T.x, -0.01, T.z, 20);
     this.group.add(lid);
     setInfo(lid, { name: '雨水蓄水池检修口', category: '绿色低碳', func: '地下 8m³ 蓄水池：屋面雨水经过滤后储存，用于庭院灌溉和冲厕' });
-    // 进水管（从落水管接入）、出水泵
     tank.add(box(0.1, 0.1, 1.5, 'darkMetal', T.x - 0.9, -0.45, T.z - 1.4, { cast: false }));
     tank.add(box(0.3, 0.35, 0.3, 'red', T.x + 0.4, -0.3 - T.depth, T.z + 0.4));
     tank.visible = false;
@@ -243,6 +504,7 @@ export class Environment {
   buildGarden(nav) {
     const g = this.group;
     const block = (x0, x1, z0, z1) => nav?.blockRect(0, x0, x1, z0, z1);
+
     // ---- 围栏（木栅栏，实例化渲染），西侧留出入户通道和车道，东侧留小门 ----
     const fenceMat = mat('woodLight');
     const fence = new THREE.Group();
@@ -275,6 +537,7 @@ export class Environment {
     setInfo(fence, { name: '庭院围栏', category: '安全 / 室外环境', func: '木栅栏高 1.0m；围栏顶部设红外对射探测器，离家布防时检测翻越入侵' });
     g.add(fence);
     this.fence = fence;
+
     // 红外对射探测器（围栏四角的小立柱）
     this.beamPosts = [];
     for (const [x, z] of [[-13, -9.5], [13, -9.5], [13, 11], [-13, 11]]) {
@@ -285,77 +548,35 @@ export class Environment {
       this.beamPosts.push(led);
     }
 
-    // ---- 树木 ----
-    for (const [x, z, s, type] of [
-      [-11, -7.5, 1.1, 'broad'], [11, -7.8, 1, 'conifer'], [11.5, 9.5, 1.2, 'broad'], [4.5, 9.6, 0.9, 'broad'], [-11.3, 9, 1, 'conifer'],
-      [0.5, -8, 0.8, 'broad'], [-6, -8.3, 0.9, 'conifer'], [6.5, -8.2, 0.85, 'conifer'], [-11.8, -4.5, 0.8, 'broad'], [7.2, 9.8, 0.7, 'conifer'],
-    ]) this.addTree(x, z, s, type, nav);
-    for (let z = -80; z <= 80; z += 11) { this.addTree(-23.6, z + 3, 1.1, 'broad', null); this.addTree(-12.5, z, 0.9, z % 2 ? 'broad' : 'conifer', null, z > -10 && z < 12); }
+    // ---- 程序化分枝树木（香樟 + 罗汉松）、多层灌木丛与石材压顶自然花坛 ----
+    this.foliageCtrl = buildOutdoorFoliage(g, nav);
 
-    // ---- 灌木、草丛 ----
-    const shrubGeo = new THREE.IcosahedronGeometry(0.45, 1);
-    const shrubs = [[4.4, 6.4], [5.6, 6.4], [6.8, 6.4], [-6.2, -6.5], [-4.2, -6.5], [0.2, -6.5], [5.8, -6.5], [8.5, 3.2], [8.5, -3.5], [-8.5, -3.2], [-8.5, 0.8]];
-    shrubs.forEach(([x, z], i) => {
-      const s = new THREE.Mesh(shrubGeo, mat(i % 2 ? 'leafDark' : 'leaf'));
-      s.scale.set(1.2, 0.75 + (i % 3) * 0.1, 1);
-      s.position.set(x, 0.28, z);
-      s.castShadow = s.receiveShadow = true;
-      g.add(s);
-      block(x - 0.5, x + 0.5, z - 0.45, z + 0.45);
+    // ---- 精细露台休闲桌椅与 12 骨遮阳伞 ----
+    this.buildPatioSet(g, block);
+
+    // ---- 新能源汽车锚点（停在车道上，高细节流线 GLB 在 initEnvironment 独立异步加载） ----
+    this.carAnchor = new THREE.Group();
+    this.carAnchor.position.set(-11.4, 0, (DRIVEWAY.z0 + DRIVEWAY.z1) / 2);
+    setInfo(this.carAnchor, {
+      name: '新能源汽车',
+      category: '绿色低碳',
+      func: '纯电动汽车，停在车道上时由家用充电桩充电，可优先使用光伏余电',
+      data: { 电池: '60 kWh' },
     });
-    // 草丛：几千个细长锥体，实例化渲染，颜色略有差异
-    const tuftGeo = new THREE.ConeGeometry(0.035, 0.28, 3);
-    tuftGeo.translate(0, 0.14, 0);
-    const tufts = new THREE.InstancedMesh(tuftGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 }), 3500);
-    const rnd = (() => { let a = 12345; return () => ((a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
-    const col = new THREE.Color();
-    let n = 0;
-    while (n < 3500) {
-      const x = -12.8 + rnd() * 25.6, z = -9.3 + rnd() * 20.1;
-      const inHouse = x > -8.1 && x < 8.1 && z > -6.1 && z < 6.1;
-      const onPath = (x > 1.8 && x < 3.6 && z < -5.5) || (x < -8.0 && z > 2.1 && z < 8.3) || (x > -8.2 && x < 3.1 && z > 5.5 && z < 8.7);
-      const inPit = x > this.pit.x0 && x < this.pit.x1 && z > this.pit.z0 && z < this.pit.z1;
-      if (inHouse || onPath || inPit) continue;
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, -0.02, z), new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.4, rnd() * 6, (rnd() - 0.5) * 0.4)), new THREE.Vector3(1, 0.6 + rnd() * 0.8, 1));
-      tufts.setMatrixAt(n, m);
-      tufts.setColorAt(n, col.setHSL(0.24 + rnd() * 0.06, 0.45, 0.22 + rnd() * 0.12));
-      n++;
-    }
-    tufts.receiveShadow = true;
-    g.add(tufts);
-
-    // ---- 花坛 ----
-    const flowerColors = [0xd9534f, 0xf0ad4e, 0xf7f7f7, 0xc86dd7, 0xff8fb1];
-    const flowers = new THREE.InstancedMesh(new THREE.SphereGeometry(0.07, 6, 4), new THREE.MeshStandardMaterial({ roughness: 0.7 }), 80);
-    let fi = 0;
-    for (const [bx, bz] of [[7.5, 8.3], [-3.5, -7.2]]) {
-      g.add(box(3, 0.35, 1.0, 'stone', bx, 0, bz));
-      g.add(box(2.8, 0.05, 0.8, 'soil', bx, 0.33, bz, { cast: false }));
-      for (let i = 0; i < 40; i++, fi++) {
-        flowers.setMatrixAt(fi, new THREE.Matrix4().makeTranslation(bx - 1.3 + (i % 10) * 0.29, 0.45, bz - 0.33 + Math.floor(i / 10) * 0.22));
-        flowers.setColorAt(fi, new THREE.Color(flowerColors[(i + fi) % 5]));
-      }
-      block(bx - 1.5, bx + 1.5, bz - 0.5, bz + 0.5);
-    }
-    g.add(flowers);
-
-    // ---- 露台桌椅与遮阳伞 ----
-    const tx = -6.7, tz = 7.4;
-    g.add(cylinder(0.5, 0.5, 0.04, 'woodLight', tx, 0.72, tz, 24), cylinder(0.04, 0.04, 0.72, 'darkMetal', tx, 0, tz, 8));
-    for (const dx of [-0.85, 0.85]) {
-      g.add(box(0.48, 0.45, 0.48, 'woodLight', tx + dx, 0, tz, { rounded: 0.04 }));
-      g.add(box(0.48, 0.45, 0.06, 'woodLight', tx + dx, 0.45, tz + 0.22));
-    }
-    g.add(cylinder(0.025, 0.025, 2.3, 'metal', tx, 0.76, tz, 8));
-    const umb = new THREE.Mesh(new THREE.ConeGeometry(1.4, 0.45, 8, 1, true), new THREE.MeshStandardMaterial({ color: 0xe9e2cf, roughness: 0.9, side: THREE.DoubleSide }));
-    umb.position.set(tx, 2.85, tz); umb.castShadow = true;
-    g.add(umb);
-    block(tx - 1.2, tx + 1.2, tz - 0.4, tz + 0.5);
-
-    // ---- 新能源汽车（停在车道上） ----
-    const car = this.buildCar();
-    car.position.set(-11.4, 0, (DRIVEWAY.z0 + DRIVEWAY.z1) / 2);
-    g.add(car);
+    // 车底柔和接触影贴片（增强轮胎与车道铺装的贴地重量感）
+    this.carShadowTex = createCarShadowTexture();
+    const carShadowMat = new THREE.MeshBasicMaterial({
+      map: this.carShadowTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const carShadow = new THREE.Mesh(new THREE.PlaneGeometry(4.85, 2.25).rotateX(-Math.PI / 2), carShadowMat);
+    carShadow.position.set(0, 0.012, 0);
+    carShadow.userData.noPick = true;
+    this.carAnchor.add(carShadow);
+    g.add(this.carAnchor);
     block(-13.7, -9.1, DRIVEWAY.z0 + 0.3, DRIVEWAY.z1 - 0.3);
 
     // ---- 路灯、庭院灯 ----
@@ -373,89 +594,110 @@ export class Environment {
       this.streetLamps.push(m);
     }
 
-    // ---- 邻居房屋 ----
-    for (const [x, z, w, d, h, color, rot] of [
-      [-33, -14, 12, 9, 6.4, 0xe8dcc8, Math.PI / 2], [-33, 8, 11, 9, 6.4, 0xd9e0e6, Math.PI / 2], [-33, 30, 12, 9, 3.4, 0xf0e6d6, Math.PI / 2],
-      [0, -26, 14, 9, 6.4, 0xe6e0d4, 0], [22, -24, 10, 9, 3.4, 0xdad4c6, 0], [28, 4, 12, 9, 6.4, 0xe4d8c4, -Math.PI / 2], [26, 26, 11, 9, 6.4, 0xd8dfe3, Math.PI],
-    ]) g.add(this.neighborHouse(x, z, w, d, h, color, rot));
+    // ---- 邻居住宅（真实坡屋顶/阳台/外墙轮廓 + Interior Mapping 视差窗） ----
+    this.neighborsCtrl = buildNeighborHouses(g);
   }
 
-  // 树：阔叶树（树干 + 分枝 + 多团树冠）或针叶树（叠放的圆锥）
-  addTree(x, z, s, type, nav, skip = false) {
-    if (skip) return;
-    const t = new THREE.Group();
-    if (type === 'conifer') {
-      t.add(cylinder(0.1 * s, 0.16 * s, 1.2 * s, 'bark', 0, 0, 0, 8));
-      for (let k = 0; k < 4; k++) {
-        const cone = new THREE.Mesh(new THREE.ConeGeometry((1.4 - k * 0.28) * s, 1.5 * s, 10), mat(k % 2 ? 'leafDark' : 'leaf'));
-        cone.position.y = (1.3 + k * 0.85) * s;
-        cone.castShadow = cone.receiveShadow = true;
-        t.add(cone);
-      }
-    } else {
-      t.add(cylinder(0.12 * s, 0.2 * s, 2.3 * s, 'bark', 0, 0, 0, 8));
-      for (const [a, tilt] of [[0.3, 0.5], [2.4, 0.6], [4.2, 0.45]]) {
-        const br = cylinder(0.05 * s, 0.08 * s, 1.2 * s, 'bark', 0, 0, 0, 6);
-        br.position.set(Math.cos(a) * 0.25 * s, 1.9 * s, Math.sin(a) * 0.25 * s);
-        br.rotation.set(Math.sin(a) * tilt, 0, -Math.cos(a) * tilt);
-        t.add(br);
-      }
-      const blobs = [[0, 3.1, 0, 1.25], [0.8, 2.7, 0.3, 0.9], [-0.7, 2.8, -0.4, 0.95], [0.2, 3.7, -0.3, 0.9], [-0.3, 2.6, 0.7, 0.8], [0.5, 3.3, -0.8, 0.8]];
-      blobs.forEach(([lx, ly, lz, r], i) => {
-        const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r * s, 1), mat(i % 3 === 0 ? 'leafDark' : 'leaf'));
-        m.position.set(lx * s, ly * s, lz * s);
-        m.rotation.set(i, i * 2, 0);
-        m.castShadow = true; m.receiveShadow = true;
-        t.add(m);
-      });
+  /** 露台休闲桌椅与 12 骨拱形遮阳伞（保留原位置与导航占地） */
+  buildPatioSet(g: THREE.Group, block: (x0: number, x1: number, z0: number, z1: number) => void) {
+    const tx = -6.7, tz = 7.4;
+    const patio = new THREE.Group();
+    patio.position.set(tx, 0.006, tz);
+
+    const metalMat = mat('darkMetal');
+    const woodMat = mat('woodLight');
+    const cushionMat = mat('fabricBeige');
+
+    // 1. 铸铁加厚配重底座 + 细金属中柱 + 实木条拼圆形茶桌
+    patio.add(cylinder(0.25, 0.28, 0.045, metalMat, 0, 0, 0, 20));
+    patio.add(cylinder(0.036, 0.042, 0.71, metalMat, 0, 0.04, 0, 12));
+    // 桌底十字支撑臂
+    patio.add(box(0.74, 0.028, 0.032, metalMat, 0, 0.69, 0, { cast: false }));
+    patio.add(box(0.032, 0.028, 0.74, metalMat, 0, 0.69, 0, { cast: false }));
+    // 圆桌外框环 + 9 根带缝隙防腐木条拼接桌面
+    patio.add(cylinder(0.52, 0.52, 0.036, woodMat, 0, 0.71, 0, 28));
+    for (let i = -3; i <= 3; i++) {
+      const zOff = i * 0.132;
+      const chord = Math.sqrt(Math.max(0.04, 0.50 * 0.50 - zOff * zOff)) * 1.92;
+      patio.add(box(chord, 0.012, 0.112, woodMat, 0, 0.742, zOff, { cast: false }));
     }
-    t.position.set(x, 0, z);
-    t.rotation.y = (x * 13 + z * 7) % 6;
-    setInfo(t, { name: type === 'conifer' ? '庭院乔木（罗汉松）' : '庭院乔木（香樟）', category: '室外环境', func: '夏季遮阳降温；吸收噪声与粉尘，改善微气候' });
-    this.group.add(t);
-    nav?.blockRect(0, x - 0.3, x + 0.3, z - 0.3, z + 0.3);
+    patio.add(cylinder(0.052, 0.052, 0.022, 'metal', 0, 0.746, 0, 14));
+
+    // 2. 两把带扶手、微仰实木靠背与软包的户外休闲椅（微微朝桌心内转更自然）
+    for (const side of [-1, 1]) {
+      const chair = new THREE.Group();
+      chair.position.set(side * 0.90, 0, 0.04);
+      chair.rotation.y = side * -0.18;
+      // 四条细金属腿 + 坐垫下框架
+      for (const [lx, lz] of [[-0.24, -0.23], [0.24, -0.23], [-0.24, 0.23], [0.24, 0.23]]) {
+        chair.add(cylinder(0.016, 0.014, 0.42, metalMat, lx, 0, lz, 8));
+      }
+      chair.add(box(0.50, 0.035, 0.48, metalMat, 0, 0.39, 0));
+      // 柔和圆角布艺坐垫与微倾斜靠背软包
+      chair.add(box(0.48, 0.075, 0.46, cushionMat, 0, 0.42, -0.01, { rounded: 0.032 }));
+      const backFrame = new THREE.Group();
+      backFrame.position.set(0, 0.42, 0.22);
+      backFrame.rotation.x = 0.16;
+      for (const sx of [-0.235, 0.235]) backFrame.add(box(0.032, 0.48, 0.032, metalMat, sx, 0, 0));
+      for (let sl = 0; sl < 3; sl++) backFrame.add(box(0.46, 0.095, 0.024, woodMat, 0, 0.10 + sl * 0.125, 0.01));
+      backFrame.add(box(0.44, 0.32, 0.065, cushionMat, 0, 0.08, -0.045, { rounded: 0.03 }));
+      chair.add(backFrame);
+      // 两侧实木扶手
+      for (const sx of [-0.245, 0.245]) {
+        chair.add(cylinder(0.014, 0.014, 0.20, metalMat, sx, 0.41, -0.18, 8));
+        chair.add(box(0.052, 0.028, 0.48, woodMat, sx, 0.60, 0.03, { rounded: 0.01 }));
+      }
+      patio.add(chair);
+    }
+
+    // 3. 12 骨拱形微垂遮阳伞（伞杆 + 摇柄盒 + 下滑槽 + 12 根可见伞骨与斜撑 + 顶饰帽）
+    const ribs = 12;
+    const canopyR = 1.44;
+    const canopyH = 0.50;
+    const canopyBaseY = 2.48;
+    patio.add(cylinder(0.022, 0.024, 2.32, metalMat, 0, 0.72, 0, 10));
+    patio.add(box(0.07, 0.11, 0.07, metalMat, 0.03, 1.52, 0, { cast: false }));
+    patio.add(cylinder(0.048, 0.048, 0.07, metalMat, 0, 2.26, 0, 12)); // 下滑动伞骨套环
+    patio.add(cylinder(0.042, 0.055, 0.08, metalMat, 0, canopyBaseY + canopyH, 0, 12)); // 顶部装饰帽
+
+    // 12 根辐射伞骨 + 斜撑（仰视与平视可见精细骨架）
+    const ribGeo = new THREE.BoxGeometry(0.016, 0.018, canopyR);
+    const strutGeo = new THREE.BoxGeometry(0.012, 0.014, 0.68);
+    for (let i = 0; i < ribs; i++) {
+      const ang = (i / ribs) * Math.PI * 2;
+      const rib = new THREE.Mesh(ribGeo, metalMat);
+      rib.position.set(Math.cos(ang) * canopyR * 0.49, canopyBaseY + canopyH * 0.48, Math.sin(ang) * canopyR * 0.49);
+      rib.rotation.set(0, -ang + Math.PI / 2, 0);
+      rib.rotateX(Math.atan2(canopyH, canopyR));
+      patio.add(rib);
+
+      const strut = new THREE.Mesh(strutGeo, metalMat);
+      strut.position.set(Math.cos(ang) * 0.30, 2.47, Math.sin(ang) * 0.30);
+      strut.rotation.set(0, -ang + Math.PI / 2, 0);
+      strut.rotateX(-0.56);
+      patio.add(strut);
+    }
+
+    const canopyGeo = createParasolCanopyGeometry(canopyR, canopyH, ribs);
+    const canopyMat = new THREE.MeshStandardMaterial({
+      color: 0xeee7d7,
+      roughness: 0.90,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+    canopy.position.set(0, canopyBaseY, 0);
+    canopy.castShadow = true;
+    canopy.receiveShadow = true;
+    patio.add(canopy);
+
+    setInfo(patio, { name: '露台休闲桌椅与遮阳伞', category: '室外环境', func: '南向防腐木露台户外休闲区，配实木格栅桌椅与 12 骨防晒遮阳伞' });
+    g.add(patio);
+    block(tx - 1.2, tx + 1.2, tz - 0.4, tz + 0.5);
   }
 
-  // 邻居房屋：体块 + 立面窗户贴图 + 坡屋顶
-  neighborHouse(x, z, w, d, h, color, rot) {
-    const g = new THREE.Group();
-    const c = document.createElement('canvas'); c.width = 256; c.height = 128;
-    const cg = c.getContext('2d')!;
-    cg.fillStyle = '#' + color.toString(16).padStart(6, '0'); cg.fillRect(0, 0, 256, 128);
-    cg.fillStyle = '#3a4a5a';
-    for (let i = 0; i < 4; i++) { cg.fillRect(24 + i * 60, 30, 34, 50); }
-    cg.fillStyle = '#ffffff';
-    for (let i = 0; i < 4; i++) { cg.fillRect(22 + i * 60, 82, 38, 4); }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    const floors = Math.round(h / 3.2);
-    tex.repeat.set(Math.max(1, Math.round(w / 6)), floors);
-    const side = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 });
-    const tex2 = tex.clone(); tex2.repeat.set(Math.max(1, Math.round(d / 6)), floors); tex2.needsUpdate = true;
-    const side2 = new THREE.MeshStandardMaterial({ map: tex2, roughness: 0.9 });
-    const plain = new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [side2, side2, plain, plain, side, side]);
-    body.position.y = h / 2;
-    body.castShadow = body.receiveShadow = true;
-    g.add(body);
-    const rh = d / 2 * Math.tan(THREE.MathUtils.degToRad(28));
-    const shape = new THREE.Shape([new THREE.Vector2(-d / 2 - 0.4, 0), new THREE.Vector2(d / 2 + 0.4, 0), new THREE.Vector2(0, rh + 0.2)]);
-    const rg = new THREE.ExtrudeGeometry(shape, { depth: w + 0.6, bevelEnabled: false });
-    rg.translate(0, 0, -(w + 0.6) / 2);
-    rg.rotateY(Math.PI / 2);
-    const roof = new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: [0x7a4a3a, 0x4a4f57, 0x5b6b4f][Math.abs(Math.round(x + z)) % 3], roughness: 0.8 }));
-    roof.position.y = h;
-    roof.castShadow = true;
-    g.add(roof);
-    g.position.set(x, 0, z);
-    g.rotation.y = rot;
-    setInfo(g, { name: '邻居住宅', category: '室外环境', func: '周边环境建筑（简化体块模型）' });
-    return g;
-  }
-
-  // 家用轿车（简化模型）
-  buildCar() {
+  /** GLB 加载异常时的兜底简化车型 */
+  buildFallbackCar() {
     const g = new THREE.Group();
     const paint = mat('carPaint');
     g.add(box(4.4, 0.62, 1.8, paint, 0, 0.28, 0, { rounded: 0.18 }));
@@ -466,35 +708,105 @@ export class Environment {
       w.rotation.x = Math.PI / 2;
       w.position.set(x, 0.33, z);
       g.add(w);
-      const hub = cylinder(0.18, 0.18, 0.25, 'metal', 0, 0, 0, 12);
-      hub.rotation.x = Math.PI / 2; hub.position.set(x, 0.33, z);
-      g.add(hub);
     }
-    for (const z of [0.6, -0.6]) {
-      g.add(box(0.04, 0.12, 0.3, new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff6d8, emissiveIntensity: 0.4 }), 2.2, 0.62, z));
-      g.add(box(0.04, 0.1, 0.35, new THREE.MeshStandardMaterial({ color: 0x880000, emissive: 0xff0000, emissiveIntensity: 0.3 }), -2.2, 0.66, z));
-    }
-    setInfo(g, { name: '新能源汽车', category: '绿色低碳', func: '纯电动汽车，停在车道上时由家用充电桩充电，可优先使用光伏余电', data: { 电池: '60 kWh' } });
     return g;
   }
 
-  // 远山：一圈起伏的山体，填满地平线
+  /** 双层渐变起伏山脉：近景林地丘陵 + 远景青灰山脊，带垂直顶点色渐变与空气透视层次 */
   buildHills() {
-    const segs = 96, R = 320;
-    const pts: [number, number, number][] = [];
-    for (let i = 0; i <= segs; i++) {
-      const a = (i / segs) * Math.PI * 2;
-      const h = 18 + 14 * Math.sin(a * 3.1) + 9 * Math.sin(a * 7.3 + 1) + 5 * Math.sin(a * 13.7 + 2);
-      pts.push([Math.cos(a) * R, Math.sin(a) * R, h]);
-    }
-    const pos: number[] = [], idx: number[] = [];
-    pts.forEach(([x, z, h], i) => { pos.push(x, -1, z, x * 1.05, h, z * 1.05); if (i < segs) idx.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3); });
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-    const hills = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x5f7a5a, roughness: 1, side: THREE.DoubleSide }));
-    this.group.add(hills);
+    const buildMountainRing = (
+      segs: number,
+      innerR: number,
+      outerR: number,
+      heightFn: (a: number) => number,
+      baseHex: number,
+      peakHex: number,
+    ) => {
+      const baseC = new THREE.Color(baseHex);
+      const peakC = new THREE.Color(peakHex);
+      const tmpC = new THREE.Color();
+      const pos: number[] = [];
+      const col: number[] = [];
+      const idx: number[] = [];
+
+      // 3 圈顶点：山脚内缘(y=-2.5) → 山脊线(y=h) → 山背外缘(y=-3.0)，保证体积扎实无穿帮
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const h = heightFn(a);
+        const midR = (innerR + outerR) * 0.5;
+        const tPeak = THREE.MathUtils.clamp((h - 14) / 68, 0, 1);
+
+        // 内坡脚
+        pos.push(ca * innerR, -2.5, sa * innerR);
+        col.push(baseC.r, baseC.g, baseC.b);
+
+        // 山脊顶
+        pos.push(ca * midR, h, sa * midR);
+        tmpC.copy(baseC).lerp(peakC, 0.45 + 0.55 * tPeak);
+        col.push(tmpC.r, tmpC.g, tmpC.b);
+
+        // 外坡脚
+        pos.push(ca * outerR, -3.0, sa * outerR);
+        col.push(peakC.r * 0.9, peakC.g * 0.9, peakC.b * 0.9);
+
+        if (i < segs) {
+          const b = i * 3;
+          const n = b + 3;
+          idx.push(b, n, b + 1, b + 1, n, n + 1);
+          idx.push(b + 1, n + 1, b + 2, b + 2, n + 1, n + 2);
+        }
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 1.0,
+          metalness: 0.0,
+          side: THREE.DoubleSide,
+        }),
+      );
+      // 保留顶点色，避免被 mergeStatic 剥离 color 属性
+      mesh.userData.dynamic = true;
+      mesh.userData.noPick = true;
+      this.group.add(mesh);
+    };
+
+    // 第一层：中景起伏绿丘（R=235..310m，柔和草木橄榄绿向苍翠松岭过渡）
+    buildMountainRing(
+      160,
+      235,
+      315,
+      (a) =>
+        16 +
+        11 * Math.sin(a * 3.0 + 0.4) +
+        7.5 * Math.sin(a * 7.0 + 1.3) +
+        4.5 * Math.cos(a * 11.0 - 0.7) +
+        2.5 * Math.sin(a * 19.0 + 2.1),
+      0x506944,
+      0x688068,
+    );
+
+    // 第二层：远景连绵青黛山脉（R=385..495m，空气透视偏冷雾蓝灰，自然融入地平线雾效）
+    buildMountainRing(
+      180,
+      385,
+      500,
+      (a) =>
+        38 +
+        22 * Math.sin(a * 2.0 + 1.8) +
+        14 * Math.sin(a * 5.0 - 0.6) +
+        8.5 * Math.cos(a * 9.0 + 2.4) +
+        5.0 * Math.sin(a * 15.0 + 0.9),
+      0x677e7e,
+      0x869db2,
+    );
   }
 
   // 雨：大量短线段组成的粒子，下雨天显示
@@ -521,46 +833,137 @@ export class Environment {
     const w = WEATHER[weather];
     const s = sunDirection(hour, day);
     this.info = s;
+    this.sunDir.copy(s.dir);
     const elev = s.elevation;
-    // 太阳在地平线附近时逐渐变暗、变暖
+    // 太阳在地平线附近时逐渐变暗、变暖，拉开昼夜与黄金时刻的冷暖对比
     const dayFactor = THREE.MathUtils.smoothstep(elev, -4, 8);
-    const warm = THREE.MathUtils.smoothstep(elev, 0, 25);
+    const warm = THREE.MathUtils.smoothstep(elev, 0, 26);
 
-    this.sun.position.copy(s.dir).multiplyScalar(60);
-    this.sun.target.position.set(0, 0, 0);
-    this.sun.intensity = 3.2 * dayFactor * w.sun;
-    this.sun.color.setRGB(1, 0.72 + 0.26 * warm, 0.5 + 0.42 * warm);
+    this.sun.position.copy(this.shadowCenter).addScaledVector(s.dir, 60);
+    this.sun.target.position.copy(this.shadowCenter);
+    this.sun.target.updateMatrixWorld();
+    this.sun.intensity = 3.55 * dayFactor * w.sun;
+    this.sun.color.setRGB(1.0, 0.68 + 0.28 * warm, 0.42 + 0.47 * warm);
     this.sun.castShadow = this.sun.intensity > 0.05;
 
-    this.hemi.intensity = 0.5 + 0.45 * dayFactor * (0.6 + 0.4 * w.sun); // 夜间保留一些月光，关灯后也能看清室内布局
-    this.hemi.color.setRGB(0.45 + 0.4 * dayFactor, 0.52 + 0.4 * dayFactor, 0.8 + 0.2 * dayFactor);
+    // 适度压低均质半球光，把明暗对比与暗部冷暖交给真实 HDRI IBL + N8AO；夜间保留清冷月光可读性
+    this.hemi.intensity = 0.44 + 0.30 * dayFactor * (0.55 + 0.45 * w.sun);
+    this.hemi.color.setRGB(
+      0.38 + 0.40 * dayFactor,
+      0.46 + 0.40 * dayFactor,
+      0.72 + 0.28 * dayFactor,
+    );
+    this.hemi.groundColor.setRGB(
+      0.18 + 0.26 * dayFactor,
+      0.17 + 0.20 * dayFactor,
+      0.18 + 0.12 * dayFactor,
+    );
 
     const u = this.sky.material.uniforms;
     u.sunPosition.value.copy(s.dir);
     u.turbidity.value = w.turbidity;
     u.rayleigh.value = w.rayleigh;
-    const fogDay = new THREE.Color(0xb9cde0).multiplyScalar(0.12 + 0.88 * dayFactor * (weather === 'sunny' ? 1 : 0.8));
-    this.scene.fog.color.copy(fogDay);
-    this.rain.visible = weather === 'rainy';
-    for (const m of this.streetLamps) m.emissiveIntensity = dayFactor < 0.3 ? 3 : 0;
 
-    // 天空变化较大时才重新生成环境贴图（比较耗时）
-    const key = `${Math.round(hour * 2)}_${day}_${weather}`;
-    if (key !== this.lastEnvKey) {
-      this.lastEnvKey = key;
-      const eu = this.envSky.material.uniforms;
-      eu.sunPosition.value.copy(s.dir); eu.turbidity.value = w.turbidity; eu.rayleigh.value = w.rayleigh;
-      eu.mieCoefficient.value = 0.005; eu.mieDirectionalG.value = 0.8;
-      const old = this.envTarget;
-      this.envTarget = this.pmrem.fromScene(this.envScene);
-      this.scene.environment = this.envTarget.texture;
-      this.scene.environmentIntensity = 0.25 + 0.35 * dayFactor;
-      old?.dispose();
+    // 随天气与黄金时刻柔化地平线雾色与能见度，使双层远山与天空无硬边界
+    const baseFogHex = weather === 'sunny' ? 0xc2d5e7 : weather === 'cloudy' ? 0xb1becb : 0x9aa8b6;
+    const duskTint = (1 - warm) * dayFactor * (weather === 'sunny' ? 0.28 : 0.08);
+    const fogColor = new THREE.Color(baseFogHex)
+      .lerp(new THREE.Color(0xd9b89c), duskTint)
+      .multiplyScalar(0.09 + 0.91 * dayFactor * (weather === 'sunny' ? 1 : weather === 'cloudy' ? 0.85 : 0.76));
+    this.scene.fog.color.copy(fogColor);
+    this.scene.fog.near = weather === 'rainy' ? 70 : weather === 'cloudy' ? 95 : 115;
+    this.scene.fog.far = weather === 'rainy' ? 350 : weather === 'cloudy' ? 450 : 540;
+
+    this.rain.visible = weather === 'rainy';
+    const isDark = dayFactor < 0.3;
+    for (const m of this.streetLamps) m.emissiveIntensity = isDark ? 3.2 : 0;
+    for (const m of this.carHeadlights) m.emissiveIntensity = isDark ? 2.4 : 0.45;
+    for (const m of this.carTaillights) m.emissiveIntensity = isDark ? 2.2 : 0.35;
+
+    this.neighborsCtrl?.updateLighting(dayFactor, s.dir, this.scene.fog.color, this.scene.fog.near, this.scene.fog.far);
+
+    // 环境贴图：白天用预滤波 CC0 HDRI 并随太阳方位角旋转对齐反射高光；夜间自动切深蓝夜空 PMREM
+    if (this.hdriTarget) {
+      const useNight = dayFactor < 0.08 && !!this.nightTarget;
+      const desiredTex = useNight ? this.nightTarget!.texture : this.hdriTarget.texture;
+      if (this.scene.environment !== desiredTex) {
+        this.scene.environment = desiredTex;
+      }
+      const weatherEnv = weather === 'sunny' ? 1.0 : weather === 'cloudy' ? 0.74 : 0.54;
+      this.scene.environmentIntensity = useNight
+        ? 0.18
+        : (0.28 + 0.68 * dayFactor) * weatherEnv;
+      if (this.scene.environmentRotation) {
+        this.scene.environmentRotation.set(0, -THREE.MathUtils.degToRad(s.azimuth), 0);
+      }
+    } else {
+      // 回退：HDRI 未就绪或加载失败时使用程序化天空生成 PMREM
+      const key = `${Math.round(hour * 2)}_${day}_${weather}`;
+      if (key !== this.lastEnvKey) {
+        this.lastEnvKey = key;
+        const eu = this.envSky.material.uniforms;
+        eu.sunPosition.value.copy(s.dir); eu.turbidity.value = w.turbidity; eu.rayleigh.value = w.rayleigh;
+        eu.mieCoefficient.value = 0.005; eu.mieDirectionalG.value = 0.8;
+        const old = this.envTarget;
+        this.envTarget = this.pmrem.fromScene(this.envScene);
+        this.scene.environment = this.envTarget.texture;
+        this.scene.environmentIntensity = 0.25 + 0.35 * dayFactor;
+        old?.dispose();
+      }
     }
     return s;
   }
 
-  update(dt, camera) {
+  /** 根据相机距离与焦点动态收紧太阳阴影视锥（鸟瞰 ±18m，室内近景/漫游收紧至 ±8.5m，并按阴影纹素量化防抖） */
+  updateShadowFrustum(camera: THREE.Camera, focusTarget?: THREE.Vector3) {
+    if (!this.sun.castShadow) return;
+    const camPos = camera.position;
+    const distToHouse = Math.hypot(camPos.x, camPos.y - 2.5, camPos.z);
+    // 鸟瞰 >=24m 时全覆盖 ±18m；近景 <=10m 时收紧到 ±8.5m，同为 2048 阴影贴图下室内锐度翻倍
+    const zoom = THREE.MathUtils.clamp((distToHouse - 10) / 14, 0, 1);
+    const targetHalf = THREE.MathUtils.lerp(8.5, 18, zoom);
+    // 量化半宽至 0.5m 步长，减少投影矩阵高频变动
+    const snappedHalf = Math.round(targetHalf * 2) / 2;
+
+    let fx = 0, fy = 0, fz = 0;
+    if (focusTarget) {
+      const follow = 1 - zoom;
+      fx = THREE.MathUtils.clamp(focusTarget.x * follow, -7.5, 7.5);
+      fy = THREE.MathUtils.clamp(focusTarget.y * follow, 0, 5.0);
+      fz = THREE.MathUtils.clamp(focusTarget.z * follow, -5.5, 5.5);
+    }
+    // 按 0.5m 量化中心，消除镜头微移带来的阴影边缘游泳闪烁
+    const snapStep = 0.5;
+    fx = Math.round(fx / snapStep) * snapStep;
+    fy = Math.round(fy / snapStep) * snapStep;
+    fz = Math.round(fz / snapStep) * snapStep;
+
+    const halfChanged = Math.abs(snappedHalf - this.shadowHalf) > 0.01;
+    const centerChanged =
+      Math.abs(fx - this.shadowCenter.x) > 0.01 ||
+      Math.abs(fy - this.shadowCenter.y) > 0.01 ||
+      Math.abs(fz - this.shadowCenter.z) > 0.01;
+
+    if (halfChanged || centerChanged) {
+      this.shadowHalf = snappedHalf;
+      this.shadowCenter.set(fx, fy, fz);
+      const sc = this.sun.shadow.camera;
+      sc.left = -snappedHalf;
+      sc.right = snappedHalf;
+      sc.top = snappedHalf;
+      sc.bottom = -snappedHalf;
+      sc.updateProjectionMatrix();
+      this.sun.position.copy(this.shadowCenter).addScaledVector(this.sunDir, 60);
+      this.sun.target.position.copy(this.shadowCenter);
+      this.sun.target.updateMatrixWorld();
+    }
+  }
+
+  update(dt, camera, focusTarget?: THREE.Vector3) {
+    this.animTime += dt;
+    this.foliageCtrl?.update(this.animTime, this.sunDir);
+    this.grassCtrl?.update(this.animTime);
+    this.updateShadowFrustum(camera, focusTarget);
     if (this.rain.visible) {
       const p = this.rain.geometry.attributes.position;
       const a = p.array;

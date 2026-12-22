@@ -65,7 +65,7 @@ export function createHouseTelevision(config: HouseTelevisionConfig): SceneModul
   let status: DeviceStatus = 'normal';
   const setOn = (value: boolean) => {
     on = value;
-    screenMaterial.emissiveIntensity = on ? 1.2 : 0;
+    screenMaterial.emissiveIntensity = on ? 1.35 : 0;
     screenMaterial.color.setHex(on ? 0xffffff : 0x050608);
     module.mergeInfoData({ 状态: on ? '播放中' : '关闭' });
   };

@@ -78,6 +78,13 @@
 + 靠近空闲沙发、扶手椅或餐椅按 F 坐下。再按 F 或移动可起身。坐下后仍可切换视角。
 + 客厅和二楼起居室按 R 开关电视。有电动窗帘的房间按 C 开合窗帘。按 Esc 退出漫游。
 
+#align(center)[#grid(
+  columns: (48%, 48%),
+  gutter: 8pt,
+  [#image("screenshots/character-walk.jpg", width: 100%) #v(-4pt) #text(size: 8.5pt, fill: luma(90))[第三人称 · 沙发落座]],
+  [#image("screenshots/character-view.jpg", width: 100%) #v(-4pt) #text(size: 8.5pt, fill: luma(90))[第一人称 · 坐在沙发看电视]],
+)]
+
 == 时间、日期和天气
 
 拖动底部时间滑块可以改变时间，太阳位置、阴影、天空颜色、光伏发电量随之变化；天黑后开着灯的房间，从室外看窗户是亮的。点击 #b[▶ 播放] 让时间自动流逝。天气选“雨”时会下雨，雨水收集系统开始进水。
@@ -187,6 +194,6 @@
   columns: (28%, 46%, 26%),
   table.header[许可类型][模型名称与原作者][来源平台],
   [CC-BY-4.0（署名）], [Modern Sofa（3dimentionalben）、Ikea idanas single bed（ditovirnantio）、Modern double bed（Jack John）、Chelsea bed with storage（BertO）、Single Bed（demagdev）、TV Stand（Blaž Mraz）], [Sketchfab],
-  [CC0（公共领域）], [Coffee Table Round 01（Ulan Cabanilla）、Modern Arm Chair 01（Vibrant Nordic）、Dining Table（Aron Łyczek）、Wooden Table 02（Serhii Khromov）、Wooden Display Shelves 01 / Hanging Picture Frame 02 / Dining Chair 02（James Ray Cock）、Book Encyclopedia Set 01（John Malcolm）、Potted Plant 01 & 02（Rico Cilliers）、Fancy Picture Frame 01 & 02（Rob Tuytel & Rico Cilliers）、Modern Wooden Cabinet（Patrik Pangerl）、Pot Enamel 01（Kuutti Siitonen）、Tea Set 01（James Ray Cock, Rico Cilliers & Jurita Burger）], [Poly Haven],
+  [CC0（公共领域）], [室内模型：Coffee Table Round 01（Ulan Cabanilla）、Modern Arm Chair 01（Vibrant Nordic）、Dining Table（Aron Łyczek）、Wooden Table 02（Serhii Khromov）、Wooden Display Shelves 01 / Hanging Picture Frame 02 / Dining Chair 02（James Ray Cock）、Book Encyclopedia Set 01（John Malcolm）、Potted Plant 01 & 02（Rico Cilliers）、Fancy Picture Frame 01 & 02（Rob Tuytel & Rico Cilliers）、Modern Wooden Cabinet（Patrik Pangerl）、Pot Enamel 01（Kuutti Siitonen）、Tea Set 01（James Ray Cock, Rico Cilliers & Jurita Burger）；HDRI 环境光：Kloofendal 48d Partly Cloudy（Greg Zaal）；建筑 PBR+ORM 贴图：Stone Tile Wall / Granite Tile / Herringbone Concrete Tile（Charlotte Baglioni）、White Stucco（Amal Kumar）、Grey Roof 01 / Marble 01 / Floor Tiles 08（Rob Tuytel）、Wooden Planks / Laminate Floor 02（Dario Barresi & Charlotte Baglioni）], [Poly Haven],
   [Mixamo 使用条款], [写实角色 mom / girl / grandma / intruder，动作 Standing Idle、Walking、Running、Sitting Idle、Falling Down、Standing Up（Adobe Mixamo，经 Blender 转 GLB、统一骨骼名，保 UV 减面至单角色约 3 万面、贴图 768 WebP 并做 meshopt 压缩）], [#link("https://www.mixamo.com/")[Adobe Mixamo]],
 )

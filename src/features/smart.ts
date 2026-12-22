@@ -128,7 +128,7 @@ export class SmartFeature {
       this.app.later(() => { if (this.mode === 'home') registry.getLock('smart-lock')?.setLocked(true); }, 5000);
       allLights(false);
       if (dark) {
-        for (const [id, brightness, kelvin] of [['light-hall1-w', 0.8, 4000], ['light-living', 0.85, 3500], ['light-dining', 0.7, 3200], ['light-stair', 0.6, 3500]] as const) {
+        for (const [id, brightness, kelvin] of [['light-hall1-w', 0.78, 3600], ['light-living', 0.85, 3200], ['light-dining', 0.75, 3000], ['light-stair', 0.62, 3200]] as const) {
           const light = registry.getLighting(id);
           light?.setBrightness(brightness); light?.setColorTemperature(kelvin); light?.setOn(true);
         }
@@ -164,13 +164,13 @@ export class SmartFeature {
     } else if (m === 'movie') {
       allLights(false);
       const livingLight = registry.getLighting('light-living');
-      livingLight?.setBrightness(0.18); livingLight?.setColorTemperature(2700); livingLight?.setOn(true);
+      livingLight?.setBrightness(0.24); livingLight?.setColorTemperature(2750); livingLight?.setOn(true);
       registry.setPower('lamp-floor', true);
       registry.setCurtain('curtain-living', 0);
       const movieClimate = registry.getClimate('ac-living');
       movieClimate?.setSetpoint(25); movieClimate?.setOn(true);
       this.setTV(true);
-      changes.push('客厅主灯调暗至 18%、暖光 2700K', '落地灯开启', '客厅窗帘关闭', '电视开启', '客厅空调 25℃');
+      changes.push('客厅主灯调暗至 24%、暖光 2750K', '落地灯开启', '客厅窗帘关闭', '电视开启', '客厅空调 25℃');
       app.flyTo([-6.8, 1.7, 4.7], [-3.3, 1.3, 2.8]);
       app.viewFloor('all');
     } else if (m === 'auto') {
@@ -220,7 +220,7 @@ export class SmartFeature {
   setTV(on) {
     this.tvOn = on;
     this.app.devices.registry.setPower('tv', on);
-    this.tvLight.intensity = on ? 3 : 0;
+    this.tvLight.intensity = on ? 4.6 : 0;
     if (!on) {
       this.tvFamilyOn = false;
       this.app.devices.registry.setPower('tv-family', false);
@@ -381,7 +381,7 @@ export class SmartFeature {
       const lamps = registry.byType('light').filter((l) => l.room === w.room && registry.getPower(l.id)?.isOn());
       const level = dark && lamps.length ? Math.max(...lamps.map((l) => registry.getLighting(l.id)?.getBrightness() ?? 0)) : 0;
       const color = lamps[0] && registry.getLighting(lamps[0].id)?.getSourceColor?.();
-      w.setNightGlow(Math.min(0.95, 0.35 + level * 0.65) * (level > 0 ? 1 : 0), color ? color.clone().lerp(new THREE.Color(0xffc070), 0.4) : undefined);
+      w.setNightGlow(Math.min(0.88, 0.28 + level * 0.56) * (level > 0 ? 1 : 0), color ? color.clone().lerp(new THREE.Color(0xffbe6e), 0.52) : undefined);
     }
   }
 

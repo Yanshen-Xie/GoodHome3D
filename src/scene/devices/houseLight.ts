@@ -118,7 +118,8 @@ export function createHouseLight(
   if (config.fixture === 'cove') {
     strip = uniqueMat({ color: 0xffffff, emissive: 0xffe0b0, emissiveIntensity: 0 });
     const { x0, x1, z0, z1 } = config.coveBounds;
-    const drop = 0.15;
+    // 跌级深度 12cm：二层灯槽底面在 6.08m，严格高于二层剖切面 6.05m，避免俯视剖切时共面条纹穿帮
+    const drop = 0.12;
     const addBand = (width: number, depth: number, centerX: number, centerZ: number) => {
       root.add(box(width, drop, depth, 'ceiling', centerX - x, -drop, centerZ - z, { cast: false }));
     };
@@ -127,7 +128,7 @@ export function createHouseLight(
     addBand(0.45, z1 - z0 - 0.9, x0 + 0.225, (z0 + z1) / 2);
     addBand(0.45, z1 - z0 - 0.9, x1 - 0.225, (z0 + z1) / 2);
     const addLed = (width: number, depth: number, centerX: number, centerZ: number) => {
-      root.add(box(width, 0.02, depth, strip!, centerX - x, -drop - 0.005, centerZ - z, { cast: false }));
+      root.add(box(width, 0.018, depth, strip!, centerX - x, -drop - 0.004, centerZ - z, { cast: false }));
     };
     addLed(x1 - x0 - 0.9, 0.03, (x0 + x1) / 2, z0 + 0.45);
     addLed(x1 - x0 - 0.9, 0.03, (x0 + x1) / 2, z1 - 0.45);
@@ -170,7 +171,10 @@ export function createHouseLight(
       : 0;
     shade.emissive.copy(color);
     shade.emissiveIntensity = on ? 0.6 + brightness * 2 : 0;
-    if (strip) strip.emissiveIntensity = on ? brightness * 3 : 0;
+    if (strip) {
+      strip.emissive.copy(color);
+      strip.emissiveIntensity = on ? 0.45 + brightness * 2.1 : 0;
+    }
     module.mergeInfoData({
       状态: on ? '开' : '关',
       亮度: Math.round(brightness * 100) + '%',

@@ -6,6 +6,7 @@ import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { MODULE_CAPABILITY } from './contracts';
 import type { AnimationCapability, ModuleFactoryContext, ModuleInfo, ModulePose, SceneModuleDefinition } from './contracts';
 import { SceneModule, disposeObjectResources } from './runtime';
+import { markSharedMaterial } from '../scene/common.js';
 
 /** 批量加载阶段按模型地址复用已解析的 GLTF 模板，避免同款模型重复解析与贴图翻倍 */
 export type ExternalModelCache = Map<string, Promise<GLTF>>;
@@ -69,11 +70,12 @@ async function loadGltf(asset: string, signal?: AbortSignal): Promise<GLTF> {
   return parseGltf(data, url.slice(0, url.lastIndexOf('/') + 1), signal);
 }
 
-/** 缓存模板共享几何体与贴图的活跃引用计数：单个克隆模块卸载时不误删兄弟实例仍在使用的底层资源，全部实例销毁后完整释放 */
-const sharedTemplateRefs = new WeakMap<THREE.BufferGeometry | THREE.Texture, number>();
+/** 缓存模板共享几何体、材质与贴图的活跃引用计数：单个克隆模块卸载时不误删兄弟实例仍在使用的底层资源，全部实例销毁后完整释放 */
+type SharedTemplateResource = THREE.BufferGeometry | THREE.Material | THREE.Texture;
+const sharedTemplateRefs = new WeakMap<SharedTemplateResource, number>();
 
-function collectTemplateResources(root: THREE.Object3D): Set<THREE.BufferGeometry | THREE.Texture> {
-  const resources = new Set<THREE.BufferGeometry | THREE.Texture>();
+function collectTemplateResources(root: THREE.Object3D): Set<SharedTemplateResource> {
+  const resources = new Set<SharedTemplateResource>();
   root.traverse((object) => {
     const mesh = object as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -81,17 +83,19 @@ function collectTemplateResources(root: THREE.Object3D): Set<THREE.BufferGeometr
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
       if (!m) continue;
+      markSharedMaterial(m);
+      resources.add(m);
       for (const v of Object.values(m)) if (v instanceof THREE.Texture) resources.add(v);
     }
   });
   return resources;
 }
 
-function retainTemplateResources(resources: ReadonlySet<THREE.BufferGeometry | THREE.Texture>): void {
+function retainTemplateResources(resources: ReadonlySet<SharedTemplateResource>): void {
   for (const res of resources) sharedTemplateRefs.set(res, (sharedTemplateRefs.get(res) ?? 0) + 1);
 }
 
-function releaseClonedSceneResources(root: THREE.Object3D, shared: ReadonlySet<THREE.BufferGeometry | THREE.Texture>): void {
+function releaseClonedSceneResources(root: THREE.Object3D, shared: ReadonlySet<SharedTemplateResource>): void {
   const localGeos = new Set<THREE.BufferGeometry>();
   const localMats = new Set<THREE.Material>();
   const localTexs = new Set<THREE.Texture>();
@@ -102,17 +106,18 @@ function releaseClonedSceneResources(root: THREE.Object3D, shared: ReadonlySet<T
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     for (const m of mats) {
       if (!m) continue;
-      localMats.add(m);
+      if (!shared.has(m)) localMats.add(m);
       for (const v of Object.values(m)) if (v instanceof THREE.Texture && !shared.has(v)) localTexs.add(v);
     }
   });
-  localGeos.forEach((g) => g.dispose());
+  localGeos.forEach((g) => { (g as THREE.BufferGeometry & { disposeBoundsTree?: () => void }).disposeBoundsTree?.(); g.dispose(); });
   localMats.forEach((m) => m.dispose());
   localTexs.forEach((t) => t.dispose());
   for (const res of shared) {
     const next = (sharedTemplateRefs.get(res) ?? 1) - 1;
     if (next <= 0) {
       sharedTemplateRefs.delete(res);
+      if (res instanceof THREE.BufferGeometry) (res as THREE.BufferGeometry & { disposeBoundsTree?: () => void }).disposeBoundsTree?.();
       res.dispose();
     } else {
       sharedTemplateRefs.set(res, next);
@@ -175,20 +180,9 @@ export async function createExternalModelModule(
   }
   const template = await pending;
   throwIfAborted(context.signal);
-  // 克隆场景节点与材质外壳，但共享底层 BufferGeometry 与 Texture（按引用计数保护释放），兼顾单实例独立改色/卸载与显存去重
+  // 克隆场景节点但共享底层 BufferGeometry、Material 与 Texture（按引用计数保护释放，由 appearance 能力按需写时克隆），大幅减少重复材质切换
   const sharedResources = collectTemplateResources(template.scene);
   const clonedScene = (hasSkinnedMesh(template.scene) ? SkeletonUtils.clone(template.scene) : template.scene.clone(true)) as THREE.Group;
-  const matClones = new Map<THREE.Material, THREE.Material>();
-  clonedScene.traverse((object) => {
-    const mesh = object as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.material) return;
-    const cloneMat = (m: THREE.Material) => {
-      let c = matClones.get(m);
-      if (!c) { c = m.clone(); matClones.set(m, c); }
-      return c;
-    };
-    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneMat) : cloneMat(mesh.material);
-  });
   retainTemplateResources(sharedResources);
   const clonedGltf: GLTF = { ...template, scene: clonedScene };
   return moduleFromGltf(
