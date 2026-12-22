@@ -35,6 +35,7 @@ const payload = await page.evaluate(async () => {
     tileFloor: 0xd6cfc2,
     bathTile: 0xd9d4cb,
     ceiling: 0xf4f1ea,
+    ceilingAlu: 0xefede8,
     wallPaint: 0xede8df,
     wallHall: 0xf0eae0,
     wallPlaster: 0xebe1d2,

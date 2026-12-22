@@ -1,7 +1,7 @@
 import { LANDMARKS, inRoom, openingById, requireRoom, roomCenter } from '../layout.js';
 import type { DeviceAssemblyContext } from '../deviceAssemblyContext.js';
 import { createHouseLight } from './houseLight.js';
-import type { HouseLightConfig, HouseLightCoveBounds } from './houseLight.js';
+import type { HouseLightConfig, HouseLightCoveBounds, HouseLightSide } from './houseLight.js';
 import { createHouseTelevision } from './houseTelevision.js';
 import type { HouseTelevisionConfig } from './houseTelevision.js';
 import { createHouseCurtain } from './houseCurtain.js';
@@ -15,9 +15,9 @@ import type { HouseNightLightConfig } from './houseNightLight.js';
 import { createHouseFreshAir } from './houseFreshAir.js';
 import type { HouseFreshAirConfig } from './houseFreshAir.js';
 
-function houseLightBounds(roomId: string): HouseLightCoveBounds {
+function houseLightBounds(roomId: string, openSides?: readonly HouseLightSide[]): HouseLightCoveBounds {
   const room = requireRoom(roomId);
-  return { x0: room.x0, x1: room.x1, z0: room.z0, z1: room.z1 };
+  return { x0: room.x0, x1: room.x1, z0: room.z0, z1: room.z1, ...(openSides ? { openSides } : {}) };
 }
 
 const roomCenterXZ = (id: string): readonly [number, number] => {
@@ -44,21 +44,63 @@ function curtainFor(id: string, openingId: string, name: string): HouseCurtainCo
 const HOUSE_LIGHTS: readonly HouseLightConfig[] = [
   { kind: 'light', id: 'light-guest1', room: 'guest1', name: '一层客房灯', floor: 0, position: roomCenterXZ('guest1'), fixture: 'ceiling' },
   { kind: 'light', id: 'light-elder', room: 'elder', name: '老人房吸顶灯', floor: 0, position: roomCenterXZ('elder'), fixture: 'ceiling' },
-  { kind: 'light', id: 'light-bath1', room: 'bath1', name: '卫生间灯', floor: 0, position: spotXZ(inRoom('bath1', { fromCX: -0.25 }, { fromCZ: 0 })), fixture: 'ceiling' },
+  { kind: 'light', id: 'light-bath1', room: 'bath1', name: '卫生间灯', floor: 0, position: spotXZ(inRoom('bath1', { fromCX: -0.25 }, { fromCZ: 0 })), fixture: 'panel', panelSize: [0.58, 0.30] },
   { kind: 'light', id: 'light-utility', room: 'utility', name: '设备间灯', floor: 0, position: roomCenterXZ('utility'), fixture: 'ceiling' },
-  { kind: 'light', id: 'light-hall1-w', room: 'hall1w', name: '中厅过道灯', floor: 0, position: roomCenterXZ('hall1w'), fixture: 'ceiling' },
-  { kind: 'light', id: 'light-hall1-e', room: 'hall1', name: '门厅玄关灯', floor: 0, position: spotXZ(inRoom('hall1', { fromCX: 0 }, { fromCZ: 0.15 })), fixture: 'ceiling' },
-  { kind: 'light', id: 'light-living', room: 'living', name: '客厅主灯 + 灯槽', floor: 0, position: spotXZ(inRoom('living', { fromCX: -0.85 }, { fromCZ: -0.05 })), fixture: 'cove', coveBounds: houseLightBounds('living') },
-  { kind: 'light', id: 'light-dining', room: 'dining', name: '餐厅吊灯', floor: 0, position: spotXZ(LANDMARKS.diningTable), fixture: 'pendant' },
-  { kind: 'light', id: 'light-kitchen', room: 'kitchen', name: '厨房灯', floor: 0, position: roomCenterXZ('kitchen'), fixture: 'ceiling' },
-  { kind: 'light', id: 'light-stair', room: 'stair2', name: '楼梯间吊灯', floor: 1, position: spotXZ(inRoom('stair2', { fromE: 0.7 }, { fromS: 1.6 })), fixture: 'pendant', pendantDrop: 1.2 },
-  { kind: 'light', id: 'light-master', room: 'master', name: '主卧吸顶灯 + 灯槽', floor: 1, position: roomCenterXZ('master'), fixture: 'cove', coveBounds: houseLightBounds('master') },
-  { kind: 'light', id: 'light-bath2', room: 'bath2', name: '二层卫生间灯', floor: 1, position: spotXZ(inRoom('bath2', { fromCX: 0 }, { fromCZ: 0.25 })), fixture: 'ceiling' },
+  {
+    kind: 'light', id: 'light-hall1-w', room: 'hall1w', name: '中厅过道灯', floor: 0, position: roomCenterXZ('hall1w'), fixture: 'ceiling',
+    downlights: [[-2.35, -0.10], [-0.65, -0.10]],
+  },
+  {
+    kind: 'light', id: 'light-hall1-e', room: 'hall1', name: '门厅玄关灯', floor: 0, position: spotXZ(inRoom('hall1', { fromCX: 0 }, { fromCZ: 0.15 })), fixture: 'ceiling',
+    downlights: [[1.50, -0.35], [1.50, 1.15], [1.50, 4.55, -0.044]],
+  },
+  {
+    kind: 'light', id: 'light-living', room: 'living', name: '客厅主灯 + 灯槽', floor: 0, position: spotXZ(inRoom('living', { fromCX: -0.85 }, { fromCZ: -0.05 })),
+    fixture: 'cove', coveBounds: houseLightBounds('living', ['+x']),
+    downlights: [
+      [-7.26, 2.00], [-7.26, 3.15], [-7.26, 4.30],
+      [-0.14, 2.00], [-0.14, 3.15], [-0.14, 4.30],
+      [-5.50, 1.04], [-3.75, 1.04], [-2.00, 1.04],
+      [-5.50, 5.26], [-3.75, 5.26], [-2.00, 5.26],
+    ],
+  },
+  {
+    kind: 'light', id: 'light-dining', room: 'dining', name: '餐厅吊灯', floor: 0, position: spotXZ(LANDMARKS.diningTable),
+    fixture: 'pendant', pendantStyle: 'linear', pendantDrop: 0.86, canopyOffsetY: -0.045,
+    downlights: [[1.42, -3.10], [4.08, -3.10]],
+  },
+  { kind: 'light', id: 'light-kitchen', room: 'kitchen', name: '厨房灯', floor: 0, position: roomCenterXZ('kitchen'), fixture: 'panel', panelSize: [0.58, 0.58] },
+  { kind: 'light', id: 'light-stair', room: 'stair2', name: '楼梯间吊灯', floor: 1, position: spotXZ(inRoom('stair2', { fromE: 0.7 }, { fromS: 1.6 })), fixture: 'pendant', pendantStyle: 'cluster', pendantDrop: 1.0 },
+  {
+    kind: 'light', id: 'light-master', room: 'master', name: '主卧吸顶灯 + 灯槽', floor: 1, position: roomCenterXZ('master'),
+    fixture: 'cove', coveBounds: houseLightBounds('master'),
+    downlights: [
+      [-6.10, -5.26], [-4.40, -5.26],
+      [-6.10, -1.24], [-4.40, -1.24],
+      [-7.26, -3.25], [-3.24, -3.25],
+    ],
+  },
+  { kind: 'light', id: 'light-bath2', room: 'bath2', name: '二层卫生间灯', floor: 1, position: spotXZ(inRoom('bath2', { fromCX: 0 }, { fromCZ: 0.25 })), fixture: 'panel', panelSize: [0.58, 0.30] },
   { kind: 'light', id: 'light-kid', room: 'kid', name: '儿童房吸顶灯', floor: 1, position: roomCenterXZ('kid'), fixture: 'ceiling' },
-  { kind: 'light', id: 'light-hall2-w', room: 'hall2', name: '二层走廊灯（西）', floor: 1, position: spotXZ(inRoom('hall2', { fromCX: -4.2 }, { fromCZ: 0 })), fixture: 'ceiling' },
-  { kind: 'light', id: 'light-hall2-e', room: 'hall2', name: '二层走廊灯（东）', floor: 1, position: spotXZ(inRoom('hall2', { fromCX: 4.2 }, { fromCZ: 0 })), fixture: 'ceiling' },
+  {
+    kind: 'light', id: 'light-hall2-w', room: 'hall2', name: '二层走廊灯（西）', floor: 1, position: spotXZ(inRoom('hall2', { fromCX: -4.2 }, { fromCZ: 0 })), fixture: 'ceiling',
+    downlights: [[-6.15, -0.10], [-2.35, -0.10]],
+  },
+  {
+    kind: 'light', id: 'light-hall2-e', room: 'hall2', name: '二层走廊灯（东）', floor: 1, position: spotXZ(inRoom('hall2', { fromCX: 4.2 }, { fromCZ: 0 })), fixture: 'ceiling',
+    downlights: [[0.45, -0.10], [2.35, -0.10], [6.15, -0.10]],
+  },
   { kind: 'light', id: 'light-study', room: 'study', name: '书房灯', floor: 1, position: roomCenterXZ('study'), fixture: 'ceiling' },
-  { kind: 'light', id: 'light-family', room: 'family', name: '起居室主灯 + 灯槽', floor: 1, position: roomCenterXZ('family'), fixture: 'cove', coveBounds: houseLightBounds('family') },
+  {
+    kind: 'light', id: 'light-family', room: 'family', name: '起居室主灯 + 灯槽', floor: 1, position: roomCenterXZ('family'),
+    fixture: 'cove', coveBounds: houseLightBounds('family', ['-z']),
+    downlights: [
+      [-1.55, 0.94], [0.00, 0.94], [1.55, 0.94],
+      [-1.55, 5.26], [0.00, 5.26], [1.55, 5.26],
+      [-2.76, 2.35], [-2.76, 3.85],
+      [2.76, 2.35], [2.76, 3.85],
+    ],
+  },
   { kind: 'light', id: 'light-guest', room: 'guest', name: '客房灯', floor: 1, position: roomCenterXZ('guest'), fixture: 'ceiling' },
 ];
 

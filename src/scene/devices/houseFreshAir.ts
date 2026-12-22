@@ -63,10 +63,17 @@ export function createHouseFreshAir(
   for (const outlet of config.outlets) {
     const ceiling = context.ceilingY(outlet.floor);
     if (!Number.isFinite(ceiling)) throw new Error('Fresh-air outlet floor is invalid: ' + config.id);
+    // 现代嵌入式百叶格栅新风口（纤薄哑光收口框 + 深灰暗腔 + 5 道平行导流百叶 + 2 道隐形加强筋，底面在 ceiling-0.025m 高于剖切面）
     root.add(
-      box(0.35, 0.02, 0.35, 'plastic', outlet.x, ceiling - 0.03, outlet.z, { cast: false }),
-      box(0.28, 0.005, 0.28, 'darkMetal', outlet.x, ceiling - 0.035, outlet.z, { cast: false }),
+      box(0.30, 0.014, 0.30, 'trim', outlet.x, ceiling - 0.020, outlet.z, { cast: false }),
+      box(0.24, 0.005, 0.24, 'blackPlastic', outlet.x, ceiling - 0.021, outlet.z, { cast: false }),
     );
+    for (let i = -2; i <= 2; i++) {
+      root.add(box(0.236, 0.008, 0.012, 'trim', outlet.x, ceiling - 0.024, outlet.z + i * 0.044, { cast: false }));
+    }
+    for (const bx of [-0.068, 0.068]) {
+      root.add(box(0.008, 0.006, 0.236, 'trim', outlet.x + bx, ceiling - 0.022, outlet.z, { cast: false }));
+    }
   }
   const [hostX, hostFloor, hostZ] = config.hostPosition;
   const hostCeiling = context.ceilingY(hostFloor);

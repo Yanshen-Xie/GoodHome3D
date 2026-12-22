@@ -1,6 +1,6 @@
 // 房屋主体（两层）：地面与楼板、墙体（自动开门窗洞、踢脚线、勒脚、窗套）、门窗、楼梯、电梯井、阳台、坡屋顶、檐沟与落水管。
 import * as THREE from 'three';
-import { ROOMS, WALLS, WALL_T, EXT, FLOORS, FLOOR_H, SLAB_T, EAVE_Y, ROOF_PITCH, STAIR, ELEVATOR, roomAt, requireRoom, openingById, type WallDef, type WallOpening, type WallSide } from './layout.js';
+import { ROOMS, WALLS, WALL_T, EXT, FLOORS, FLOOR_H, SLAB_T, EAVE_Y, ROOF_PITCH, STAIR, ELEVATOR, LANDMARKS, roomAt, requireRoom, openingById, type WallDef, type WallOpening, type WallSide } from './layout.js';
 import { mat, matAo, box, cylinder, setInfo, tileOf } from './common.js';
 import { bakeMeshIndoorAo, subdivideToMaxEdge } from './indoorAo.js';
 import { LightmapAtlasBuilder } from './lightmapUv.js';
@@ -79,6 +79,9 @@ function createWindowGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const COVE_CEILING_ROOMS = new Set(['living', 'master', 'family']);
+const ALU_CEILING_ROOMS = new Set(['kitchen', 'bath1', 'bath2']);
+
 export function buildHouse(nav?: NavWorld) {
   const root = new THREE.Group();
   root.name = 'house';
@@ -86,7 +89,8 @@ export function buildHouse(nav?: NavWorld) {
   const floors = new THREE.Group(); floors.name = 'floors';
   const openingsGroup = new THREE.Group(); openingsGroup.name = 'openings';
   const details = new THREE.Group(); details.name = 'details';
-  root.add(walls, floors, openingsGroup, details);
+  const indoorDetails = new THREE.Group(); indoorDetails.name = 'indoorDetails';
+  root.add(walls, floors, openingsGroup, details, indoorDetails);
   const windows: Record<string, HouseOpening> = {}, doors: Record<string, HouseOpening> = {};
   const windowGlowTex = createWindowGlowTexture();
   const lmAtlas = new LightmapAtlasBuilder();
@@ -126,7 +130,7 @@ export function buildHouse(nav?: NavWorld) {
     setInfo(mesh, { name: r.name + '地面', category: '地面', room: r.id, func: r.fl === 'bathTile' ? '防滑地砖，与相邻房间无高差，便于轮椅通行' : '同层地面无门槛、无高差，便于轮椅和助行器通行', maintain: '地面平整，无破损' });
     floors.add(mesh);
 
-    // 室内吊顶底面（法线严格朝下 -y，带房间四周阴角静态 AO，剖切高度以上自动隐藏）
+    // 室内吊顶底面（厨卫采用极细暗缝哑光大板铝扣板集成吊顶，其余房间采用哑光乳胶漆微肌理，带阴角静态 AO 与 Lightmap UV2）
     if (isIndoor) {
       const ceilShape = new THREE.Shape([new THREE.Vector2(r.x0, r.z0), new THREE.Vector2(r.x1, r.z0), new THREE.Vector2(r.x1, r.z1), new THREE.Vector2(r.x0, r.z1)]);
       if (r.id === 'stair1') {
@@ -139,10 +143,11 @@ export function buildHouse(nav?: NavWorld) {
       rawCeil.rotateX(Math.PI / 2); // 形状 (x, z, 0) → 世界 (x, 0, z)，法线 (0, 0, 1) → (0, -1, 0)
       const ceilGeo = subdivideToMaxEdge(rawCeil, 0.78, 4);
       rawCeil.dispose();
-      const ceilMesh = new THREE.Mesh(ceilGeo, matAo('ceiling'));
+      const ceilMat = matAo(ALU_CEILING_ROOMS.has(r.id) ? 'ceilingAlu' : 'ceiling');
+      const ceilMesh = new THREE.Mesh(ceilGeo, ceilMat);
       ceilMesh.position.y = y0 + FLOOR_H - SLAB_T - 0.006;
-      const cpos = ceilGeo.attributes.position, cuv = ceilGeo.attributes.uv;
-      for (let i = 0; i < cpos.count; i++) cuv.setXY(i, cpos.getX(i), cpos.getZ(i));
+      const cpos = ceilGeo.attributes.position, cuv = ceilGeo.attributes.uv, ct = tileOf(ceilMat);
+      for (let i = 0; i < cpos.count; i++) cuv.setXY(i, cpos.getX(i) / ct, cpos.getZ(i) / ct);
       cuv.needsUpdate = true;
       bakeMeshIndoorAo(ceilMesh, r.floor, r);
       lmAtlas.add({ floor: r.floor, mesh: ceilMesh, axis: 'xz', minA: r.x0, maxA: r.x1, minB: r.z0, maxB: r.z1 });
@@ -266,11 +271,11 @@ export function buildHouse(nav?: NavWorld) {
       wallGroup(wd.floor, isExt).add(piece);
       if (y0 < 0.5) {
         nav?.blockRect(wd.floor, x0, x1, z0, z1);
-        addSkirting(details, x0, x1, z0, z1, fy, wd.floor, alongX, skipStart, skipEnd);
+        addSkirting(indoorDetails, x0, x1, z0, z1, fy, wd.floor, alongX);
         if (isExt && wd.floor === 0) addPlinth(details, x0, x1, z0, z1, wd.exterior);
       }
       if (y1 >= FLOOR_H - SLAB_T - 0.1) {
-        addCrownMolding(details, x0, x1, z0, z1, fy, wd.floor, alongX, skipStart, skipEnd);
+        addCrownMolding(indoorDetails, x0, x1, z0, z1, fy, wd.floor, alongX);
       }
     };
 
@@ -313,22 +318,29 @@ export function buildHouse(nav?: NavWorld) {
     add(cur, a1, 0, H, ops.length === 0 ? wallSkipStart : false, wallSkipEnd);
   });
 
-  // 一、二层之间的双阶梯建筑腰线（东西段严格止于南北段内侧，杜绝四角共面闪烁）
-  const band = (w: number, d: number, x: number, z: number, h = 0.22, y = FLOOR_H - 0.13, m = 'trim') =>
+  // 一、二层之间的双阶梯建筑腰线（暖莱姆石肌理 + 上下深炭金属披水/滴水收边，东西段严格止于南北段内侧，杜绝四角共面闪烁）
+  const band = (w: number, d: number, x: number, z: number, h = 0.22, y = FLOOR_H - 0.13, m = 'extTrim') =>
     details.add(box(w, h, d, m, x, y, z, { cast: true }));
   band(EXT.x1 - EXT.x0 + 0.44, 0.125, 0, EXT.z0 - 0.1625);
   band(EXT.x1 - EXT.x0 + 0.44, 0.125, 0, EXT.z1 + 0.1625);
   band(0.125, EXT.z1 - EXT.z0 + 0.20, EXT.x0 - 0.1625, 0);
   band(0.125, EXT.z1 - EXT.z0 + 0.20, EXT.x1 + 0.1625, 0);
-  // 腰线底部深灰金属滴水收边（与主体在 Y 向错开 1mm，四角互不重叠）
+  // 腰线底部深灰金属滴水收边与顶部微挑披水帽（与主体在 Y 向错开 1mm，四角互不重叠）
   band(EXT.x1 - EXT.x0 + 0.48, 0.145, 0, EXT.z0 - 0.1725, 0.036, FLOOR_H - 0.167, 'darkMetal');
   band(EXT.x1 - EXT.x0 + 0.48, 0.145, 0, EXT.z1 + 0.1725, 0.036, FLOOR_H - 0.167, 'darkMetal');
   band(0.145, EXT.z1 - EXT.z0 + 0.20, EXT.x0 - 0.1725, 0, 0.036, FLOOR_H - 0.167, 'darkMetal');
   band(0.145, EXT.z1 - EXT.z0 + 0.20, EXT.x1 + 0.1725, 0, 0.036, FLOOR_H - 0.167, 'darkMetal');
+  band(EXT.x1 - EXT.x0 + 0.47, 0.140, 0, EXT.z0 - 0.170, 0.022, FLOOR_H + 0.091, 'darkMetal');
+  band(EXT.x1 - EXT.x0 + 0.47, 0.140, 0, EXT.z1 + 0.170, 0.022, FLOOR_H + 0.091, 'darkMetal');
+  band(0.140, EXT.z1 - EXT.z0 + 0.20, EXT.x0 - 0.170, 0, 0.022, FLOOR_H + 0.091, 'darkMetal');
+  band(0.140, EXT.z1 - EXT.z0 + 0.20, EXT.x1 + 0.170, 0, 0.022, FLOOR_H + 0.091, 'darkMetal');
+  // 四角石材包角 / 微凸壁柱收口（告别裸直角，严格落在勒脚顶、腰线与檐口之间，零共面重叠）
+  buildCornerPilasters(details);
 
-  // ---------------- 楼梯、电梯井、阳台 ----------------
-  const stairs = buildStairs(details, nav);
-  const elevator = buildElevatorShaft(details, nav);
+  // ---------------- 楼梯、电梯井、餐厅与玄关局部胡桃木格栅吊顶、阳台 ----------------
+  const stairs = buildStairs(indoorDetails, nav);
+  const elevator = buildElevatorShaft(indoorDetails, nav);
+  buildCeilingWoodBaffles(indoorDetails);
   buildBalcony(details, nav);
 
   // ---------------- 屋顶 ----------------
@@ -349,7 +361,7 @@ export function buildHouse(nav?: NavWorld) {
   const lmStats = lmAtlas.finalize();
   console.debug('[lightmapUv] 室内 UV2 装箱完成', lmStats);
 
-  return { root, walls, floors, roof: roof.group, roofParts: roof, openingsGroup, details, openings: new HouseOpenings(doors, windows), stairs, elevator, topSlab };
+  return { root, walls, floors, roof: roof.group, roofParts: roof, openingsGroup, details, indoorDetails, openings: new HouseOpenings(doors, windows), stairs, elevator, topSlab };
 }
 
 /** 从 BoxGeometry 中剔除埋入相邻墙体内部的端面组（0=+X,1=-X,4=+Z,5=-Z），避免分层剖切 DoubleSide 下出现内部双面闪烁 */
@@ -418,7 +430,30 @@ function wallPiece(
   return mesh;
 }
 
-// 踢脚线：沿墙体底部、朝向室内的两个侧面各贴一条 8cm 高带二阶倒角顶沿的实木踢脚线（背面内嵌 2mm、底面抬高 1mm 且转角退让，零共面闪烁）
+/**
+ * 检测墙段端点（endCoord）在指定房间侧（roomProbe）是否真正与一面垂直墙相交：
+ * - 无垂直墙相交（共线分房切分点、门窗过梁接缝、敞开洞口侧）返回 0，踢脚线与顶角线无缝连续不断裂；
+ * - 端面位于垂直墙内皮（|oc - endCoord| ≈ WALL_T/2）时返回 proj，仅避让对方线脚厚度；
+ * - 端面恰好落在垂直墙中心线（|oc - endCoord| < 0.03）时返回 WALL_T/2 + proj，避让墙体半厚与线脚。
+ */
+function perpCornerInset(floor: number, alongX: boolean, endCoord: number, roomProbe: number, proj: number): number {
+  for (const o of WALLS) {
+    if (o.floor !== floor) continue;
+    const oAlongX = o.z1 === o.z2;
+    if (oAlongX === alongX) continue;
+    const oc = oAlongX ? o.z1 : o.x1;
+    const dist = Math.abs(oc - endCoord);
+    if (dist > WALL_T / 2 + 0.03) continue;
+    const oa0 = oAlongX ? Math.min(o.x1, o.x2) : Math.min(o.z1, o.z2);
+    const oa1 = oAlongX ? Math.max(o.x1, o.x2) : Math.max(o.z1, o.z2);
+    if (roomProbe > oa0 - 0.02 && roomProbe < oa1 + 0.02) {
+      return dist < 0.03 ? WALL_T / 2 + proj : proj;
+    }
+  }
+  return 0;
+}
+
+// 踢脚线：沿墙体底部、朝向室内的两个侧面各贴一条 8cm 高带二阶倒角顶沿的实木踢脚线（按房间侧实际垂直墙精确退让，零断口零闪烁）
 function addSkirting(
   group: THREE.Group,
   x0: number,
@@ -428,39 +463,43 @@ function addSkirting(
   fy: number,
   floor: number,
   alongX: boolean,
-  trimStart = false,
-  trimEnd = false,
 ) {
   const hgt = 0.08, t = 0.015, embed = 0.002, capH = 0.012, capT = 0.009;
-  const cornerInset = alongX ? 0 : (t - embed + 0.002);
+  const cornerProj = t - embed + 0.002;
   if (alongX) {
-    const s0 = x0 + (trimStart ? 0.001 : 0), s1 = x1 - (trimEnd ? 0.001 : 0);
-    const len = s1 - s0;
-    if (len < 0.02) return;
-    const cx = (s0 + s1) / 2;
+    const midX = (x0 + x1) / 2;
     for (const [edgeZ, s] of [[z0, -1], [z1, 1]]) {
-      const r = roomAt(cx, edgeZ + s * 0.2, floor);
-      if (r && !r.outdoor) {
-        group.add(box(len, hgt, t, 'skirting', cx, fy + 0.013, edgeZ + s * (t / 2 - embed), { cast: false }));
-        group.add(box(len, capH, capT, 'skirting', cx, fy + 0.013 + hgt, edgeZ + s * (capT / 2 - embed), { cast: false }));
-      }
+      const probeZ = edgeZ + s * 0.2;
+      const r = roomAt(midX, probeZ, floor);
+      if (!r || r.outdoor) continue;
+      const in0 = perpCornerInset(floor, true, x0, probeZ, 0.001);
+      const in1 = perpCornerInset(floor, true, x1, probeZ, 0.001);
+      const s0 = x0 + in0, s1 = x1 - in1;
+      const len = s1 - s0;
+      if (len < 0.02) continue;
+      const cx = (s0 + s1) / 2;
+      group.add(box(len, hgt, t, 'skirting', cx, fy + 0.013, edgeZ + s * (t / 2 - embed), { cast: false }));
+      group.add(box(len, capH, capT, 'skirting', cx, fy + 0.013 + hgt, edgeZ + s * (capT / 2 - embed), { cast: false }));
     }
   } else {
-    const s0 = z0 + (trimStart ? cornerInset : 0), s1 = z1 - (trimEnd ? cornerInset : 0);
-    const len = s1 - s0;
-    if (len < 0.02) return;
-    const cz = (s0 + s1) / 2;
+    const midZ = (z0 + z1) / 2;
     for (const [edgeX, s] of [[x0, -1], [x1, 1]]) {
-      const r = roomAt(edgeX + s * 0.2, cz, floor);
-      if (r && !r.outdoor) {
-        group.add(box(t, hgt, len, 'skirting', edgeX + s * (t / 2 - embed), fy + 0.013, cz, { cast: false }));
-        group.add(box(capT, capH, len, 'skirting', edgeX + s * (capT / 2 - embed), fy + 0.013 + hgt, cz, { cast: false }));
-      }
+      const probeX = edgeX + s * 0.2;
+      const r = roomAt(probeX, midZ, floor);
+      if (!r || r.outdoor) continue;
+      const in0 = perpCornerInset(floor, false, z0, probeX, cornerProj);
+      const in1 = perpCornerInset(floor, false, z1, probeX, cornerProj);
+      const s0 = z0 + in0, s1 = z1 - in1;
+      const len = s1 - s0;
+      if (len < 0.02) continue;
+      const cz = (s0 + s1) / 2;
+      group.add(box(t, hgt, len, 'skirting', edgeX + s * (t / 2 - embed), fy + 0.013, cz, { cast: false }));
+      group.add(box(capT, capH, len, 'skirting', edgeX + s * (capT / 2 - embed), fy + 0.013 + hgt, cz, { cast: false }));
     }
   }
 }
 
-// 室内石膏顶角线（双阶梯阴角线）：背面微嵌墙体 2mm 且南北向转角退让，杜绝角部共面与双面闪烁
+// 室内顶角线：有边吊房间自动避让、厨卫换装纤细铝扣板暗缝收边条、沿 Z 轴共线切分点与门洞过梁零退让（彻底修复虚线断口 bug）
 function addCrownMolding(
   group: THREE.Group,
   x0: number,
@@ -470,37 +509,154 @@ function addCrownMolding(
   fy: number,
   floor: number,
   alongX: boolean,
-  trimStart = false,
-  trimEnd = false,
 ) {
   const ceilY = fy + FLOOR_H - SLAB_T;
-  const h1 = 0.022, t1 = 0.040, embed = 0.002;
-  const h2 = 0.022, t2 = 0.020;
-  const cornerInset = alongX ? 0 : (t1 - embed + 0.002);
+  const h1 = 0.022, t1 = 0.036, embed = 0.002;
+  const h2 = 0.020, t2 = 0.018;
+  const cornerProj = t1 - embed + 0.002;
   if (alongX) {
-    const s0 = x0 + (trimStart ? 0.001 : 0), s1 = x1 - (trimEnd ? 0.001 : 0);
-    const len = s1 - s0;
-    if (len < 0.02) return;
-    const cx = (s0 + s1) / 2;
+    const midX = (x0 + x1) / 2;
     for (const [edgeZ, s] of [[z0, -1], [z1, 1]]) {
-      const r = roomAt(cx, edgeZ + s * 0.2, floor);
-      if (r && !r.outdoor) {
-        group.add(box(len, h1, t1, 'trim', cx, ceilY - 0.027, edgeZ + s * (t1 / 2 - embed), { cast: false }));
-        group.add(box(len, h2, t2, 'trim', cx, ceilY - 0.049, edgeZ + s * (t2 / 2 - embed), { cast: false }));
+      const probeZ = edgeZ + s * 0.2;
+      const r = roomAt(midX, probeZ, floor);
+      if (!r || r.outdoor || COVE_CEILING_ROOMS.has(r.id)) continue;
+      const isAlu = ALU_CEILING_ROOMS.has(r.id);
+      const in0 = perpCornerInset(floor, true, x0, probeZ, 0.001);
+      const in1 = perpCornerInset(floor, true, x1, probeZ, 0.001);
+      const s0 = x0 + in0, s1 = x1 - in1;
+      const len = s1 - s0;
+      if (len < 0.02) continue;
+      const cx = (s0 + s1) / 2;
+      if (isAlu) {
+        group.add(box(len, 0.016, 0.018, 'darkMetal', cx, ceilY - 0.023, edgeZ + s * (0.009 - embed), { cast: false }));
+      } else {
+        group.add(box(len, h1, t1, 'trim', cx, ceilY - 0.028, edgeZ + s * (t1 / 2 - embed), { cast: false }));
+        group.add(box(len, h2, t2, 'trim', cx, ceilY - 0.048, edgeZ + s * (t2 / 2 - embed), { cast: false }));
       }
     }
   } else {
-    const s0 = z0 + (trimStart ? cornerInset : 0), s1 = z1 - (trimEnd ? cornerInset : 0);
-    const len = s1 - s0;
-    if (len < 0.02) return;
-    const cz = (s0 + s1) / 2;
+    const midZ = (z0 + z1) / 2;
     for (const [edgeX, s] of [[x0, -1], [x1, 1]]) {
-      const r = roomAt(edgeX + s * 0.2, cz, floor);
-      if (r && !r.outdoor) {
-        group.add(box(t1, h1, len, 'trim', edgeX + s * (t1 / 2 - embed), ceilY - 0.027, cz, { cast: false }));
-        group.add(box(t2, h2, len, 'trim', edgeX + s * (t2 / 2 - embed), ceilY - 0.049, cz, { cast: false }));
+      const probeX = edgeX + s * 0.2;
+      const r = roomAt(probeX, midZ, floor);
+      if (!r || r.outdoor || COVE_CEILING_ROOMS.has(r.id)) continue;
+      const isAlu = ALU_CEILING_ROOMS.has(r.id);
+      const proj = isAlu ? 0.018 : cornerProj;
+      const in0 = perpCornerInset(floor, false, z0, probeX, proj);
+      const in1 = perpCornerInset(floor, false, z1, probeX, proj);
+      const s0 = z0 + in0, s1 = z1 - in1;
+      const len = s1 - s0;
+      if (len < 0.02) continue;
+      const cz = (s0 + s1) / 2;
+      if (isAlu) {
+        group.add(box(0.018, 0.016, len, 'darkMetal', edgeX + s * (0.009 - embed), ceilY - 0.023, cz, { cast: false }));
+      } else {
+        group.add(box(t1, h1, len, 'trim', edgeX + s * (t1 / 2 - embed), ceilY - 0.028, cz, { cast: false }));
+        group.add(box(t2, h2, len, 'trim', edgeX + s * (t2 / 2 - embed), ceilY - 0.048, cz, { cast: false }));
       }
     }
+  }
+}
+
+// 餐厅与入户玄关贴顶浅型胡桃木格栅吊顶（总厚 3.6cm，底面 2.956m > 剖切面 CUT[0]=2.95m，绝不压层高且呼应电视隔断与电梯胡桃木）
+function buildCeilingWoodBaffles(group: THREE.Group) {
+  const ceilY = FLOOR_H - SLAB_T; // 3.00m
+  const addBafflePanel = (cx: number, cz: number, w: number, d: number, slatCount: number, name: string) => {
+    const g = new THREE.Group();
+    g.name = name;
+    const topY = ceilY - 0.008;      // 2.992m，紧贴吊顶底面 2.994m 零共面
+    const backH = 0.008;             // 暗色吸音毛毡背板
+    const slatH = 0.028;             // 纤薄胡桃木格栅条，底面在 2.956m（严格高于 2.95m 剖切面）
+    const botY = topY - backH - slatH;
+    // 1. 暗色微退背板
+    g.add(box(w - 0.04, backH, d - 0.04, 'blackPlastic', cx, topY - backH, cz, { cast: false }));
+    // 2. 四周胡桃木精装收口框（南北条贯通、东西条退止于内侧，零四角共面）+ 纤细香槟金内沿装饰线
+    const frameW = 0.036;
+    const frameH = backH + slatH;
+    g.add(box(w, frameH, frameW, 'woodDark', cx, botY, cz - d / 2 + frameW / 2, { cast: false }));
+    g.add(box(w, frameH, frameW, 'woodDark', cx, botY, cz + d / 2 - frameW / 2, { cast: false }));
+    const innerD = d - frameW * 2 - 0.002;
+    g.add(box(frameW, frameH, innerD, 'woodDark', cx - w / 2 + frameW / 2, botY, cz, { cast: false }));
+    g.add(box(frameW, frameH, innerD, 'woodDark', cx + w / 2 - frameW / 2, botY, cz, { cast: false }));
+    // 外圈极细香槟金压边
+    const rimT = 0.008, rimH = 0.012;
+    g.add(box(w + rimT * 2, rimH, rimT, 'champagneMetal', cx, botY + 0.002, cz - d / 2 - rimT / 2, { cast: false }));
+    g.add(box(w + rimT * 2, rimH, rimT, 'champagneMetal', cx, botY + 0.002, cz + d / 2 + rimT / 2, { cast: false }));
+    g.add(box(rimT, rimH, d, 'champagneMetal', cx - w / 2 - rimT / 2, botY + 0.002, cz, { cast: false }));
+    g.add(box(rimT, rimH, d, 'champagneMetal', cx + w / 2 + rimT / 2, botY + 0.002, cz, { cast: false }));
+    // 3. 均匀排列的胡桃木格栅条（沿 Z 向拉通、沿 X 向等距排布）
+    const usableW = w - frameW * 2 - 0.08;
+    for (let i = 0; i < slatCount; i++) {
+      const t = slatCount === 1 ? 0.5 : i / (slatCount - 1);
+      const sx = cx - usableW / 2 + t * usableW;
+      g.add(box(0.026, slatH, innerD - 0.004, 'woodDark', sx, botY, cz, { cast: false }));
+    }
+    group.add(g);
+  };
+
+  // 餐厅餐桌正上方局部胡桃木格栅吊顶（锚定线性三头吊灯，完全避开烟感 z=-2.20 与新风口 z=-2.00）
+  addBafflePanel(LANDMARKS.diningTable.x, LANDMARKS.diningTable.z, 2.08, 1.46, 17, 'baffle-dining');
+  // 入户门厅南侧局部胡桃木格栅吊顶（呼应入户仪式感，完全避开南应急灯 z=3.60 与入户门套）
+  const hall1 = requireRoom('hall1');
+  addBafflePanel((hall1.x0 + hall1.x1) / 2, 4.55, 1.68, 1.14, 13, 'baffle-hall1-entry');
+}
+
+// 四角微凸莱姆石包角壁柱（一层 4 阶水平阴影分缝呼应 60cm 干挂石板，二层纤细石材壁柱上下配深炭金属柱颈）
+function buildCornerPilasters(group: THREE.Group) {
+  const outX = EXT.x1 + WALL_T / 2; // 7.60
+  const outZ = EXT.z1 + WALL_T / 2; // 5.60
+  const addLBlock = (
+    sx: 1 | -1,
+    sz: 1 | -1,
+    y0: number,
+    h: number,
+    faceW: number,
+    proj: number,
+    matName: string,
+    cast = true,
+  ) => {
+    const embed = 0.004;
+    const thick = proj + embed;
+    const leg1Cx = sx * (outX + proj - faceW / 2);
+    const leg1Cz = sz * (outZ - embed + thick / 2);
+    group.add(box(faceW, h, thick, matName, leg1Cx, y0, leg1Cz, { cast }));
+    // 东西腿退止于南北腿内侧 1mm，零转角重叠闪烁
+    const leg2Len = faceW - thick - 0.001;
+    const leg2Cx = sx * (outX - embed + thick / 2);
+    const leg2Cz = sz * (outZ - embed - 0.001 - leg2Len / 2);
+    group.add(box(thick, h, leg2Len, matName, leg2Cx, y0, leg2Cz, { cast }));
+  };
+
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+    // 一层：y ∈ [0.452, 3.030]，4 段莱姆石大板包角 + 3 道微退深灰水平阴影槽
+    const f1Y0 = 0.452;
+    const f1TotalH = 2.578;
+    const segs = 4;
+    const gap = 0.012;
+    const segH = (f1TotalH - gap * (segs - 1)) / segs;
+    for (let i = 0; i < segs; i++) {
+      const sy = f1Y0 + i * (segH + gap);
+      addLBlock(sx, sz, sy, segH, 0.34, 0.032, 'extTrim', true);
+      if (i < segs - 1) {
+        addLBlock(sx, sz, sy + segH, gap, 0.334, 0.018, 'darkMetal', false);
+      }
+    }
+    // 二层：y ∈ [3.314, 6.096]，底部/顶部深炭金属柱颈 + 3 段细缝莱姆石壁柱（与真石漆 4.0 / 4.8 / 5.6 分格线齐平）
+    addLBlock(sx, sz, 3.314, 0.032, 0.292, 0.030, 'darkMetal', false);
+    const f2Bands: [number, number][] = [
+      [3.346, 3.994],
+      [4.006, 4.794],
+      [4.806, 5.594],
+      [5.606, 6.066],
+    ];
+    for (let i = 0; i < f2Bands.length; i++) {
+      const [by0, by1] = f2Bands[i];
+      addLBlock(sx, sz, by0, by1 - by0, 0.28, 0.025, 'extTrim', true);
+      if (i < f2Bands.length - 1) {
+        addLBlock(sx, sz, by1, 0.012, 0.274, 0.014, 'darkMetal', false);
+      }
+    }
+    addLBlock(sx, sz, 6.066, 0.030, 0.292, 0.030, 'darkMetal', false);
   }
 }
 
@@ -763,7 +919,7 @@ function buildBalcony(group: THREE.Group, nav?: NavWorld) {
   group.add(box(balW + 0.08, SLAB_T + 0.06, fasciaT, 'darkMetal', balCx, FLOOR_H - SLAB_T - 0.02, z1 + 0.015));
   group.add(box(fasciaT, SLAB_T + 0.06, sideD, 'darkMetal', x0 - 0.018, FLOOR_H - SLAB_T - 0.02, sideCz));
   group.add(box(fasciaT, SLAB_T + 0.06, sideD, 'darkMetal', x1 + 0.018, FLOOR_H - SLAB_T - 0.02, sideCz));
-  group.add(box(balW + 0.12, 0.030, 0.088, 'trim', balCx, FLOOR_H - SLAB_T - 0.036, z1 + 0.02, { cast: false }));
+  group.add(box(balW + 0.12, 0.030, 0.088, 'extTrim', balCx, FLOOR_H - SLAB_T - 0.036, z1 + 0.02, { cast: false }));
   // 玻璃栏杆（高 1.1m）：南段包含两端角柱，东西段严格止于角柱外缘且不重复生成角柱，彻底根除角部重叠闪烁
   const rail = new THREE.Group();
   const addPost = (px: number, pz: number) => {
@@ -797,14 +953,16 @@ function buildBalcony(group: THREE.Group, nav?: NavWorld) {
   seg(x1 - 0.05, z0 + WALL_T / 2 + 0.02, x1 - 0.05, z1 - 0.05, true, false);
   setInfo(rail, { name: '阳台玻璃栏杆', category: '安全', func: '钢化夹胶玻璃栏板，配不锈钢立柱底座与双点夹件，栏杆高 1.1m（≥ 规范 1.05m），防止坠落', maintain: '玻璃与扶手固定件检查：2026-07 正常', data: { 高度: '1.10 m', 安全状态: '正常' } });
   group.add(rail);
-  // 阳台下方门廊方柱（分段垂直衔接，柱身严格夹在石材柱墩与顶部柱帽之间，零共面重叠）
+  // 阳台下方门廊方柱（暖石材肌理柱身 + 香槟金上下领饰线 + 柱墩柱帽严格分段衔接，零共面重叠）
   for (const x of [x0 + 0.16, x1 - 0.16]) {
     const colZ = z1 - 0.2;
     const colH = FLOOR_H - SLAB_T;
     group.add(box(0.36, 0.42, 0.36, 'plinth', x, 0.008, colZ));
     group.add(box(0.40, 0.05, 0.40, 'stone', x, 0.428, colZ, { cast: false }));
-    group.add(box(0.24, colH - 0.60, 0.24, 'trim', x, 0.478, colZ));
-    group.add(box(0.32, 0.072, 0.32, 'trim', x, colH - 0.122, colZ, { cast: false }));
+    group.add(box(0.28, 0.022, 0.28, 'champagneMetal', x, 0.478, colZ, { cast: false }));
+    group.add(box(0.24, colH - 0.644, 0.24, 'extTrim', x, 0.500, colZ));
+    group.add(box(0.28, 0.022, 0.28, 'champagneMetal', x, colH - 0.144, colZ, { cast: false }));
+    group.add(box(0.32, 0.072, 0.32, 'extTrim', x, colH - 0.122, colZ, { cast: false }));
     group.add(box(0.38, 0.048, 0.38, 'darkMetal', x, colH - 0.050, colZ, { cast: false }));
   }
   nav?.blockRect(0, x0, x0 + 0.3, z1 - 0.35, z1 - 0.05);
@@ -865,25 +1023,40 @@ function buildRoof() {
     // 南北双阶梯竖向封檐板（顶压条微外移 12mm，杜绝背面与封檐板共面闪烁）
     group.add(box(W + 0.06, 0.25, 0.055, 'fascia', 0, eaveBotY - 0.02, s * (halfD + 0.015)));
     group.add(box(W + 0.10, 0.055, 0.062, 'darkMetal', 0, eaveBotY + 0.19, s * (halfD + 0.036), { cast: false }));
-    // 挑檐水平底板 + 檐下暖木装饰椽头节奏
+    // 挑檐暖木水平底板 + 檐下胡桃木装饰椽头节奏
     if (soffitD > 0.05) {
-      group.add(box(W - 0.04, 0.045, soffitD + 0.04, 'fascia', 0, eaveBotY - 0.01, s * (EXT.z1 + WALL_T / 2 + soffitD / 2), { cast: false }));
+      group.add(box(W - 0.04, 0.045, soffitD + 0.04, 'woodLight', 0, eaveBotY - 0.01, s * (EXT.z1 + WALL_T / 2 + soffitD / 2), { cast: false }));
       const rafters = 19;
       for (let i = 0; i < rafters; i++) {
         const rx = -W / 2 + 0.35 + (i / (rafters - 1)) * (W - 0.70);
         group.add(box(0.075, 0.085, soffitD + 0.02, 'woodDark', rx, eaveBotY - 0.055, s * (EXT.z1 + WALL_T / 2 + soffitD / 2), { cast: false }));
       }
     }
-    // 东西山墙出檐斜封檐板（外移至屋面外侧 6mm 且屋脊处退让 4cm，杜绝与屋面及对侧山墙板共面）
+    // 东西山墙出檐斜封檐板（外移至屋面外侧 6mm 且屋脊处退让 4cm）+ 山墙斜向暖木檐底板
+    const gableSoffitW = overhangX - WALL_T / 2 - 0.02;
+    const pitchRad = THREE.MathUtils.degToRad(ROOF_PITCH);
     for (const gx of [-1, 1]) {
       const barge = box(0.072, 0.26, L - 0.04, 'fascia', 0, 0, 0);
       barge.position.set(gx * (W / 2 + 0.044), ridgeY - (halfD / 2) * tan - 0.015, (s * (halfD + 0.02)) / 2);
-      barge.rotation.x = s * THREE.MathUtils.degToRad(ROOF_PITCH);
+      barge.rotation.x = s * pitchRad;
       group.add(barge);
+      // 紧贴屋面出挑底侧的斜向暖木檐底板（法向微退 12cm 位于屋面板底侧，零共面）
+      if (gableSoffitW > 0.05) {
+        const gSoffit = box(gableSoffitW, 0.028, L - 0.08, 'woodLight', 0, 0, 0, { cast: false });
+        gSoffit.position.set(
+          gx * (EXT.x1 + WALL_T / 2 + gableSoffitW / 2 + 0.008),
+          ridgeY - (halfD / 2) * tan - 0.118 / cosPitch,
+          (s * (halfD - 0.02)) / 2,
+        );
+        gSoffit.rotation.x = s * pitchRad;
+        group.add(gSoffit);
+      }
     }
   }
-  // 山墙（东西两侧三角形墙）
+  // 山墙（东西两侧三角形墙 + 连通檐口石材线脚 + 深灰金属百叶通风窗 + 斜向装饰木撑构架）
   for (const x of [EXT.x0, EXT.x1]) {
+    const gx = x > 0 ? 1 : -1;
+    const faceX = x + gx * (WALL_T / 2);
     const shape = new THREE.Shape([new THREE.Vector2(EXT.z0 - 0.1, 0), new THREE.Vector2(EXT.z1 + 0.1, 0), new THREE.Vector2(0, ridgeY - EAVE_Y - 0.05)]);
     const geo = new THREE.ExtrudeGeometry(shape, { depth: WALL_T, bevelEnabled: false });
     geo.rotateY(Math.PI / 2); // 形状转到 yz 平面（三角形左右对称，方向不影响）
@@ -892,6 +1065,82 @@ function buildRoof() {
     projectUV(m, () => tileOf(mat('wallRender')));
     m.castShadow = m.receiveShadow = true;
     group.add(m);
+
+    // 1. 山墙底部连通檐口石材线脚 + 深灰金属滴水顶帽（与南北水平挑檐底板 y = eaveBotY 严格齐平衔接）
+    const corniceY = eaveBotY - 0.01; // 6.10m
+    const corniceLen = EXT.z1 - EXT.z0 + WALL_T + 0.12;
+    group.add(box(0.098, 0.145, corniceLen, 'extTrim', faceX + gx * 0.045, corniceY, 0));
+    group.add(box(0.118, 0.028, corniceLen + 0.04, 'darkMetal', faceX + gx * 0.055, corniceY + 0.147, 0, { cast: false }));
+    group.add(box(0.032, 0.018, corniceLen + 0.02, 'darkMetal', faceX + gx * 0.088, corniceY - 0.018, 0, { cast: false }));
+
+    // 2. 山墙中央深灰金属百叶通风窗（暖石细窗套 + 顶披水帽 + 暗腔底板 + 7 片斜向金属百叶 + 中竖挺）
+    const ventW = 1.32, ventH = 0.82, ventY = EAVE_Y + 0.62;
+    const vFrame = 0.064;
+    // 外石材框四边严格分段无重叠
+    group.add(box(0.048, vFrame, ventW + vFrame * 2, 'extTrim', faceX + gx * 0.020, ventY + ventH, 0, { cast: false }));
+    group.add(box(0.068, 0.024, ventW + vFrame * 2 + 0.06, 'darkMetal', faceX + gx * 0.030, ventY + ventH + vFrame + 0.001, 0, { cast: false }));
+    group.add(box(0.062, 0.052, ventW + vFrame * 2 + 0.05, 'stone', faceX + gx * 0.027, ventY - 0.052, 0, { cast: false }));
+    for (const sz of [-1, 1]) {
+      group.add(box(0.042, ventH, vFrame, 'extTrim', faceX + gx * 0.017, ventY, sz * (ventW / 2 + vFrame / 2), { cast: false }));
+    }
+    // 暗腔背板与深灰金属内框
+    group.add(box(0.014, ventH - 0.01, ventW - 0.01, 'blackPlastic', faceX + gx * 0.008, ventY + 0.005, 0, { cast: false }));
+    group.add(box(0.034, 0.036, ventW, 'frame', faceX + gx * 0.018, ventY + ventH - 0.036, 0, { cast: false }));
+    group.add(box(0.034, 0.036, ventW, 'frame', faceX + gx * 0.018, ventY, 0, { cast: false }));
+    for (const sz of [-1, 1]) {
+      group.add(box(0.034, ventH - 0.072, 0.036, 'frame', faceX + gx * 0.018, ventY + 0.036, sz * (ventW / 2 - 0.018), { cast: false }));
+    }
+    // 中央竖向分隔挺 + 7 片斜向防雨百叶
+    group.add(box(0.032, ventH - 0.072, 0.034, 'darkMetal', faceX + gx * 0.020, ventY + 0.036, 0, { cast: false }));
+    const louverCount = 7;
+    const louverSpan = ventH - 0.14;
+    for (let li = 0; li < louverCount; li++) {
+      const ly = ventY + 0.07 + (li / (louverCount - 1)) * louverSpan;
+      const blade = box(0.036, 0.012, ventW - 0.08, 'darkMetal', 0, 0, 0, { cast: false });
+      blade.position.set(faceX + gx * 0.022, ly, 0);
+      blade.rotation.z = -gx * 0.48;
+      group.add(blade);
+    }
+
+    // 3. 山墙挑檐下装饰木构桁架（胡桃木水平系梁 + 顶立柱 + 45° 对称斜向木撑 + 檐角挑檐斜撑）
+    const trussX = faceX + gx * 0.155;
+    const collarY = 8.06;
+    // 水平装饰系梁（两端退至斜屋面底以内，零穿顶）
+    group.add(box(0.085, 0.095, 2.52, 'woodDark', trussX, collarY, 0));
+    // 顶部垂立王柱（King Post）
+    group.add(box(0.082, 0.72, 0.095, 'woodDark', trussX, collarY + 0.095, 0));
+    // 两侧对称 45° 斜向装饰木撑（从系梁中心斜向撑托屋檐）
+    for (const sz of [-1, 1]) {
+      const p0 = new THREE.Vector3(trussX, collarY + 0.10, sz * 0.08);
+      const p1 = new THREE.Vector3(trussX, collarY + 0.52, sz * 0.78);
+      const dv = p1.clone().sub(p0);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.072, dv.length(), 0.076), mat('woodDark'));
+      strut.position.copy(p0).addScaledVector(dv, 0.5);
+      strut.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dv.clone().normalize());
+      strut.castShadow = true;
+      group.add(strut);
+    }
+    // 山墙左右檐口外挑装饰牛腿木撑（稳坐于石材檐口顶帽之上，上沿紧贴斜向暖木檐底板，零穿插零悬缝）
+    const soffitBotAt = (absZ: number) => ridgeY - (absZ + 0.01) * tan - 0.118 / cosPitch;
+    const corbelBaseY = corniceY + 0.176; // 檐口深灰金属顶帽上沿 + 1mm 零共面
+    for (const sz of [-1, 1]) {
+      const cz = sz * 4.55;
+      const corbelTopY = soffitBotAt(Math.abs(cz) - 0.041) + 0.008;
+      const postH = corbelTopY - corbelBaseY;
+      // 1. 贴墙竖向木柱（y ∈ [corbelBaseY, corbelTopY]）
+      group.add(box(0.076, postH, 0.082, 'woodDark', faceX + gx * 0.038, corbelBaseY, cz));
+      // 2. 顶部水平挑臂（紧抵竖柱外侧，上沿无缝嵌入斜向暖木檐底板、下沿干净水平）
+      group.add(box(0.300, 0.076, 0.082, 'woodDark', faceX + gx * 0.226, corbelTopY - 0.076, cz));
+      // 3. 45° 斜向牛腿木撑（Z 向微收 10mm 避让竖柱与挑臂侧面共面闪烁，两端可靠锚入竖柱与挑臂）
+      const p0 = new THREE.Vector3(faceX + gx * 0.052, corbelBaseY + 0.095, cz);
+      const p1 = new THREE.Vector3(faceX + gx * 0.320, corbelTopY - 0.042, cz);
+      const dv = p1.clone().sub(p0);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(0.068, dv.length(), 0.072), mat('woodDark'));
+      brace.position.copy(p0).addScaledVector(dv, 0.5);
+      brace.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dv.clone().normalize());
+      brace.castShadow = true;
+      group.add(brace);
+    }
   }
   // 檐沟（沿南北檐口）和四角落水管（含顶部引水弯头、沿墙立管、多道金属抱箍与底部排水弯头）
   const gutterY = EAVE_Y - overhangZ * tan + 0.02;
@@ -906,10 +1155,11 @@ function buildRoof() {
   }
   const downpipes: { x: number; z: number; top: number }[] = [];
   for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-    const gutX = sx * (EXT.x1 + 0.22);
+    const gutX = sx * (EXT.x1 + 0.24);
     const gutZ = sz * (halfD + 0.05);
-    const wallX = sx * (EXT.x1 + 0.16);
-    const wallZ = sz * (EXT.z1 + 0.16);
+    // 贴合新莱姆石角柱外缘再留 2.5cm 净距，避免立管与角柱穿插
+    const wallX = sx * (EXT.x1 + 0.19);
+    const wallZ = sz * (EXT.z1 + 0.19);
     const elbowTopY = gutterY - 0.06;
     const elbowBotY = gutterY - 0.56;
     // 顶部漏斗集水口
@@ -989,23 +1239,25 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
   fr(frameT, jambH, -fW / 2 + frameT / 2, jambY0);
   fr(frameT, jambH, fW / 2 - frameT / 2, jambY0);
 
-  // 外墙门窗的立体窗套（背面微嵌墙体 4mm、侧套严格落在石材外窗台或一层花岗岩勒脚之上，杜绝所有窗套/窗台/勒脚共面）
+  // 外墙门窗精装细框窗套（收窄去大白框：8.8cm 暖莱姆石细框 + 深灰/香槟金属披水顶帽 + 阴影滴水槽，零共面闪烁）
   if (ext) {
-    const tw = 0.135;
-    // 上窗套横额 + 挑出防雨眉线 + 金属顶帽（背面均嵌入墙体 4mm）
-    group.add(box(w + tw * 2, tw, 0.080, 'trim', 0, h + 0.001, outSign * (WALL_T / 2 + 0.036)));
-    group.add(box(w + tw * 2 + 0.14, 0.052, 0.138, 'trim', 0, h + tw + 0.002, outSign * (WALL_T / 2 + 0.065)));
-    group.add(box(w + tw * 2 + 0.16, 0.022, 0.150, 'darkMetal', 0, h + tw + 0.055, outSign * (WALL_T / 2 + 0.071), { cast: false }));
-    // 左右竖向窗套：窗底止于石材外窗台上沿(-0.006)，一层落地门底止于花岗岩勒脚顶沿(0.452)，厚度略收 8mm 与横额形成精致阶梯
+    const tw = 0.088;
+    // 上窗套暖石细额 + 微挑防雨眉线 + 深灰金属披水顶帽 + 香槟金前缘饰条 + 底部阴影滴水槽
+    group.add(box(w + tw * 2, 0.092, 0.058, 'extTrim', 0, h + 0.001, outSign * (WALL_T / 2 + 0.025)));
+    group.add(box(w + tw * 2 + 0.088, 0.036, 0.096, 'extTrim', 0, h + 0.094, outSign * (WALL_T / 2 + 0.044)));
+    group.add(box(w + tw * 2 + 0.108, 0.022, 0.108, 'darkMetal', 0, h + 0.131, outSign * (WALL_T / 2 + 0.050), { cast: false }));
+    group.add(box(w + tw * 2 + 0.112, 0.008, 0.012, 'champagneMetal', 0, h + 0.138, outSign * (WALL_T / 2 + 0.102), { cast: false }));
+    group.add(box(w + tw * 2 + 0.068, 0.012, 0.022, 'darkMetal', 0, h + 0.081, outSign * (WALL_T / 2 + 0.078), { cast: false }));
+    // 左右竖向细石材窗套：窗底止于石材外窗台上沿(-0.005)，一层落地门底止于花岗岩勒脚顶沿(0.452)
     const sideY0 = op.bottom > 0 ? -0.005 : (wd.floor === 0 ? 0.452 : 0.002);
     const sideH = Math.max(0.1, h - sideY0);
-    const sideTz = outSign * (WALL_T / 2 + 0.030);
-    group.add(box(tw, sideH, 0.068, 'trim', -w / 2 - tw / 2, sideY0, sideTz));
-    group.add(box(tw, sideH, 0.068, 'trim', w / 2 + tw / 2, sideY0, sideTz));
+    const sideTz = outSign * (WALL_T / 2 + 0.020);
+    group.add(box(tw, sideH, 0.048, 'extTrim', -w / 2 - tw / 2, sideY0, sideTz));
+    group.add(box(tw, sideH, 0.048, 'extTrim', w / 2 + tw / 2, sideY0, sideTz));
     if (op.bottom > 0) {
-      // 外窗台石材严格位于外墙外侧（不与室内大理石窗台重叠），顶面退至 -0.006m 低于洞口底边
-      group.add(box(w + tw * 2 + 0.12, 0.070, 0.180, 'stone', 0, -0.076, outSign * (WALL_T / 2 + 0.086)));
-      group.add(box(w + tw * 2 + 0.14, 0.024, 0.034, 'darkMetal', 0, -0.100, outSign * (WALL_T / 2 + 0.160), { cast: false }));
+      // 外窗台暖石板严格位于外墙外侧（不与室内大理石窗台重叠），配底部阴影滴水沿
+      group.add(box(w + tw * 2 + 0.084, 0.058, 0.145, 'stone', 0, -0.064, outSign * (WALL_T / 2 + 0.068)));
+      group.add(box(w + tw * 2 + 0.096, 0.018, 0.026, 'darkMetal', 0, -0.082, outSign * (WALL_T / 2 + 0.128), { cast: false }));
     }
     if (op.kind === 'window' || op.kind === 'slide') {
       // 深窗洞内退断桥铝副框收口压线（四条边严格互不重叠，相对主框内收 2mm）
