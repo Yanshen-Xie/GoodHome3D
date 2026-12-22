@@ -149,6 +149,48 @@ ok('坐姿复位后释放座位、设备和输入', await page.evaluate(() =>
   app.people.list.every(p => !p.reservedSeat) && !app.devices.registry.getPower('tv').isOn() &&
   !document.querySelector('#walkHelp').classList.contains('show')
 ));
+
+// 10. 漫游交互深化：靠近门随手开关（G）、当前房间灯光开关（L）、家用电梯一键上下楼（T）
+await page.click('#views button.walk');
+await page.waitForTimeout(300);
+await page.evaluate(() => {
+  app.openings.get('door-elder').setOpen(false);
+  app.rig.walk.place(2.35, 2.15, 0, -Math.PI / 2);
+});
+await page.waitForTimeout(250);
+await page.keyboard.press('KeyG');
+await page.waitForTimeout(1200);
+const doorOpened = await page.evaluate(() => app.openings.get('door-elder').getOpenRatio() > 0.85);
+await page.keyboard.press('KeyG');
+await page.waitForTimeout(1200);
+const doorClosed = await page.evaluate(() => !app.openings.get('door-elder').isOpen() && app.openings.get('door-elder').getOpenRatio() < 0.15);
+ok('漫游靠近房门按 G 随手开关门', doorOpened && doorClosed);
+
+const lightBefore = await page.evaluate(() => app.devices.registry.getLighting('light-hall1-e').isOn());
+await page.keyboard.press('KeyL');
+await page.waitForTimeout(200);
+const lightAfter = await page.evaluate(() => app.devices.registry.getLighting('light-hall1-e').isOn());
+await page.keyboard.press('KeyL');
+await page.waitForTimeout(200);
+const lightRestored = await page.evaluate(() => app.devices.registry.getLighting('light-hall1-e').isOn());
+ok('漫游按 L 随手开关当前房间灯光', lightAfter === !lightBefore && lightRestored === lightBefore);
+
+// 站在 1 层电梯厅口按 T 一键乘家用电梯上二层（自动呼梯、进轿厢、上行并走出到 2 层厅口）
+await page.evaluate(() => app.rig.walk.place(0.35, -3.25, 0, 0));
+await page.waitForTimeout(250);
+await page.keyboard.press('KeyT');
+await page.waitForFunction(
+  () => !app.rig.walk.ridingElevator && app.rig.walk.player.floor === 1 && Math.abs(app.rig.walk.ground - 3.2) < 0.05,
+  null,
+  { timeout: 22000 },
+).catch(() => {});
+ok('漫游电梯口按 T 乘家用电梯上二层', await page.evaluate(() =>
+  !app.rig.walk.ridingElevator && app.rig.walk.player.floor === 1 &&
+  Math.abs(app.rig.walk.ground - 3.2) < 0.05 &&
+  app.devices.registry.getElevator('elevator').getCurrentFloor() === 1
+));
+await page.click('.reset-btn');
+await page.waitForTimeout(600);
 ok('无页面错误', errors.length === 0);
 if (errors.length) console.log(errors);
 console.log(`结果：${pass} 项通过，${fail} 项失败`);

@@ -704,12 +704,19 @@ function buildPlanterTuftGeometry(size: number, planes: number, flatTop = false)
   return finalizeLeafGeometry(acc);
 }
 
-/** 创建带柔和逆光透射（SSS wrap）与微风拂动效果的植被 Alpha Cutout 材质 */
+/** 创建带暗部柔光包裹（wrap lighting）、高度通透渐变、逆光透射（SSS）与微风拂动效果的植被 Alpha Cutout 材质 */
 function createFoliageMaterial(
   map: THREE.CanvasTexture,
   timeUniform: { value: number },
   sunDirUniform: { value: THREE.Vector3 },
-  options: { alphaTest: number; windAmp: number; roughness: number; sssStrength: number; tint?: number },
+  options: {
+    alphaTest: number;
+    windAmp: number;
+    roughness: number;
+    sssStrength: number;
+    crownRange: [number, number];
+    tint?: number;
+  },
 ): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     map,
@@ -726,6 +733,7 @@ function createFoliageMaterial(
     shader.uniforms.uSunDir = sunDirUniform;
     shader.uniforms.uWindAmp = { value: options.windAmp };
     shader.uniforms.uSssStrength = { value: options.sssStrength };
+    shader.uniforms.uCrownRange = { value: new THREE.Vector2(options.crownRange[0], options.crownRange[1]) };
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -733,14 +741,19 @@ function createFoliageMaterial(
         `#include <common>
         uniform float uTime;
         uniform float uWindAmp;
-        varying vec3 vFoliageWorldPos;`,
+        uniform vec2 uCrownRange;
+        varying vec3 vFoliageWorldPos;
+        varying vec3 vFoliageWorldNormal;
+        varying float vFoliageLocalH;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec4 instWorldPos = vec4(transformed, 1.0);
+        mat3 foliageRotMat = mat3(modelMatrix);
         #ifdef USE_INSTANCING
           instWorldPos = instanceMatrix * instWorldPos;
+          foliageRotMat = mat3(modelMatrix * instanceMatrix);
         #endif
         vec4 fWorld = modelMatrix * instWorldPos;
         float swayH = clamp(position.y * 0.28, 0.0, 1.4);
@@ -748,7 +761,9 @@ function createFoliageMaterial(
         float gust = sin(uTime * 1.45 + phase) + 0.45 * sin(uTime * 2.9 + phase * 1.7);
         transformed.x += gust * uWindAmp * swayH;
         transformed.z += cos(uTime * 1.2 + phase * 0.9) * uWindAmp * 0.7 * swayH;
-        vFoliageWorldPos = fWorld.xyz;`,
+        vFoliageWorldPos = fWorld.xyz;
+        vFoliageWorldNormal = normalize(foliageRotMat * objectNormal);
+        vFoliageLocalH = clamp((position.y - uCrownRange.x) / max(uCrownRange.y, 0.1), 0.0, 1.0);`,
       );
 
     shader.fragmentShader = shader.fragmentShader
@@ -757,20 +772,34 @@ function createFoliageMaterial(
         `#include <common>
         uniform vec3 uSunDir;
         uniform float uSssStrength;
-        varying vec3 vFoliageWorldPos;`,
+        varying vec3 vFoliageWorldPos;
+        varying vec3 vFoliageWorldNormal;
+        varying float vFoliageLocalH;`,
       )
       .replace(
         '#include <tonemapping_fragment>',
-        `vec3 fViewDir = normalize(cameraPosition - vFoliageWorldPos);
-        float sunElev = clamp(uSunDir.y * 2.4, 0.0, 1.0);
-        float backLit = pow(clamp(dot(fViewDir, -normalize(uSunDir)), 0.0, 1.0), 2.8);
-        float topRim = clamp(dot(normalize(vNormal), normalize(uSunDir)) * 0.5 + 0.5, 0.0, 1.0);
-        vec3 sssTint = vec3(0.42, 0.58, 0.16) * (backLit * 0.58 + topRim * 0.16) * uSssStrength * sunElev;
-        gl_FragColor.rgb += diffuseColor.rgb * sssTint;
+        `vec3 fL = normalize(uSunDir);
+        vec3 fN = normalize(vFoliageWorldNormal);
+        vec3 fV = normalize(cameraPosition - vFoliageWorldPos);
+        float sunElev = clamp(uSunDir.y * 2.6, 0.0, 1.0);
+        float ndl = dot(fN, fL);
+        // 柔光包裹：在受光-背光交界带与阴影腹地补充叶片漫透射，彻底消除树冠背光面死黑
+        float wrapNL = clamp((ndl + 0.62) / 1.62, 0.0, 1.0);
+        float wrapFill = max(0.0, wrapNL - max(ndl, 0.0));
+        // 高度通透渐变：上层与外梢透光更明快，内膛仍保持柔和立体层次
+        float heightTrans = 0.42 + 0.58 * vFoliageLocalH;
+        float backLit = pow(clamp(dot(fV, -fL), 0.0, 1.0), 2.3);
+        float skyBounce = (0.38 + 0.62 * clamp(fN.y * 0.5 + 0.5, 0.0, 1.0)) * heightTrans;
+        vec3 foliageLift = (
+          vec3(0.46, 0.58, 0.20) * wrapFill * 0.58 +
+          vec3(0.56, 0.72, 0.20) * backLit * heightTrans * 0.70 +
+          vec3(0.22, 0.30, 0.18) * skyBounce * 0.36
+        ) * uSssStrength * sunElev;
+        gl_FragColor.rgb += diffuseColor.rgb * foliageLift;
         #include <tonemapping_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => `outdoor-foliage-${options.windAmp}-${options.sssStrength}`;
+  material.customProgramCacheKey = () => `outdoor-foliage-v2-${options.windAmp}-${options.sssStrength}`;
   return material;
 }
 
@@ -804,25 +833,29 @@ export function buildOutdoorFoliage(
     alphaTest: 0.36,
     windAmp: 0.036,
     roughness: 0.72,
-    sssStrength: 0.55,
+    sssStrength: 0.72,
+    crownRange: [1.4, 3.8],
   });
   const coniferLeafMat = createFoliageMaterial(coniferTex, timeUniform, sunDirUniform, {
     alphaTest: 0.36,
     windAmp: 0.022,
     roughness: 0.78,
-    sssStrength: 0.42,
+    sssStrength: 0.58,
+    crownRange: [1.2, 3.4],
   });
   const shrubLeafMat = createFoliageMaterial(shrubTex, timeUniform, sunDirUniform, {
     alphaTest: 0.35,
     windAmp: 0.016,
     roughness: 0.78,
-    sssStrength: 0.40,
+    sssStrength: 0.56,
+    crownRange: [0.04, 0.58],
   });
   const flowerMat = createFoliageMaterial(flowerTex, timeUniform, sunDirUniform, {
     alphaTest: 0.35,
     windAmp: 0.014,
     roughness: 0.65,
-    sssStrength: 0.30,
+    sssStrength: 0.38,
+    crownRange: [0.0, 0.35],
   });
   ownedMaterials.push(barkMat, broadLeafMat, coniferLeafMat, shrubLeafMat, flowerMat);
 
@@ -870,9 +903,124 @@ export function buildOutdoorFoliage(
   for (const [x, z, s, type] of yardTrees) addPlacement(x, z, s, type, true);
 
   for (let z = -80; z <= 80; z += 11) {
-    addPlacement(-23.6, z + 3, 1.1, 'broad', false);
-    if (!(z > -10 && z < 12)) {
+    // 西侧行道树略微避开西侧 3 栋邻居家正门入口小径（z ≈ -11.36 / 10.42 / 32.64）
+    let westZ = z + 3;
+    for (const gateZ of [-11.36, 10.42, 32.64]) {
+      if (Math.abs(westZ - gateZ) < 1.9) westZ += 2.6;
+    }
+    addPlacement(-23.6, westZ, 1.1, 'broad', false);
+    // 东侧行道树避开主屋围栏以及新增南北社区支路路口
+    const inMainYard = z > -10 && z < 12;
+    const inNorthBranch = z >= -19.5 && z <= -11.2;
+    const inSouthBranch = z >= 11.6 && z <= 20.5;
+    if (!inMainYard && !inNorthBranch && !inSouthBranch) {
       addPlacement(-12.5, z, 0.9, z % 2 ? 'broad' : 'conifer', false);
+    }
+  }
+
+  // ---- 邻里绿带与中远景社区林带（~75 棵乔木，复用现有 4 个 InstancedMesh，0 额外 Draw Call、不占院内导航） ----
+  const neighborBoxes: [number, number, number, number][] = [
+    [-37.5, -28.5, -20.0, -8.0],  // N1
+    [-37.5, -28.5, 2.5, 13.5],    // N2
+    [-37.5, -28.5, 24.0, 36.0],   // N3
+    [-7.0, 7.0, -30.5, -21.5],    // N4
+    [17.0, 27.0, -28.5, -19.5],   // N5
+    [23.5, 32.5, -2.0, 10.0],     // N6
+    [20.5, 31.5, 21.5, 30.5],     // N7
+  ];
+  const isClearCommunitySpot = (x: number, z: number, housePad: number, roadPad: number): boolean => {
+    // 主屋庭院及四周缓冲
+    if (x > -14.5 - roadPad * 0.3 && x < 14.2 + roadPad * 0.4 && z > -10.8 - roadPad * 0.3 && z < 12.2 + roadPad * 0.3) return false;
+    // 西侧主干道及双侧人行道
+    if (x > -25.8 - roadPad && x < -12.8 + roadPad) return false;
+    // 北支路与南支路（含人行道）
+    if (x > -15.0 && z > -19.0 - roadPad && z < -11.5 + roadPad) return false;
+    if (x > -15.0 && z > 11.9 - roadPad && z < 20.1 + roadPad) return false;
+    // 东北角入侵路径与入侵特写镜头走廊
+    if (x > 12.2 && x < 24.0 && z > -20.5 && z < -8.0) return false;
+    // 东南主鸟瞰与雨景镜头前景走廊（保持建筑主立面视线开阔）
+    if (x > 14.5 && x < 23.0 && z > 18.5 && z < 26.5) return false;
+    // 7 栋邻居家本体与入户通道缓冲
+    for (const [x0, x1, z0, z1] of neighborBoxes) {
+      if (x > x0 - housePad && x < x1 + housePad && z > z0 - housePad && z < z1 + housePad) return false;
+    }
+    // 东侧邻居 N6 L 型小径
+    if (x > 19.6 && x < 23.8 && z > -0.2 && z < 12.6) return false;
+    return true;
+  };
+
+  const addCommunityTree = (x: number, z: number, scale: number, type: 'broad' | 'conifer', minSpacing = 5.4): boolean => {
+    if (!isClearCommunitySpot(x, z, 2.8, 1.3)) return false;
+    for (const p of placements) {
+      if (Math.hypot(p.x - x, p.z - z) < minSpacing) return false;
+    }
+    const tint = new THREE.Color();
+    const farMix = THREE.MathUtils.clamp((Math.hypot(x, z) - 34) / 70, 0, 1);
+    if (type === 'broad') {
+      tint.setHSL(
+        0.235 + (colRng() - 0.5) * 0.045,
+        THREE.MathUtils.lerp(0.32, 0.24, farMix) + colRng() * 0.10,
+        THREE.MathUtils.lerp(0.92, 0.84, farMix) + (colRng() - 0.5) * 0.12,
+      );
+    } else {
+      tint.setHSL(
+        0.285 + (colRng() - 0.5) * 0.035,
+        THREE.MathUtils.lerp(0.28, 0.22, farMix) + colRng() * 0.10,
+        THREE.MathUtils.lerp(0.90, 0.82, farMix) + (colRng() - 0.5) * 0.12,
+      );
+    }
+    placements.push({
+      x,
+      z,
+      scale,
+      type,
+      yaw: ((x * 13 + z * 7) % 6.283) + (colRng() - 0.5) * 0.7,
+      tint,
+      yard: false,
+    });
+    return true;
+  };
+
+  // 1) 邻里院落周边与社区支路沿线精选配景树（~28 棵，柔化建筑群与远伸道路走廊）
+  const curatedCommunityTrees: [number, number, number, 'broad' | 'conifer'][] = [
+    [-32.5, -2.6, 1.05, 'broad'], [-41.8, -14.5, 1.25, 'broad'], [-41.5, -4.5, 1.15, 'conifer'],
+    [-32.5, 18.8, 1.10, 'conifer'], [-42.2, 8.5, 1.28, 'broad'], [-41.6, 21.5, 1.18, 'broad'],
+    [-42.0, 32.0, 1.22, 'conifer'], [-32.0, -24.5, 1.15, 'broad'], [-31.5, 41.2, 1.16, 'broad'],
+    [-9.5, -34.8, 1.22, 'broad'], [2.5, -35.2, 1.28, 'conifer'], [12.0, -26.2, 1.12, 'broad'],
+    [22.5, -33.5, 1.24, 'broad'], [32.8, -24.0, 1.18, 'conifer'], [17.2, -4.2, 0.96, 'conifer'],
+    [17.4, 3.8, 1.02, 'broad'], [17.0, 9.2, 0.94, 'conifer'], [36.8, 4.2, 1.24, 'broad'],
+    [36.2, -5.2, 1.15, 'conifer'], [36.5, 26.8, 1.26, 'broad'], [26.2, 35.4, 1.20, 'broad'],
+    [6.5, 22.8, 1.12, 'broad'], [-5.5, 23.0, 1.08, 'conifer'], [39.0, 10.2, 1.18, 'broad'],
+    // 远伸主干道与支路旁绿带收边（弱化直线道路直插远山的生硬感）
+    [-29.5, -46.0, 1.26, 'broad'], [-28.5, -66.0, 1.32, 'conifer'], [-9.5, -52.0, 1.22, 'broad'],
+    [48.0, -22.5, 1.24, 'broad'], [64.0, -23.0, 1.30, 'conifer'], [52.0, 22.8, 1.26, 'broad'],
+  ];
+  for (const [tx, tz, sc, tp] of curatedCommunityTrees) addCommunityTree(tx, tz, sc, tp, 4.8);
+
+  // 2) 全向自然社区林带（按 12 个方位扇区成组布置 2–4 棵树丛，杜绝大草坪孤立单树与西北角空洞）
+  const beltRng = makeRng(8297);
+  const groveCenters: [number, number, number][] = [
+    // 西北与正北主视角背景林带（紧扣整体鸟瞰主镜头背后的层次天际线）
+    [-58, -42, 4], [-78, -24, 3], [-64, -74, 4], [-42, -62, 3],
+    [-92, -60, 4], [-18, -58, 3], [8, -56, 3], [36, -54, 3],
+    // 正西与西南林带
+    [-56, 2, 3], [-68, 28, 3], [-52, 50, 3], [-86, -4, 3],
+    // 正东与东北/东南远景树丛
+    [54, -4, 3], [68, -44, 3], [78, 8, 3], [52, 44, 3],
+    [8, 48, 3], [-24, 58, 3], [88, -28, 3], [92, 30, 3],
+  ];
+  for (const [gx, gz, count] of groveCenters) {
+    let placedInGrove = 0;
+    for (let t = 0; t < count * 4 && placedInGrove < count; t++) {
+      const a = (placedInGrove / Math.max(count, 1)) * Math.PI * 2 + (beltRng() - 0.5) * 1.1;
+      const r = placedInGrove === 0 ? beltRng() * 2.5 : 5.5 + beltRng() * 8.5;
+      const ox = gx + Math.cos(a) * r;
+      const oz = gz + Math.sin(a) * r;
+      const dist = Math.hypot(ox, oz);
+      if (dist < 30 || dist > 118) continue;
+      const scale = 1.08 + beltRng() * 0.50;
+      const type: 'broad' | 'conifer' = beltRng() < 0.65 ? 'broad' : 'conifer';
+      if (addCommunityTree(ox, oz, scale, type, 5.8)) placedInGrove++;
     }
   }
 
@@ -931,29 +1079,53 @@ export function buildOutdoorFoliage(
   mountTreeInstanced(coniferBuckets[0], coniferTemplates[0], coniferLeafMat, coniferInfo);
   mountTreeInstanced(coniferBuckets[1], coniferTemplates[1], coniferLeafMat, coniferInfo);
 
-  // ---- 多层自然灌木（InstancedMesh 替代二十面体圆球，保留全部 11 处占地） ----
+  // ---- 多层自然灌木（InstancedMesh：11 处院内灌木保留导航占地 + ~35 处邻里与路缘社区灌木，0 额外 Draw Call） ----
   const shrubGeo = buildShrubTemplate(521);
   ownedGeometries.push(shrubGeo);
-  const shrubPositions: [number, number][] = [
+  const yardShrubPositions: [number, number][] = [
     [4.4, 6.4], [5.6, 6.4], [6.8, 6.4],
     [-6.2, -6.5], [-4.2, -6.5], [0.2, -6.5], [5.8, -6.5],
     [8.5, 3.2], [8.5, -3.5], [-8.5, -3.2], [-8.5, 0.8],
   ];
-  const shrubsMesh = new THREE.InstancedMesh(shrubGeo, shrubLeafMat, shrubPositions.length);
+  const communityShrubCandidates: [number, number][] = [
+    // 西侧 3 栋邻居家门前与院角绿篱点缀
+    [-26.8, -16.2], [-26.8, -9.2], [-27.2, -21.2], [-27.2, -6.4],
+    [-26.8, 5.2], [-26.8, 12.6], [-27.2, 1.4], [-27.2, 14.8],
+    [-26.8, 27.4], [-26.8, 34.8], [-27.2, 22.8], [-27.2, 37.2],
+    // 北侧两栋邻居家门前与侧院点缀
+    [-6.8, -19.8], [3.6, -19.8], [-8.4, -23.5], [8.4, -23.5],
+    [15.4, -22.2], [28.6, -22.2], [11.0, -19.6], [13.5, -19.6],
+    // 东侧与东南邻居家及支路转角绿化点缀
+    [22.4, -0.8], [22.4, 7.6], [19.4, 11.2], [15.4, 11.2],
+    [23.2, 20.6], [30.8, 20.6], [19.2, 24.5], [32.8, 24.5],
+    // 社区南北支路沿线缓冲绿带
+    [-8.8, 21.0], [-2.5, 21.2], [3.8, 21.0], [11.2, 21.2],
+    [-9.2, -19.8], [35.5, -19.8], [36.0, 21.0],
+  ];
+  const shrubEntries: { x: number; z: number; yard: boolean }[] = [
+    ...yardShrubPositions.map(([x, z]) => ({ x, z, yard: true })),
+    ...communityShrubCandidates.map(([x, z]) => ({ x, z, yard: false })),
+  ];
+  const shrubsMesh = new THREE.InstancedMesh(shrubGeo, shrubLeafMat, shrubEntries.length);
   shrubsMesh.castShadow = true;
   shrubsMesh.receiveShadow = true;
   const sRng = makeRng(533);
   const sCol = new THREE.Color();
-  shrubPositions.forEach(([x, z], i) => {
+  shrubEntries.forEach(({ x, z, yard }, i) => {
     pos.set(x, -0.02, z);
     euler.set(0, sRng() * Math.PI * 2, 0);
     quat.setFromEuler(euler);
-    scl.set(1.08 + (sRng() - 0.5) * 0.22, 0.85 + (i % 3) * 0.14, 0.96 + (sRng() - 0.5) * 0.20);
+    const scaleBoost = yard ? 1.0 : 1.15;
+    scl.set(
+      (1.08 + (sRng() - 0.5) * 0.22) * scaleBoost,
+      (0.85 + (i % 3) * 0.14) * scaleBoost,
+      (0.96 + (sRng() - 0.5) * 0.20) * scaleBoost,
+    );
     m4.compose(pos, quat, scl);
     shrubsMesh.setMatrixAt(i, m4);
-    sCol.setHSL(0.25 + (sRng() - 0.5) * 0.05, 0.34 + sRng() * 0.14, 0.78 + (i % 2) * 0.16);
+    sCol.setHSL(0.25 + (sRng() - 0.5) * 0.05, (yard ? 0.34 : 0.30) + sRng() * 0.14, 0.78 + (i % 2) * 0.16);
     shrubsMesh.setColorAt(i, sCol);
-    nav?.blockRect(0, x - 0.5, x + 0.5, z - 0.45, z + 0.45);
+    if (yard) nav?.blockRect(0, x - 0.5, x + 0.5, z - 0.45, z + 0.45);
   });
   shrubsMesh.instanceMatrix.needsUpdate = true;
   if (shrubsMesh.instanceColor) shrubsMesh.instanceColor.needsUpdate = true;

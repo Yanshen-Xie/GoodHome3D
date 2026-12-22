@@ -29,7 +29,7 @@
 
 = 打开系统
 
-+ 把 #b[好房子三维可视化系统.html] 复制到自己的电脑上（文件约 15 MB）。
++ 把 #b[好房子三维可视化系统.html] 复制到自己的电脑上（文件约 12.7 MB / 12.1 MiB）。
 + 双击该文件，用 Chrome 或 Edge 浏览器打开。如果被其他程序打开，右键文件，选择“打开方式”，再选 Microsoft Edge 或 Google Chrome。
 + 打开后先显示加载进度条，约 2～3 秒后进入主界面。
 
@@ -74,9 +74,9 @@
 == 角色漫游
 
 + 点左下角 #b[角色漫游]，在门厅控制访客。按 V 切换第三人称跟随和第一人称。
-+ WASD 或方向键行走，按住 Shift 奔跑，鼠标拖动或 Q / E 转向。沿楼梯在平台转弯可上下楼。
++ WASD 或方向键行走，按住 Shift 奔跑，鼠标拖动或 Q / E 转向。沿楼梯在平台转弯可上下楼；走到一、二层电梯厅口按 T 可一键呼梯、乘观光玻璃家用电梯上下楼（消防联动迫降期间电梯自动停用）。
 + 靠近空闲沙发、扶手椅或餐椅按 F 坐下。再按 F 或移动可起身。坐下后仍可切换视角。
-+ 客厅和二楼起居室按 R 开关电视。有电动窗帘的房间按 C 开合窗帘。按 Esc 退出漫游。
++ 靠近任意房门按 G 随手开关门；按 L 开关当前房间灯光；客厅和二楼起居室按 R 开关电视；有电动窗帘的房间按 C 开合窗帘。底部快捷键条实时提示当前可触发动作，按 Esc 退出漫游。
 
 #align(center)[#grid(
   columns: (48%, 48%),
@@ -195,5 +195,5 @@
   table.header[许可类型][模型名称与原作者][来源平台],
   [CC-BY-4.0（署名）], [Modern Sofa（3dimentionalben）、Ikea idanas single bed（ditovirnantio）、Modern double bed（Jack John）、Chelsea bed with storage（BertO）、Single Bed（demagdev）、TV Stand（Blaž Mraz）], [Sketchfab],
   [CC0（公共领域）], [室内模型：Coffee Table Round 01（Ulan Cabanilla）、Modern Arm Chair 01（Vibrant Nordic）、Dining Table（Aron Łyczek）、Wooden Table 02（Serhii Khromov）、Wooden Display Shelves 01 / Hanging Picture Frame 02 / Dining Chair 02（James Ray Cock）、Book Encyclopedia Set 01（John Malcolm）、Potted Plant 01 & 02（Rico Cilliers）、Fancy Picture Frame 01 & 02（Rob Tuytel & Rico Cilliers）、Modern Wooden Cabinet（Patrik Pangerl）、Pot Enamel 01（Kuutti Siitonen）、Tea Set 01（James Ray Cock, Rico Cilliers & Jurita Burger）；HDRI 环境光：Kloofendal 48d Partly Cloudy（Greg Zaal）；建筑 PBR+ORM 贴图：Stone Tile Wall / Granite Tile / Herringbone Concrete Tile（Charlotte Baglioni）、White Stucco（Amal Kumar）、Grey Roof 01 / Marble 01 / Floor Tiles 08（Rob Tuytel）、Wooden Planks / Laminate Floor 02（Dario Barresi & Charlotte Baglioni）], [Poly Haven],
-  [Mixamo 使用条款], [写实角色 mom / girl / grandma / intruder，动作 Standing Idle、Walking、Running、Sitting Idle、Falling Down、Standing Up（Adobe Mixamo，经 Blender 转 GLB、统一骨骼名，保 UV 减面至单角色约 3 万面、贴图 768 WebP 并做 meshopt 压缩）], [#link("https://www.mixamo.com/")[Adobe Mixamo]],
+  [Mixamo 使用条款], [写实角色 mom / girl / grandma / intruder，动作 Standing Idle、Walking、Running、Sitting Idle、Falling Down、Standing Up（Adobe Mixamo，经 Blender 转 GLB、统一骨骼名，保 UV 减面至单角色约 3 万面、贴图 512 WebP 并做 meshopt 压缩）], [#link("https://www.mixamo.com/")[Adobe Mixamo]],
 )

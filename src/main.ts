@@ -70,6 +70,7 @@ interface Feature {
   leave?(): void;
   /** 一键复位时调用：立即结束本页所有进行中的演示 */
   reset?(): void;
+  dispose?(): void;
   update?(dt: number, active: boolean): void;
   slowUpdate?(dt: number, active: boolean): void;
   onSelect?(object: THREE.Object3D | null): void;
@@ -100,18 +101,16 @@ export async function startApp() {
   const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.15, 6000);
   camera.position.set(...VIEWPOINTS[0].pos);
 
-  // ---------- 场景搭建 ----------
-  progress(6, '加载真实 PBR 建筑贴图…'); await nextFrame();
-  await preloadPbrTextures();
-  progress(10, '生成导航网格与室外环境…'); await nextFrame();
+  // ---------- 场景搭建（异步贴图/HDRI/GLB 与同步建筑几何并行推进，压低离线冷启动耗时） ----------
+  progress(10, '并行加载 PBR 贴图、环境光照与角色模型…'); await nextFrame();
+  const pbrReady = preloadPbrTextures();
   const nav = new NavWorld(STAIR, FLOORS.map((f) => f.y));
   const env = new Environment(scene, renderer, nav);
-  progress(15, '预滤波 HDRI 环境光照…'); await nextFrame();
-  await env.initEnvironment();
-  progress(22, '搭建两层房屋主体、楼梯、电梯与坡屋顶…'); await nextFrame();
+  const envReady = env.initEnvironment();
+  const peopleReady = new People(scene, nav).load();
+
   const house = buildHouse(nav);
   scene.add(house.root);
-  progress(38, '布置家具（含 OBJ 模型解析）…'); await nextFrame();
   const furniture = buildFurniture();
   // 场景模块统一交给宿主：负责逐帧更新、导航占地的登记 / 移动 / 撤销（家具已由布局挂到 furniture.root 下）
   const footprints = new FootprintService(nav);
@@ -125,10 +124,8 @@ export async function startApp() {
   // 不对应模块的占地（如淋浴区留空）直接登记
   for (const f of solidFurniture.values()) footprints.register(f.moduleId, f.floor, f.bounds);
   scene.add(furniture.root);
-  // Blender 导出的 GLB（清单见 scene/importedAssets.ts）：挂在家具层下，可点选、随剖切隐藏、登记占地
-  progress(42, '加载导入模型…'); await nextFrame();
-  const imported = await placeImportedAssets(moduleHost, furniture.root);
-  progress(48, '安装智能设备、消防设施与光伏系统…'); await nextFrame();
+  // Blender 导出的 GLB（清单见 scene/importedAssets.ts）与智能设备装配并发完成
+  const importedReady = placeImportedAssets(moduleHost, furniture.root);
   const moduleCatalog = new SceneModuleCatalog();
   registerBuiltInSceneModules(moduleCatalog);
   const devices = buildDevices({
@@ -137,6 +134,9 @@ export async function startApp() {
   });
   scene.add(devices.root);
   for (const module of devices.modules) moduleHost.add(module, { mount: false });
+
+  progress(52, '等待模型解码与几何优化…'); await nextFrame();
+  const [, , imported, people] = await Promise.all([pbrReady, envReady, importedReady, peopleReady]);
   // 房屋、家具、设备的所有材质都响应剖切平面（默认不裁剪，分层查看时生效）
   for (const root of [house.root, furniture.root, devices.root]) root.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -155,8 +155,6 @@ export async function startApp() {
   });
   console.log('构建网格 BVH 加速结构：', bvhCount, '个几何体');
   const detailCull = new IndoorDetailCuller(devices.registry, moduleHost, !location.search.includes('nomerge'));
-  progress(58, '加载真人角色模型并重定向动画…'); await nextFrame();
-  const people = await new People(scene, nav).load();
 
   const envModel = new EnvModel();
   const clock = new SimulationClock(env, envModel);
@@ -316,30 +314,22 @@ export async function startApp() {
   initialState = captureInitialState(app);
   for (const f of imported.failed) app.log('err', `导入模型 ${f.id} 加载失败：${f.error}`);
 
-  progress(90, '编译着色器…'); await nextFrame();
-  // 分帧预热夜景（sun.castShadow=false）、剖切双面、数字孪生半透明与白天着色器变体，
-  // 避免单帧同步阻塞过久触发浏览器假死/GPU 看门狗，同时消除运行期首次切换卡顿
-  const initHour = clock.hour;
-  clock.setTime(22);
+  progress(90, '编译着色器与预热首帧…'); await nextFrame();
+  // 昼夜环境贴图已统一为同尺寸 512 CubeUV 且 sun.castShadow 恒为 true（夜间停更阴影贴图），
+  // 无需多态反复切换销毁着色器缓存；仅临时显隐运行期才首次出现的角色与雨粒做一次精准管线预编译即可。
+  const intruderWasVisible = people.intruder.object.visible;
+  const playerWasVisible = people.player.object.visible;
+  const rainWasVisible = env.rain.visible;
+  people.intruder.object.visible = true;
+  people.player.object.visible = true;
+  env.rain.visible = true;
   smart.windowGlow();
-  renderer.compile(scene, camera);
+  postfx.precompile();
   await nextFrame();
 
-  clock.setTime(initHour);
-  smart.windowGlow();
-  setSectionDoubleSide(true);
-  renderer.compile(scene, camera);
-  await nextFrame();
-
-  smart.setTwin(true, true);
-  if (contactShadows) contactShadows.visible = false;
-  renderer.compile(scene, camera);
-  await nextFrame();
-
-  smart.setTwin(false, true);
-  if (contactShadows) contactShadows.visible = true;
-  setSectionDoubleSide(false);
-  renderer.compile(scene, camera);
+  people.intruder.object.visible = intruderWasVisible;
+  people.player.object.visible = playerWasVisible;
+  env.rain.visible = rainWasVisible;
   progress(96, '预热后处理与首帧渲染…'); await nextFrame();
   if (postfx.active) {
     postfx.setTwinMode(false);
@@ -465,6 +455,7 @@ export async function startApp() {
     dashboard.dispose();
     for (const label of app.labels) label.removeFromParent();
     app.labels.length = 0;
+    for (const t of tabs) t.feature.dispose?.();
     detailCull.restore();
     postfx.dispose();
     env.dispose();
@@ -676,10 +667,11 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
     type: 'button', onclick: () => walk.action('Key' + key),
   }, el('kbd', {}, key), el('span'));
   const viewButton = walkAction('V'), seatButton = walkAction('F');
+  const doorButton = walkAction('G'), lightButton = walkAction('L'), elevatorButton = walkAction('T');
   const tvButton = walkAction('R'), curtainButton = walkAction('C');
   help.replaceChildren(
-    el('div', { class: 'walk-actions' }, status, viewButton, seatButton, tvButton, curtainButton),
-    el('div', { class: 'walk-keys' }, 'WASD / 方向键 移动　Shift 奔跑　拖动 / Q E 转向　Esc 退出'),
+    el('div', { class: 'walk-actions' }, status, viewButton, seatButton, doorButton, lightButton, elevatorButton, tvButton, curtainButton),
+    el('div', { class: 'walk-keys' }, 'WASD / 方向键 移动　Shift 奔跑　拖动 / Q E 转向　G 开关门　L 开关灯　T 乘电梯　Esc 退出'),
   );
   function syncAction(button: HTMLButtonElement, label: string) {
     const span = button.lastElementChild!;
@@ -693,8 +685,12 @@ function buildUI(app, tabs, lifetime: Disposer): { activate: (id: string) => voi
     syncAction(viewButton, walk.thirdPerson ? '切到第一人称' : '切到第三人称');
     const seatLabel = walk.nearby ? '坐下 · ' + walk.nearby.name : '靠近座椅坐下';
     syncAction(seatButton, walk.seated ? '起身' : seatLabel);
-    const disabled = !walk.nearby || walk.rising;
+    const disabled = !walk.nearby || walk.rising || walk.ridingElevator;
     if (seatButton.disabled !== disabled) seatButton.disabled = disabled;
+    syncAction(doorButton, walk.doorLabel);
+    syncAction(lightButton, walk.lightLabel);
+    syncAction(elevatorButton, walk.elevatorLabel);
+    if (elevatorButton.disabled !== walk.elevatorDisabled) elevatorButton.disabled = walk.elevatorDisabled;
     syncAction(tvButton, walk.tvLabel);
     syncAction(curtainButton, walk.curtainLabel);
     byId('crosshair').classList.toggle('show', !walk.thirdPerson);

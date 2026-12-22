@@ -199,6 +199,23 @@ export class PostFXPipeline {
     this.composer.setSize(width, height, false);
   }
 
+  /**
+   * 针对当前实际生效的渲染管线预编译场景着色器：
+   * 后处理开启时必须绑定 composer.inputBuffer（HalfFloat 线性离屏目标）再 compile，
+   * 否则预热编译的是直出 ACES 变体，运行期首次切夜景或孪生视图仍会现场重编译导致 250–340 ms 卡顿。
+   */
+  precompile(): void {
+    if (this.disposed) return;
+    if (this.active && this.composer) {
+      const prevTarget = this.renderer.getRenderTarget();
+      this.renderer.setRenderTarget(this.composer.inputBuffer);
+      this.renderer.compile(this.scene, this.camera);
+      this.renderer.setRenderTarget(prevTarget);
+      return;
+    }
+    this.renderer.compile(this.scene, this.camera);
+  }
+
   /** 渲染一帧；若后处理渲染异常则自动降级回直出渲染，避免黑屏或卡死加载页 */
   render(deltaSeconds?: number): void {
     if (this.disposed) return;

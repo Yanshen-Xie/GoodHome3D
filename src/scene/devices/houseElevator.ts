@@ -106,10 +106,27 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
   handrail.rotation.x = Math.PI / 2;
   handrail.position.set(-width / 2 + 0.06, 0.95, 0);
   root.add(handrail);
-  const doorLeft = box(width / 2, 2.1, 0.03, 'metal', -width / 4, 0.1, depth / 2);
-  const doorRight = box(width / 2, 2.1, 0.03, 'metal', width / 4, 0.1, depth / 2);
-  doorLeft.userData.dynamic = true;
-  doorRight.userData.dynamic = true;
+  const makeCarDoor = (side: -1 | 1) => {
+    const leafW = width / 2;
+    const leaf = new THREE.Group();
+    leaf.position.set((side * width) / 4, 0.1, depth / 2);
+    leaf.userData.dynamic = true;
+    const stile = 0.055;
+    const kickH = 0.36;
+    const topH = 0.14;
+    const glassH = 2.1 - kickH - topH;
+    const glassW = Math.max(0.12, leafW - stile * 2);
+    // 底部踢脚板、顶梁与左右金属门框
+    leaf.add(box(leafW, kickH, 0.03, 'metal', 0, 0, 0));
+    leaf.add(box(leafW, topH, 0.03, 'metal', 0, 2.1 - topH, 0));
+    leaf.add(box(stile, glassH, 0.03, 'metal', -leafW / 2 + stile / 2, kickH, 0));
+    leaf.add(box(stile, glassH, 0.03, 'metal', leafW / 2 - stile / 2, kickH, 0));
+    // 中间通透观光玻璃视窗，乘梯时可清晰看到双层楼梯厅与楼层变化
+    leaf.add(box(glassW, glassH, 0.014, 'glass', 0, kickH, 0, { cast: false }));
+    return leaf;
+  };
+  const doorLeft = makeCarDoor(-1);
+  const doorRight = makeCarDoor(1);
   root.add(doorLeft, doorRight);
 
   const info: ModuleInfo = {
@@ -165,6 +182,8 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
     getCurrentFloor,
     isMoving: () => moving,
     getFloors: () => config.floors.map(({ index, label }) => ({ index, label })),
+    getCarY: () => currentY,
+    getDoorOpen: () => doorOpen,
   };
   const deviceStatus: DeviceStatusCapability = {
     getStatus: () => status,

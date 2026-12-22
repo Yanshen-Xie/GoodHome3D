@@ -425,11 +425,11 @@ export class People {
     const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
     const clipOf = (g, name) => g.animations.find((a) => a.name === name);
 
-    // 角色模型 + 动作 GLB 一起加载（动作 GLB 只有骨骼，没有网格）
-    const [momG, girlG, grandmaG, intruderG] = await Promise.all(
-      [momUrl, girlUrl, grandmaUrl, intruderUrl].map((u) => loader.loadAsync(u)),
+    // 角色模型 + 6 段动作 GLB 一次性并发解码（合并原两段串行 await 缩短冷启动）
+    const allUrls = [momUrl, girlUrl, grandmaUrl, intruderUrl, ...Object.values(ANIM_URLS)];
+    const [momG, girlG, grandmaG, intruderG, ...animGlbs] = await Promise.all(
+      allUrls.map((u) => loader.loadAsync(u)),
     );
-    const animGlbs = await Promise.all(Object.values(ANIM_URLS).map((u) => loader.loadAsync(u)));
     const tDecoded = performance.now();
     console.debug('[people] 模型与动作解码耗时', Math.round(tDecoded - tLoad), 'ms');
 

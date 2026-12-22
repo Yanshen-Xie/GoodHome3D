@@ -290,6 +290,8 @@ export interface ElevatorCapability {
   getCurrentFloor(): number;
   isMoving(): boolean;
   getFloors?(): readonly { readonly index: number; readonly label: string }[];
+  getCarY?(): number;
+  getDoorOpen?(): number;
 }
 
 export type DeviceStatus = 'normal' | 'warning' | 'fault' | 'off';

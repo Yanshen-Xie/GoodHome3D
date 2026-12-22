@@ -219,13 +219,39 @@ export class Environment {
   /** 异步加载打包内嵌的 CC0 HDRI（PMREM 预滤波）与室外新能源车 GLB（离线 data URL 共 <60ms） */
   async initEnvironment(): Promise<void> {
     if (!this.nightTarget) {
-      const eu = this.envSky.material.uniforms;
-      eu.sunPosition.value.set(0, -0.35, -0.94);
-      eu.turbidity.value = 3;
-      eu.rayleigh.value = 2.2;
-      eu.mieCoefficient.value = 0.004;
-      eu.mieDirectionalG.value = 0.8;
-      this.nightTarget = this.pmrem.fromScene(this.envScene);
+      // 生成与 512×256 白天 HDRI 同尺寸的深蓝夜空等距柱状纹理，使昼夜 PMREM 的 CubeUV 高度同为 512，
+      // 彻底避免昼夜切换时因 envMapCubeUVHeight 变化触发全场景着色器重编译
+      const w = 512, h = 256;
+      const data = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        const v = 1 - (y + 0.5) / h; // 0=南极地面, 0.5=地平线, 1=天顶
+        let r: number, g: number, b: number;
+        if (v >= 0.5) {
+          const t = (v - 0.5) * 2; // 0=地平线 -> 1=天顶
+          const k = Math.pow(t, 0.65);
+          r = Math.round(THREE.MathUtils.lerp(28, 10, k));
+          g = Math.round(THREE.MathUtils.lerp(42, 18, k));
+          b = Math.round(THREE.MathUtils.lerp(68, 40, k));
+        } else {
+          const t = v * 2; // 0=地面 -> 1=地平线
+          r = Math.round(THREE.MathUtils.lerp(12, 24, t));
+          g = Math.round(THREE.MathUtils.lerp(14, 34, t));
+          b = Math.round(THREE.MathUtils.lerp(18, 52, t));
+        }
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          data[i] = r;
+          data[i + 1] = g;
+          data[i + 2] = b;
+          data[i + 3] = 255;
+        }
+      }
+      const nightTex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+      nightTex.colorSpace = THREE.SRGBColorSpace;
+      nightTex.mapping = THREE.EquirectangularReflectionMapping;
+      nightTex.needsUpdate = true;
+      this.nightTarget = this.pmrem.fromEquirectangular(nightTex);
+      nightTex.dispose();
     }
 
     const loadHdri = async () => {
@@ -419,23 +445,69 @@ export class Environment {
       g.add(mesh);
       return mesh;
     };
-    // 道路、路缘石、人行道（延伸至 ±460m 顺滑没入远雾）
+    // 道路、路缘石、人行道（主干道延伸至 ±460m，东向南北社区支路延伸至 +320m 顺滑没入远雾）
     flat(-21.5, -14.5, -460, 460, 'asphalt', -0.005);
-    for (const x of [-21.6, -14.4]) g.add(box(0.2, 0.12, 920, 'stone', x, -0.02, 0, { cast: false }));
-    flat(-14.3, -13.1, -460, 460, 'paving', 0.003);
+    // 西侧主路缘石与人行道（通长连续）
+    g.add(box(0.2, 0.12, 920, 'stone', -21.6, -0.02, 0, { cast: false }));
     flat(-25.5, -21.7, -460, 460, 'paving', 0.003);
+
+    // 东侧主路缘石与人行道在北支路 [-17.5, -13.0] 与南支路 [13.5, 18.5] T 型路口处自然断开衔接
+    const addCurbZ = (x: number, z0: number, z1: number) => {
+      g.add(box(0.2, 0.12, z1 - z0, 'stone', x, -0.02, (z0 + z1) / 2, { cast: false }));
+    };
+    const addCurbX = (x0: number, x1: number, z: number) => {
+      g.add(box(x1 - x0, 0.12, 0.18, 'stone', (x0 + x1) / 2, -0.02, z, { cast: false }));
+    };
+    addCurbZ(-14.4, -460, -17.5);
+    addCurbZ(-14.4, -13.0, 13.5);
+    addCurbZ(-14.4, 18.5, 460);
+    flat(-14.3, -13.1, -460, -17.68, 'paving', 0.003);
+    flat(-14.3, -13.1, -12.82, 13.32, 'paving', 0.003);
+    flat(-14.3, -13.1, 18.68, 460, 'paving', 0.003);
+
+    // 北支路：z ∈ [-17.5, -13.0]，衔接主屋后门与北侧两栋邻居住宅（y=-0.005 不影响入侵路径）
+    flat(-14.5, 320, -17.5, -13.0, 'asphalt', -0.005);
+    addCurbX(-14.3, 320, -17.59);
+    addCurbX(-14.3, 320, -12.91);
+    flat(-13.1, 320, -18.68, -17.68, 'paving', 0.003);
+    flat(-13.1, 320, -12.82, -11.82, 'paving', 0.003);
+
+    // 南支路：z ∈ [13.5, 18.5]，衔接东南与东侧邻居住宅
+    flat(-14.5, 320, 13.5, 18.5, 'asphalt', -0.005);
+    addCurbX(-14.3, 320, 13.41);
+    addCurbX(-14.3, 320, 18.59);
+    flat(-13.1, 320, 12.22, 13.32, 'paving', 0.003);
+    flat(-13.1, 320, 18.68, 19.78, 'paving', 0.003);
+
+    // 主干道与南北支路虚线标线合并进同一个 InstancedMesh（0 额外 Draw Call）
     const dashGeo = new THREE.PlaneGeometry(0.15, 2.5); dashGeo.rotateX(-Math.PI / 2);
-    const dashCount = 96;
-    const dashes = new THREE.InstancedMesh(dashGeo, new THREE.MeshStandardMaterial({ color: 0xf2f2e8, roughness: 0.8 }), dashCount);
+    const mainDashCount = 96;
+    const branchDashCount = 42;
+    const dashes = new THREE.InstancedMesh(
+      dashGeo,
+      new THREE.MeshStandardMaterial({ color: 0xf2f2e8, roughness: 0.8 }),
+      mainDashCount + branchDashCount * 2,
+    );
     const m4 = new THREE.Matrix4();
-    for (let i = 0; i < dashCount; i++) dashes.setMatrixAt(i, m4.makeTranslation(-18, 0.002, -285 + i * 6));
+    const rotDashY = new THREE.Matrix4().makeRotationY(Math.PI / 2);
+    let dIdx = 0;
+    for (let i = 0; i < mainDashCount; i++) {
+      dashes.setMatrixAt(dIdx++, m4.makeTranslation(-18, 0.002, -285 + i * 6));
+    }
+    for (const bz of [-15.25, 16.0]) {
+      for (let i = 0; i < branchDashCount; i++) {
+        m4.copy(rotDashY).setPosition(-10.5 + i * 6, 0.002, bz);
+        dashes.setMatrixAt(dIdx++, m4);
+      }
+    }
+    dashes.instanceMatrix.needsUpdate = true;
     g.add(dashes);
 
-    // 入户无障碍通道、车道、南露台、北后门小路
+    // 入户无障碍通道、车道、南露台、北后门小路（顺接北支路南侧人行道）
     setInfo(flat(-13.1, -8.15, 5.6, 8.2, 'paving', 0.004), { name: '无障碍入户通道', category: '适老无障碍', func: '宽 2.6m，坡度 < 1:20，与南露台及室内地面无高差，轮椅可直接进入南主入户门', maintain: '防滑铺装，状态良好' });
     setInfo(flat(DRIVEWAY.x0, DRIVEWAY.x1, DRIVEWAY.z0, DRIVEWAY.z1, 'paving', 0.005), { name: '车道与停车位', category: '室外环境', func: '透水砖铺装，配家用充电桩' });
     setInfo(flat(-8.15, 3.0, 5.6, 8.6, 'deck', 0.006), { name: '南向露台与门廊', category: '室外环境', func: '客厅与南主入户门延伸空间，也是南向双安全出口的室外集合区域' });
-    flat(1.9, 3.5, -9.4, -5.6, 'paving', 0.004);
+    flat(1.9, 3.5, -11.85, -5.6, 'paving', 0.004);
     // 露台到蓄水池的汀步
     for (let i = 0; i < 4; i++) { const st = cylinder(0.3, 0.3, 0.03, 'stone', 4.0 + i * 1.6, 0, 7.6 + Math.sin(i) * 0.3, 16); st.receiveShadow = true; g.add(st); }
     this.buildRainTank();
@@ -586,6 +658,14 @@ export class Environment {
       const lampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe2a8, emissiveIntensity: 0 });
       g.add(box(0.4, 0.03, 0.18, lampMat, -14.3, 4.98, z));
       this.streetLamps.push(lampMat);
+    }
+    // 社区南北支路路灯（共享一套发光材质）
+    const branchLampMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffe2a8, emissiveIntensity: 0 });
+    this.streetLamps.push(branchLampMat);
+    for (const [lx, lz, armDir] of [[6, -12.3, -1], [28, -12.3, -1], [4, 12.8, 1], [26, 12.8, 1]] as [number, number, number][]) {
+      g.add(cylinder(0.055, 0.075, 4.6, 'darkMetal', lx, 0, lz, 8));
+      g.add(box(0.24, 0.11, 0.56, 'darkMetal', lx, 4.6, lz + armDir * 0.28));
+      g.add(box(0.18, 0.03, 0.38, branchLampMat, lx, 4.58, lz + armDir * 0.28));
     }
     for (const [x, z] of [[-12.2, -1.6], [-10, -1.6], [-12.2, 1.2], [-10, 1.2], [9.8, 0.7], [11.8, 0.7]]) {
       g.add(cylinder(0.05, 0.05, 0.6, 'darkMetal', x, 0, z, 8));
@@ -844,7 +924,13 @@ export class Environment {
     this.sun.target.updateMatrixWorld();
     this.sun.intensity = 3.55 * dayFactor * w.sun;
     this.sun.color.setRGB(1.0, 0.68 + 0.28 * warm, 0.42 + 0.47 * warm);
-    this.sun.castShadow = this.sun.intensity > 0.05;
+    // 保持 sun.castShadow 恒为 true 避免昼夜切换引起全场景着色器重编译，夜间改为停更阴影贴图省 GPU 开销
+    const sunActive = this.sun.intensity > 0.05;
+    this.sun.castShadow = true;
+    if (this.renderer.shadowMap.autoUpdate !== sunActive) {
+      this.renderer.shadowMap.autoUpdate = sunActive;
+      if (sunActive) this.renderer.shadowMap.needsUpdate = true;
+    }
 
     // 适度压低均质半球光，把明暗对比与暗部冷暖交给真实 HDRI IBL + N8AO；夜间保留清冷月光可读性
     this.hemi.intensity = 0.44 + 0.30 * dayFactor * (0.55 + 0.45 * w.sun);
@@ -916,7 +1002,7 @@ export class Environment {
 
   /** 根据相机距离与焦点动态收紧太阳阴影视锥（鸟瞰 ±18m，室内近景/漫游收紧至 ±8.5m，并按阴影纹素量化防抖） */
   updateShadowFrustum(camera: THREE.Camera, focusTarget?: THREE.Vector3) {
-    if (!this.sun.castShadow) return;
+    if (!this.renderer.shadowMap.autoUpdate) return;
     const camPos = camera.position;
     const distToHouse = Math.hypot(camPos.x, camPos.y - 2.5, camPos.z);
     // 鸟瞰 >=24m 时全覆盖 ±18m；近景 <=10m 时收紧到 ±8.5m，同为 2048 阴影贴图下室内锐度翻倍
