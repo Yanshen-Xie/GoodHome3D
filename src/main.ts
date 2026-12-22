@@ -698,7 +698,7 @@ function buildUI(app: BuildUIApp, tabs: readonly TabEntry[], lifetime: Disposer)
     onclick: (e: Event) => { e.stopPropagation(); setMoreOpen(!morePopover.classList.contains('show')); },
   }, '更多视角 ▾');
   views.append(moreBtn);
-  const walkBtn = el('button', { class: 'walk', onclick: () => { setMoreOpen(false); app.rig.setMode(app.rig.mode === 'walk' ? 'orbit' : 'walk'); } }, '角色漫游');
+  const walkBtn = el('button', { class: 'walk', onclick: (e: MouseEvent) => { setMoreOpen(false); app.rig.setMode(app.rig.mode === 'walk' ? 'orbit' : 'walk'); (e.currentTarget as HTMLButtonElement | null)?.blur(); } }, '角色漫游');
   views.append(walkBtn);
   byId('bottom-dock').append(morePopover);
   extraEls.push(morePopover);
@@ -712,7 +712,10 @@ function buildUI(app: BuildUIApp, tabs: readonly TabEntry[], lifetime: Disposer)
   const help = byId('walkHelp');
   const status = el('span', { class: 'walk-status' });
   const walkAction = (key: string) => el('button', {
-    type: 'button', onclick: () => walk.action('Key' + key),
+    type: 'button', onclick: (e: MouseEvent) => {
+      walk.action('Key' + key);
+      (e.currentTarget as HTMLButtonElement | null)?.blur();
+    },
   }, el('kbd', {}, key), el('span'));
   const viewButton = walkAction('V'), seatButton = walkAction('F');
   const doorButton = walkAction('G'), lightButton = walkAction('L'), elevatorButton = walkAction('T');
@@ -749,6 +752,9 @@ function buildUI(app: BuildUIApp, tabs: readonly TabEntry[], lifetime: Disposer)
     walkBtn.textContent = active ? '退出漫游' : '角色漫游';
     help.classList.toggle('show', active);
     if (active) {
+      if (document.activeElement instanceof HTMLElement && !document.activeElement.matches('input, textarea, select, [contenteditable]')) {
+        document.activeElement.blur();
+      }
       wasCollapsed = document.body.classList.contains('panel-collapsed');
       setCollapsed(true);
       app.selection.select(null);

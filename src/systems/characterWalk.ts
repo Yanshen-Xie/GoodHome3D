@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ELEVATOR, FLOORS, LANDMARKS, floorOfY, roomAt, roomById, stairHeight } from '../scene/layout.js';
+import { sectionPlane } from '../scene/common.js';
 import { IMPORTED_ASSETS } from '../scene/importedAssets.js';
 import type { DeviceRegistry } from '../scene/deviceRegistry.js';
 import type { Person, People } from '../characters/people.js';
@@ -91,7 +92,7 @@ export class CharacterWalk {
   private room = roomAt(LANDMARKS.walkStart.x, LANDMARKS.walkStart.z);
   private tv?: BooleanControlCapability;
   private curtain?: BooleanControlCapability;
-  private lights: LightingCapability[] = [];
+  private lights: { id: string; lighting: LightingCapability }[] = [];
   private seat?: Seat;
   private elevatorRide?: ElevatorRide;
   nearby?: Seat;
@@ -150,6 +151,7 @@ export class CharacterWalk {
     this.player.setPosition(x, z, floorOfY(ground), ground);
     this.player.object.rotation.y = yaw + Math.PI;
     this.player.pose = 'idle';
+    this.player.updateInfo();
     this.refreshRoom();
     this.refreshProximity();
   }
@@ -197,7 +199,7 @@ export class CharacterWalk {
   }
   get lightLabel() {
     if (!this.lights.length) return '';
-    return this.lights.some((l) => l.isOn()) ? '关闭房间灯' : '打开房间灯';
+    return this.lights.some((l) => l.lighting.isOn()) ? '关闭房间灯' : '打开房间灯';
   }
   get elevatorDisabled() { return !!this.elevatorRide || this.isElevatorFaulted(); }
   get elevatorLabel() {
@@ -221,14 +223,16 @@ export class CharacterWalk {
       ?.module.getCapability<BooleanControlCapability>(MODULE_CAPABILITY.control);
     this.tv = control('tv');
     this.curtain = control('curtain');
-    const lights = devices
-      .filter((d) => d.type === 'light' || d.type === 'lamp')
-      .map((d) => d.module.getCapability<LightingCapability>(DEVICE_CAPABILITY.lighting))
-      .filter((l): l is LightingCapability => !!l);
+    const lights: { id: string; lighting: LightingCapability }[] = [];
+    for (const d of devices) {
+      if (d.type !== 'light' && d.type !== 'lamp') continue;
+      const lighting = d.module.getCapability<LightingCapability>(DEVICE_CAPABILITY.lighting);
+      if (lighting) lights.push({ id: d.id, lighting });
+    }
     // 一层楼梯间共享二层挑空楼梯间吊灯
     if (!lights.length && this.room?.id === 'stair1') {
       const stairLight = this.world.registry.getLighting('light-stair');
-      if (stairLight) lights.push(stairLight);
+      if (stairLight) lights.push({ id: 'light-stair', lighting: stairLight });
     }
     this.lights = lights;
   }
@@ -315,8 +319,11 @@ export class CharacterWalk {
       if (target) target.door.setOpen(!target.door.isOpen());
     } else if (code === 'KeyL') {
       if (!this.lights.length) return;
-      const anyOn = this.lights.some((l) => l.isOn());
-      for (const light of this.lights) light.setOn(!anyOn);
+      const nextOn = !this.lights.some((l) => l.lighting.isOn());
+      for (const { id, lighting } of this.lights) {
+        lighting.setOn(nextOn);
+        this.world.registry.notifyManualControl(id);
+      }
     } else if (code === 'KeyT') {
       if (this.seat || !this.elevator || this.isElevatorFaulted() || !this.isNearElevator()) return;
       const fromFloor = this.player.floor;
@@ -381,13 +388,34 @@ export class CharacterWalk {
       if (!seat.solid && seat.floor === floorOfY(y) && Math.hypot(x - seat.x, z - seat.z) < 0.38) return null;
     }
     for (const { door, center, normal, width } of this.doors) {
-      if (door.floor !== floorOfY(y) || door.getOpenRatio() > 0.75) continue;
+      if (door.floor !== floorOfY(y)) continue;
       const dx = x - center.x, dz = z - center.z;
       const nextPerp = Math.abs(dx * normal.x + dz * normal.z);
-      const nextAlong = Math.abs(dx * normal.z - dz * normal.x);
+      const signedAlong = dx * normal.z - dz * normal.x;
+      const curPerp = Math.abs((this.player.x - center.x) * normal.x + (this.player.z - center.z) * normal.z);
+      if (door.kind === 'slide') {
+        if (nextPerp >= r + 0.06) continue;
+        // 推拉门左半固定玻璃扇始终阻挡，仅放行右侧滑动扇拉开后的净开口
+        const frameT = 0.06;
+        const pw = (width - 2 * frameT) / 2 + 0.03;
+        const closedX = pw / 2 - 0.03 - frameT / 2;
+        const openX = closedX - pw + 0.08;
+        const t = door.getOpenRatio();
+        const curX = THREE.MathUtils.lerp(closedX, openX, t);
+        const blockedMin = -width / 2;
+        const blockedMax = t < 0.05 ? width / 2 : Math.max(0.06, curX + pw / 2);
+        const hitsGlassOrLeft = signedAlong > blockedMin - r && signedAlong < blockedMax + r;
+        const hitsRightFrame = signedAlong > width / 2 - frameT - r && signedAlong < width / 2 + r;
+        if (hitsGlassOrLeft || hitsRightFrame) {
+          if (curPerp < r + 0.06 && nextPerp > curPerp + 1e-4) continue;
+          return null;
+        }
+        continue;
+      }
+      if (door.getOpenRatio() > 0.75) continue;
+      const nextAlong = Math.abs(signedAlong);
       if (nextPerp < r + 0.06 && nextAlong < width / 2 + r) {
         // 若角色随手关门时恰好踩在门缝内，允许向远离门面的方向脱身，避免卡死
-        const curPerp = Math.abs((this.player.x - center.x) * normal.x + (this.player.z - center.z) * normal.z);
         if (curPerp < r + 0.06 && nextPerp > curPerp + 1e-4) continue;
         return null;
       }
@@ -534,6 +562,21 @@ export class CharacterWalk {
     this.onChange?.();
   }
 
+  private isCameraBlocker(hit: THREE.Intersection): boolean {
+    for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) {
+      if (!o.visible || o.userData.noPick || o.name.startsWith('curtain-')) return false;
+    }
+    const mesh = hit.object as THREE.Mesh;
+    const rawMat = mesh.material;
+    const m = (Array.isArray(rawMat) ? rawMat[hit.face?.materialIndex ?? 0] : rawMat) as THREE.Material | undefined;
+    if (m) {
+      if (m.clippingPlanes?.length && hit.point.y > sectionPlane.constant) return false;
+      if (m.name === 'glass' || m.name === 'curtain' || m.name === 'curtain__ao') return false;
+      if (m.transparent && m.opacity < 0.6) return false;
+    }
+    return true;
+  }
+
   private updateCamera(dt: number) {
     const p = this.player;
     this.camera.quaternion.setFromEuler(this.rotation.set(this.pitch, this.yaw, 0));
@@ -544,12 +587,12 @@ export class CharacterWalk {
       p.body.visible = false;
       return;
     }
-    // 从人物向后检测墙壁、家具和楼板。遇遮挡立即收近，离开障碍后缓慢拉远。
+    // 从人物向后检测墙壁、家具和楼板（忽略透明玻璃、窗帘、不可见对象和 noPick 辅助面）。遇遮挡立即收近，离开障碍后缓慢拉远。
     this.anchor.y -= 0.49 - this.sitBlend * 0.09;
     this.direction.set(0.14, 0, 1).normalize().applyQuaternion(this.camera.quaternion);
     this.ray.set(this.anchor, this.direction);
     this.ray.far = 2.8;
-    const hit = this.ray.intersectObjects(this.world.obstacles, true)[0];
+    const hit = this.ray.intersectObjects(this.world.obstacles, true).find((h) => this.isCameraBlocker(h));
     const limit = hit ? Math.max(0, hit.distance - 0.24) : 2.55;
     this.distance = Math.min(limit, this.distance + dt * 4);
     p.body.visible = this.distance > 0.55;

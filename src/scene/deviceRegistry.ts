@@ -26,10 +26,20 @@ export interface DeviceRegistryEntry {
 /** Read and control devices through their declared capabilities instead of their model fields. */
 export class DeviceRegistry<T extends DeviceRegistryEntry = DeviceRegistryEntry> {
   private readonly entries = new Map<string, T>();
+  private readonly manualControlListeners = new Set<(deviceId: string) => void>();
 
   register(device: T): void {
     if (this.entries.has(device.id)) throw new Error(`Device already registered: ${device.id}`);
     this.entries.set(device.id, device);
+  }
+
+  onManualControl(listener: (deviceId: string) => void): () => void {
+    this.manualControlListeners.add(listener);
+    return () => { this.manualControlListeners.delete(listener); };
+  }
+
+  notifyManualControl(deviceId: string): void {
+    for (const listener of this.manualControlListeners) listener(deviceId);
   }
 
   get(id: string): T | undefined { return this.entries.get(id); }

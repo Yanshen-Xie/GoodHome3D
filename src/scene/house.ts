@@ -243,6 +243,14 @@ export function buildHouse(nav?: NavWorld) {
       cur = op.b;
       const o = buildOpening(wd, op, alongX, c, fy, windowGlowTex);
       openingsGroup.add(o.group);
+      if (op.kind === 'slide') {
+        // 推拉门左半固定玻璃扇始终阻挡导航与穿行，仅留出右侧滑动扇开启口
+        const mid = (op.a + op.b) / 2;
+        const [fx0, fx1, fz0, fz1] = alongX
+          ? [op.a, mid + 0.06, c - WALL_T / 2, c + WALL_T / 2]
+          : [c - WALL_T / 2, c + WALL_T / 2, op.a, mid + 0.06];
+        nav?.blockRect(wd.floor, fx0, fx1, fz0, fz1);
+      }
       if (op.kind === 'window' || op.kind === 'slide') windows[op.id] = o as HouseOpening;
       if (op.kind === 'door' || op.kind === 'slide') doors[op.id] = o as HouseOpening;
     }
@@ -371,8 +379,12 @@ function blockOutsideSecondFloor(nav?: NavWorld) {
   for (let j = 0; j < g.nz; j++) for (let i = 0; i < g.nx; i++) {
     const x = g.cx(i), z = g.cz(j);
     const inside = x > EXT.x0 && x < EXT.x1 && z > EXT.z0 && z < EXT.z1;
-    const balcony = x > bal.x0 - 0.5 && x < bal.x1 + 0.1 && z >= bal.z0 && z < bal.z1 - 0.65;
-    if (!inside && !balcony) g.blocked[g.idx(i, j)] = 1;
+    const balcony = x > bal.x0 && x < bal.x1 && z >= bal.z0 && z < bal.z1 - 0.1;
+    if (!inside && !balcony) {
+      const k = g.idx(i, j);
+      g.staticBlocked[k] = 1;
+      g.blocked[k] = 1;
+    }
   }
   const h = STAIR.hole;
   nav.blockRect(1, h.x0, h.x1, h.z0, h.z1);
@@ -533,6 +545,10 @@ function buildBalcony(group: THREE.Group, nav?: NavWorld) {
   }
   nav?.blockRect(0, x0, x0 + 0.3, z1 - 0.35, z1 - 0.05);
   nav?.blockRect(0, x1 - 0.3, x1, z1 - 0.35, z1 - 0.05);
+  // 二层阳台三面玻璃栏杆阻挡：贴合栏杆真实位置，防止穿栏杆悬空同时允许走近南栏杆观景
+  nav?.blockRect(1, x0, x1, z1 - 0.09, z1);
+  nav?.blockRect(1, x0, x0 + 0.12, z0, z1);
+  nav?.blockRect(1, x1 - 0.12, x1, z0, z1);
 }
 
 // ---------------- 坡屋顶 ----------------
@@ -751,10 +767,14 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
     group.add(fixed, moving);
     const closedX = moving.position.x;
     const openX = moving.position.x - pw + 0.08;
+    const defaultOpen = op.id === 'door-balcony';
     result.sash = moving;
     result.closedX = closedX;
     result.openX = openX;
-    result.target = 0; result.t = 0;
+    result.target = defaultOpen ? 1 : 0;
+    result.t = result.target;
+    result.isOpen = defaultOpen;
+    moving.position.x = THREE.MathUtils.lerp(closedX, openX, result.t);
     result.setOpen = (open: boolean) => { result.isOpen = open; result.target = open ? 1 : 0; };
     if (op.bottom > 0) group.add(box(w + 0.1, 0.04, WALL_T + 0.1, 'marble', 0, -0.04, 0));
     // 夜间窗户透光：外墙窗户内侧放一块只朝外的暖色渐变发光面，房间开灯且黄昏/天黑时从室外看窗户自然透暖
@@ -775,8 +795,11 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
       name: names[op.id] ?? '断桥铝合金推拉窗',
       category: op.kind === 'slide' ? '门窗' : '门窗 / 安全',
       func: op.kind === 'slide' ? '双层中空 Low-E 玻璃推拉门，隔热、隔声' : '双层中空 Low-E 玻璃，气密性 6 级；开启扇设限位器（开启 ≤ 10cm 时锁定），防止儿童坠落；窗磁传感器监测开关状态',
-      room: op.room, maintain: '密封条检查：2026-04 正常', data: { 窗宽: w.toFixed(1) + ' m', 状态: '关闭', 安全状态: '限位器正常' },
-      controls: [{ type: 'toggle', label: '开关窗', get: () => result.isOpen, set: (v: boolean) => result.setOpen(v) }],
+      room: op.room, maintain: '密封条检查：2026-04 正常',
+      data: op.kind === 'slide'
+        ? { 门宽: w.toFixed(1) + ' m', 状态: result.isOpen ? '开启' : '关闭' }
+        : { 窗宽: w.toFixed(1) + ' m', 状态: result.isOpen ? '开启' : '关闭', 安全状态: '限位器正常' },
+      controls: [{ type: 'toggle', label: op.kind === 'slide' ? '开/关门' : '开关窗', get: () => result.isOpen, set: (v: boolean) => result.setOpen(v) }],
     });
     result.update = (dt: number) => {
       const target = result.target ?? 0;

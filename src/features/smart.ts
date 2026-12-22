@@ -5,7 +5,8 @@
 //  4. 数字孪生运维：建筑半透明、设备按状态着色、模拟故障并自动定位
 import * as THREE from 'three';
 import { disposeObjectResources } from '../modules/runtime.js';
-import { FLOORS, INDOOR_ROOMS as ROOMS, LANDMARKS, STOVE, requireRoom } from '../scene/layout.js';
+import { FLOORS, INDOOR_ROOMS as ROOMS, LANDMARKS, STOVE, requireRoom, roomAt } from '../scene/layout.js';
+import type { Person } from '../characters/people.js';
 import { sectionPlane } from '../scene/common.js';
 import { STATUS_COLOR, STATUS_TEXT } from '../scene/devices.js';
 import { Emitter } from '../systems/particles.js';
@@ -49,6 +50,8 @@ export class SmartFeature {
   declare logBox: LogContainer;
   mode: SmartMode;
   modeBtns?: Refreshable<HTMLDivElement>;
+  private readonly manualLights = new Map<string, { room: string; type: 'light' | 'lamp'; seenOccupied: boolean; lastOccupiedAt: number }>();
+  private offManualControl: (() => void) | null = null;
   pins: StatusPins;
   presence: Record<string, number>;
   puddle: THREE.Mesh | null = null;
@@ -113,6 +116,7 @@ export class SmartFeature {
     this.gasHistory = [];
     this.pins = new StatusPins(app.scene, app.devices, (d) => d.type !== 'presence' && d.type !== 'envSensor' && d.type !== 'exitSign' && d.type !== 'emergency');
     this.twin = false;
+    this.offManualControl = app.devices.registry.onManualControl((id) => this.handleManualDeviceControl(id));
     app.onTimeChanged(() => this.windowGlow());
   }
 
@@ -120,6 +124,7 @@ export class SmartFeature {
   setMode(m: SmartMode) {
     const app = this.app, registry = app.devices.registry;
     this.mode = m;
+    this.manualLights.clear();
     const dark = app.sunFactor < 0.25 || app.clock.hour < 7 || app.clock.hour > 18.5;
     const curtains = registry.byType('curtain');
     const acs = registry.byType('ac');
@@ -286,30 +291,87 @@ export class SmartFeature {
     this.tvFamilyLight.color.setHSL(((175 + Math.sin(t * 0.4) * 25) % 360) / 360, 0.55, 0.6);
   }
 
+  private activePeople(): Person[] {
+    const { list, player } = this.app.people;
+    const people = list.filter((p) => p.object.visible);
+    if (player?.object.visible) people.push(player);
+    return people;
+  }
+
+  private personRoomId(p: Person): string | null {
+    return roomAt(p.x, p.z, p.floor)?.id ?? p.room;
+  }
+
+  private isLightOccupied(roomId: string, lightId: string, occupants: readonly Person[]): boolean {
+    if (!occupants.length) return false;
+    if (!roomId.startsWith('hall')) return true;
+    const source = this.app.devices.registry.getLighting(lightId)?.getSourcePosition?.();
+    return occupants.some((p) => Math.abs(p.x - (source?.x ?? 0)) < 4.5);
+  }
+
+  private handleManualDeviceControl(deviceId: string) {
+    const dev = this.app.devices.registry.get(deviceId);
+    if (!dev || (dev.type !== 'light' && dev.type !== 'lamp') || !dev.room) return;
+    const occupants = this.activePeople().filter((p) => this.personRoomId(p) === dev.room);
+    const occupied = dev.type === 'light'
+      ? this.isLightOccupied(dev.room, dev.id, occupants)
+      : occupants.length > 0;
+    this.manualLights.set(dev.id, {
+      room: dev.room,
+      type: dev.type,
+      seenOccupied: occupied,
+      lastOccupiedAt: occupied ? this.time : -99,
+    });
+    this.windowGlow();
+  }
+
   // 人体感应：有人进入 → 开灯；离开 3 秒 → 关灯。只有光线不足（或无窗房间）才开灯
   presenceControl() {
-    const app = this.app, now = this.time;
+    const app = this.app, now = this.time, registry = app.devices.registry;
     const dark = app.sunFactor < 0.35 || app.clock.hour < 7 || app.clock.hour > 18;
+    const active = this.activePeople();
     for (const r of ROOMS) {
-      const people = app.people.list.filter((p) => p.object.visible && p.room === r.id);
+      const occupants = active.filter((p) => this.personRoomId(p) === r.id);
       if (r.id.startsWith('stair')) continue;
       const sensorId = 'presence-' + r.id;
-      if (app.devices.registry.get(sensorId)) app.devices.registry.setInfoData(sensorId, '检测结果', people.length ? `有人（${people.map((p) => p.name).join('、')}）` : '无人');
-      if (people.length) this.presence[r.id] = now;
+      if (registry.get(sensorId)) registry.setInfoData(sensorId, '检测结果', occupants.length ? `有人（${occupants.map((p) => p.name).join('、')}）` : '无人');
+      if (occupants.length) this.presence[r.id] = now;
       const needLight = dark || r.id.startsWith('bath') || r.id.startsWith('hall') || r.id === 'utility';
-      const lights = app.devices.registry.byType('light').filter((l) => l.room === r.id);
+      const lights = registry.byType('light').filter((l) => l.room === r.id);
       for (const l of lights) {
-        let on = needLight && now - (this.presence[r.id] ?? -99) < 3;
-        // 走廊较长：只点亮人附近的那一盏灯，人走过时灯依次亮起
-        if (r.id.startsWith('hall')) {
-          const source = app.devices.registry.getLighting(l.id)?.getSourcePosition?.();
-          on = needLight && app.people.list.some((p) => p.object.visible && p.room === r.id && Math.abs(p.x - (source?.x ?? 0)) < 4.5);
+        const lightOccupied = this.isLightOccupied(r.id, l.id, occupants);
+        const manual = this.manualLights.get(l.id);
+        if (manual) {
+          if (lightOccupied) {
+            manual.seenOccupied = true;
+            manual.lastOccupiedAt = now;
+            continue;
+          }
+          if (!manual.seenOccupied || now - manual.lastOccupiedAt < 3) continue;
+          this.manualLights.delete(l.id);
         }
-        const power = app.devices.registry.getPower(l.id);
+        // 走廊较长：只点亮人附近的那一盏灯，人走过时灯依次亮起
+        const on = r.id.startsWith('hall')
+          ? needLight && lightOccupied
+          : needLight && now - (this.presence[r.id] ?? -99) < 3;
+        const power = registry.getPower(l.id);
         if (power && on !== power.isOn()) {
-          const light = app.devices.registry.getLighting(l.id);
+          const light = registry.getLighting(l.id);
           light?.setBrightness(0.8); light?.setColorTemperature(r.id.startsWith('bath') ? 5000 : 4000); power.setOn(on);
         }
+      }
+      // 房间内的辅助灯具（如客厅落地灯）若由手动控制开启，人员离开房间满 3 秒后一并自动收回关闭
+      for (const lamp of registry.byType('lamp').filter((d) => d.room === r.id)) {
+        const manual = this.manualLights.get(lamp.id);
+        if (!manual) continue;
+        if (occupants.length) {
+          manual.seenOccupied = true;
+          manual.lastOccupiedAt = now;
+          continue;
+        }
+        if (!manual.seenOccupied || now - manual.lastOccupiedAt < 3) continue;
+        this.manualLights.delete(lamp.id);
+        registry.getPower(lamp.id)?.setOn(false);
       }
     }
   }
@@ -554,6 +616,9 @@ export class SmartFeature {
   }
 
   dispose() {
+    this.offManualControl?.();
+    this.offManualControl = null;
+    this.manualLights.clear();
     this.twinHouseMat?.dispose();
     this.twinHouseMat = null;
     this.twinFurnitureMat?.dispose();
@@ -718,6 +783,8 @@ export class SmartFeature {
     this.autoRainClose = true;
     this.rainCloseToggle?.refresh();
     this.mode = 'auto';
+    this.manualLights.clear();
+    this.presence = {};
     this.modeBtns?.refresh();
     this.logBox.clear();
   }
