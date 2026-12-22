@@ -80,8 +80,12 @@ export class PostFXPipeline {
   private readonly camera: THREE.PerspectiveCamera;
   private composer: EffectComposer | null = null;
   private n8aoPass: N8AOPostPass | null = null;
+  private colorPass: EffectPass | null = null;
+  private smaaPass: EffectPass | null = null;
+  private lowQualityTonePass: EffectPass | null = null;
   private bloomEffect: BloomEffect | null = null;
   private toneMappingEffect: ToneMappingEffect | null = null;
+  private lowQualityToneEffect: ToneMappingEffect | null = null;
   private smaaEffect: SMAAEffect | null = null;
   private enabled: boolean;
   private twinMode = false;
@@ -142,17 +146,32 @@ export class PostFXPipeline {
         const colorPass = new EffectPass(camera, bloomEffect, toneMappingEffect);
         composer.addPass(colorPass);
 
-        // 在 ToneMapping 后的边缘做 SMAA 抗锯齿，作为尾 Pass 自动编码 sRGB 输出到屏幕
+        // 在 ToneMapping 后的边缘做 SMAA 抗锯齿，作为高画质尾 Pass 自动编码 sRGB 输出到屏幕
         const smaaEffect = new SMAAEffect({
           preset: SMAAPreset.MEDIUM,
         });
         const smaaPass = new EffectPass(camera, smaaEffect);
         composer.addPass(smaaPass);
 
+        // 低画质快速通道：关闭 N8AO / Bloom / SMAA，仅保留一次轻量 ACES 输出，
+        // 复用 composer.inputBuffer 避免切低画质时触发全场景 26+ 材质直出着色器重编译（省去 ~880ms 冻结）。
+        const lowQualityToneEffect = new ToneMappingEffect({
+          mode: ToneMappingMode.ACES_FILMIC,
+        });
+        const lowQualityTonePass = new EffectPass(camera, lowQualityToneEffect);
+        lowQualityTonePass.enabled = false;
+        lowQualityTonePass.renderToScreen = false;
+        smaaPass.renderToScreen = true;
+        composer.addPass(lowQualityTonePass);
+
         this.composer = composer;
         this.n8aoPass = n8aoPass;
+        this.colorPass = colorPass;
+        this.smaaPass = smaaPass;
+        this.lowQualityTonePass = lowQualityTonePass;
         this.bloomEffect = bloomEffect;
         this.toneMappingEffect = toneMappingEffect;
+        this.lowQualityToneEffect = lowQualityToneEffect;
         this.smaaEffect = smaaEffect;
       } catch (err) {
         console.warn('后处理管线初始化失败，自动回退直出渲染：', err);
@@ -165,16 +184,27 @@ export class PostFXPipeline {
     this.enabled = supported;
   }
 
-  /** 是否实际走后处理管线 */
+  /** 是否使用离屏 EffectComposer（支持硬件后处理时高低画质均走同一离屏目标避免着色器重编译） */
   get active(): boolean {
-    return this.supported && this.enabled && !this.disposed && this.composer !== null;
+    return this.supported && !this.disposed && this.composer !== null;
   }
 
-  /** 高/低画质切换：低画质或软件渲染时完全绕过后处理直出 */
+  /** 高/低画质切换：高画质启用 N8AO+Bloom+SMAA；低画质仅保留单 Pass 轻量 ACES，零着色器重编译 */
   setEnabled(highQuality: boolean): void {
     this.enabled = this.supported && highQuality;
-    if (!this.enabled) {
+    if (!this.composer) {
       this.renderer.setRenderTarget(null);
+      return;
+    }
+    if (this.n8aoPass) this.n8aoPass.enabled = this.enabled && !this.twinMode;
+    if (this.colorPass) this.colorPass.enabled = this.enabled;
+    if (this.smaaPass) {
+      this.smaaPass.enabled = this.enabled;
+      this.smaaPass.renderToScreen = this.enabled;
+    }
+    if (this.lowQualityTonePass) {
+      this.lowQualityTonePass.enabled = !this.enabled;
+      this.lowQualityTonePass.renderToScreen = !this.enabled;
     }
   }
 
@@ -183,13 +213,13 @@ export class PostFXPipeline {
     if (this.twinMode === active) return;
     this.twinMode = active;
     if (this.n8aoPass) {
-      this.n8aoPass.enabled = !active;
+      this.n8aoPass.enabled = this.enabled && !active;
     }
   }
 
   /** 随相机距离房屋中心的远近微调 AO 半径（纯 uniform 更新，不触发着色器重编译） */
   updateForCamera(distToHouse: number): void {
-    if (!this.n8aoPass || this.twinMode) return;
+    if (!this.n8aoPass || !this.enabled || this.twinMode) return;
     // 近景/室内收紧至 0.55m 刻画家具脚与踢脚线；鸟瞰放宽至 1.15m 强化屋檐、阳台与墙脚体块暗部
     const t = THREE.MathUtils.clamp((distToHouse - 9) / 24, 0, 1);
     const targetRadius = THREE.MathUtils.lerp(0.55, 1.15, t);
@@ -206,8 +236,8 @@ export class PostFXPipeline {
 
   /**
    * 针对当前实际生效的渲染管线预编译场景着色器：
-   * 后处理开启时必须绑定 composer.inputBuffer（HalfFloat 线性离屏目标）再 compile，
-   * 否则预热编译的是直出 ACES 变体，运行期首次切夜景或孪生视图仍会现场重编译导致 250–340 ms 卡顿。
+   * 后处理管线可用时绑定 composer.inputBuffer（HalfFloat 线性离屏目标）预编译，
+   * 运行期切夜景、孪生视图或高低画质均保持同一渲染目标，零现场重编译卡顿。
    */
   precompile(): void {
     if (this.disposed) return;
@@ -245,10 +275,15 @@ export class PostFXPipeline {
     }
     this.composer?.dispose();
     this.composer = null;
+    this.colorPass = null;
+    this.smaaPass = null;
+    this.lowQualityTonePass = null;
     this.bloomEffect?.dispose();
     this.bloomEffect = null;
     this.toneMappingEffect?.dispose();
     this.toneMappingEffect = null;
+    this.lowQualityToneEffect?.dispose();
+    this.lowQualityToneEffect = null;
     this.smaaEffect?.dispose();
     this.smaaEffect = null;
   }
