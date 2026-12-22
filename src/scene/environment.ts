@@ -461,7 +461,33 @@ export class Environment {
         ...spec,
       });
     };
+    // 室外沥青路面注入世界坐标磨损车辙、微色差修补与路缘尘土暗带，消除平整塑料带感
     for (const cloned of clones.values()) {
+      if (cloned.name === 'asphalt' && cloned instanceof THREE.MeshStandardMaterial) {
+        cloned.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vRoadWorldPos;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoadWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>
+              varying vec3 vRoadWorldPos;
+              float roadHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+              float roadNoise(vec2 p) {
+                vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+                return mix(mix(roadHash(i), roadHash(i + vec2(1.0, 0.0)), u.x), mix(roadHash(i + vec2(0.0, 1.0)), roadHash(i + vec2(1.0, 1.0)), u.x), u.y);
+              }`)
+            .replace('#include <map_fragment>', `#include <map_fragment>
+              vec2 rwp = vRoadWorldPos.xz;
+              float wear = roadNoise(rwp * 0.14) * 0.65 + roadNoise(rwp * 0.42 + vec2(3.7, 8.2)) * 0.35;
+              // 主干道（x∈[-21.5,-14.5]）与南北支路车轮行驶轨迹轻微抛光变暗 + 路缘接缝微暗尘带
+              float mainLane = smoothstep(-21.5, -20.9, rwp.x) * smoothstep(-14.5, -15.1, rwp.x);
+              float wheelMain = (exp(-pow((rwp.x + 19.8) * 1.4, 2.0)) + exp(-pow((rwp.x + 16.2) * 1.4, 2.0))) * mainLane;
+              float curbShadow = 1.0 - 0.14 * (exp(-pow((rwp.x + 21.45) * 2.8, 2.0)) + exp(-pow((rwp.x + 14.55) * 2.8, 2.0)));
+              float roadTone = (0.86 + 0.24 * wear) * (1.0 - 0.09 * wheelMain) * curbShadow;
+              diffuseColor.rgb *= roadTone;`);
+        };
+        cloned.customProgramCacheKey = () => 'outdoor-weathered-asphalt-v1';
+      }
       const spec = wetSpecs[cloned.name];
       if (spec && cloned instanceof THREE.MeshStandardMaterial) registerWet(cloned, spec);
     }
@@ -678,22 +704,35 @@ export class Environment {
     const g = this.group;
     const block = (x0: number, x1: number, z0: number, z1: number) => nav?.blockRect(0, x0, x1, z0, z1);
 
-    // ---- 围栏（木栅栏，实例化渲染），西侧留出入户通道和车道，东侧留小门 ----
-    const fenceMat = mat('woodLight');
+    // ---- 现代建筑院墙（石材矮墙基座 + 石材压顶砖柱 + 深炭黑铝框暖胡桃木横格栅），告别尖刺木棍篱笆 ----
+    const baseStoneMat = mat('plinth');
+    const capStoneMat = mat('stone');
+    const frameMetalMat = mat('darkMetal');
+    const slatWoodMat = mat('woodDark');
     const fence = new THREE.Group();
-    const postMatrices: THREE.Matrix4[] = [];
     const addFence = (x0: number, z0: number, x1: number, z1: number) => {
       const len = Math.hypot(x1 - x0, z1 - z0);
+      if (len < 0.2) return;
       const alongX = z0 === z1;
-      const n = Math.max(1, Math.floor(len / 0.25));
-      for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        const m = new THREE.Matrix4().makeRotationY(alongX ? 0 : Math.PI / 2);
-        m.setPosition(x0 + (x1 - x0) * t, 0.5, z0 + (z1 - z0) * t);
-        postMatrices.push(m);
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+      // 1. 底部 0.34m 实心石材矮墙 + 浅石压顶
+      fence.add(box(alongX ? len : 0.16, 0.34, alongX ? 0.16 : len, baseStoneMat, cx, 0, cz));
+      fence.add(box(alongX ? len + 0.04 : 0.21, 0.045, alongX ? 0.21 : len + 0.04, capStoneMat, cx, 0.34, cz, { cast: false }));
+      // 2. 上部金属框 + 5 道横向暖胡桃木建筑格栅
+      for (const gy of [0.44, 0.57, 0.70, 0.83, 0.96]) {
+        fence.add(box(alongX ? len : 0.045, 0.078, alongX ? 0.045 : len, slatWoodMat, cx, gy, cz));
       }
-      for (const y of [0.3, 0.8]) fence.add(box(alongX ? len : 0.05, 0.06, alongX ? 0.05 : len, fenceMat, (x0 + x1) / 2, y, (z0 + z1) / 2, { cast: false }));
-      block(Math.min(x0, x1) - 0.05, Math.max(x0, x1) + 0.05, Math.min(z0, z1) - 0.05, Math.max(z0, z1) + 0.05);
+      fence.add(box(alongX ? len : 0.055, 0.036, alongX ? 0.055 : len, frameMetalMat, cx, 1.07, cz, { cast: false }));
+      // 3. 分段厚实砖柱与柱帽（约每 3.2m 一根，两端必设）
+      const spans = Math.max(1, Math.round(len / 3.2));
+      for (let i = 0; i <= spans; i++) {
+        const t = i / spans;
+        const px = x0 + (x1 - x0) * t;
+        const pz = z0 + (z1 - z0) * t;
+        fence.add(box(0.24, 1.12, 0.24, baseStoneMat, px, 0, pz));
+        fence.add(box(0.29, 0.05, 0.29, capStoneMat, px, 1.12, pz, { cast: false }));
+      }
+      block(Math.min(x0, x1) - 0.1, Math.max(x0, x1) + 0.1, Math.min(z0, z1) - 0.1, Math.max(z0, z1) + 0.1);
     };
     const F = YARD_FENCE;
     addFence(F.x0, F.z0, BACK_PATH.x0 - 0.1, F.z0);
@@ -704,11 +743,7 @@ export class Environment {
     addFence(F.x0, F.z0, F.x0, DRIVEWAY.z0 - 0.2);
     addFence(F.x0, DRIVEWAY.z1 + 0.2, F.x0, ACCESS_PATH.z0 - 0.1);
     addFence(F.x0, ACCESS_PATH.z1 + 0.1, F.x0, F.z1);
-    const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.08, 1.0, 0.06), fenceMat, postMatrices.length);
-    postMatrices.forEach((m, i) => posts.setMatrixAt(i, m));
-    posts.castShadow = true; posts.receiveShadow = true;
-    fence.add(posts);
-    setInfo(fence, { name: '庭院围栏', category: '安全 / 室外环境', func: '木栅栏高 1.0m；围栏顶部设红外对射探测器，离家布防时检测翻越入侵' });
+    setInfo(fence, { name: '庭院围墙与格栅', category: '安全 / 室外环境', func: '石材矮墙基座配深灰金属框暖木横格栅，高 1.15m；四角设红外对射探测器，离家布防时检测翻越入侵' });
     g.add(fence);
     this.fence = fence;
 
@@ -865,11 +900,12 @@ export class Environment {
     }
     patio.add(cylinder(0.052, 0.052, 0.022, 'metal', 0, 0.746, 0, 14));
 
-    // 2. 两把带扶手、微仰实木靠背与软包的户外休闲椅（微微朝桌心内转更自然）
+    // 2. 两把带扶手、微仰实木靠背与软包的户外休闲椅（朝向圆桌围坐，并略微朝南偏转面向庭院采光）
     for (const side of [-1, 1]) {
       const chair = new THREE.Group();
-      chair.position.set(side * 0.90, 0, 0.04);
-      chair.rotation.y = side * -0.18;
+      chair.position.set(side * 0.92, 0, -0.06);
+      // 椅子局部正面为 -Z，左椅 (-1) 绕 Y 转 -106° 朝东偏南面向桌心，右椅 (+1) 转 +106° 朝西偏南面向桌心
+      chair.rotation.y = side * (Math.PI * 0.59);
       // 四条细金属腿 + 坐垫下框架
       for (const [lx, lz] of [[-0.24, -0.23], [0.24, -0.23], [-0.24, 0.23], [0.24, 0.23]]) {
         chair.add(cylinder(0.016, 0.014, 0.42, metalMat, lx, 0, lz, 8));

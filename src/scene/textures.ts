@@ -218,19 +218,33 @@ const painters: Record<string, () => THREE.CanvasTexture> = {
     noise(g, S, 26, 61);
     return toTexture(c, 2);
   },
-  // 光伏板：深蓝色电池片网格
+  // 光伏板：现代全黑/深午夜蓝单晶硅半片电池组件（无发光玩具蓝，带阳极黑框、倒角晶片与超细汇流栅线）
   solarPanel() {
     const S = 512, [c, g] = canvas(S);
-    g.fillStyle = '#c8ccd2'; g.fillRect(0, 0, S, S);
-    const cols = 6, rows = 10, w = (S - 20) / cols, h = (S - 20) / rows;
+    g.fillStyle = '#181c22'; g.fillRect(0, 0, S, S);
+    // 阳极氧化深灰黑铝边框
+    g.strokeStyle = '#2d323a'; g.lineWidth = 10; g.strokeRect(5, 5, S - 10, S - 10);
+    g.fillStyle = '#090d16'; g.fillRect(12, 12, S - 24, S - 24);
+    const cols = 6, rows = 12, pad = 14, w = (S - pad * 2) / cols, h = (S - pad * 2) / rows;
     for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
-      const grd = g.createLinearGradient(0, 10 + j * h, 0, 10 + (j + 1) * h);
-      grd.addColorStop(0, '#1b2e5a'); grd.addColorStop(1, '#10204a');
+      const x = pad + i * w + 1.5, y = pad + j * h + 1.5, cw = w - 3, ch = h - 3;
+      const grd = g.createLinearGradient(x, y, x + cw, y + ch);
+      const tone = ((i * 7 + j * 13) % 5) * 1.4;
+      grd.addColorStop(0, `rgb(${Math.round(13 + tone)},${Math.round(19 + tone)},${Math.round(34 + tone * 1.3)})`);
+      grd.addColorStop(1, `rgb(${Math.round(9 + tone)},${Math.round(13 + tone)},${Math.round(25 + tone * 1.2)})`);
       g.fillStyle = grd;
-      g.fillRect(10 + i * w + 1.5, 10 + j * h + 1.5, w - 3, h - 3);
-      g.fillStyle = 'rgba(200,210,230,0.35)';
-      g.fillRect(10 + i * w + w / 2 - 0.5, 10 + j * h + 1.5, 1, h - 3);
+      g.fillRect(x, y, cw, ch);
+      // 单晶硅微切角亮灰菱形角点
+      g.fillStyle = 'rgba(130,142,158,0.22)';
+      g.fillRect(x, y, 2.5, 2.5);
+      g.fillRect(x + cw - 2.5, y, 2.5, 2.5);
+      // 超细银色主栅线（5BB 现代半片组件）
+      g.fillStyle = 'rgba(175,186,204,0.18)';
+      for (let b = 1; b <= 4; b++) g.fillRect(x + (cw * b) / 5, y, 0.8, ch);
     }
+    // 中间横汇流条分隔上下半片
+    g.fillStyle = 'rgba(180,192,210,0.22)';
+    g.fillRect(pad, S / 2 - 1, S - pad * 2, 2);
     const t = toTexture(c, 1);
     return t;
   },

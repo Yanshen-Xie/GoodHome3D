@@ -92,42 +92,124 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
   const root = new THREE.Group();
   root.name = config.id;
   root.position.set(x, floorByIndex.get(initialFloor)!.y + floorOffset, z);
-  root.add(box(width, 0.08, depth, 'darkMetal', 0, 0, 0));
-  root.add(box(width, 2.2, 0.03, 'woodPanel', 0, 0.08, -depth / 2));
-  root.add(box(0.03, 2.2, depth, 'woodPanel', -width / 2, 0.08, 0));
-  root.add(box(0.03, 2.2, depth, 'woodPanel', width / 2, 0.08, 0));
-  root.add(box(width, 0.06, depth, 'whiteGloss', 0, 2.28, 0));
-  root.add(box(0.5, 0.02, 0.5, new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: 0xfff2d8,
-    emissiveIntensity: 1.2,
-  }), 0, 2.26, 0, { cast: false }));
-  const handrail = cylinder(0.02, 0.02, depth - 0.2, 'metal', 0, 0, 0, 8);
-  handrail.rotation.x = Math.PI / 2;
-  handrail.position.set(-width / 2 + 0.06, 0.95, 0);
-  root.add(handrail);
-  const makeCarDoor = (side: -1 | 1) => {
-    const leafW = width / 2;
-    const leaf = new THREE.Group();
-    leaf.position.set((side * width) / 4, 0.1, depth / 2);
-    leaf.userData.dynamic = true;
-    const stile = 0.055;
-    const kickH = 0.36;
-    const topH = 0.14;
-    const glassH = 2.1 - kickH - topH;
-    const glassW = Math.max(0.12, leafW - stile * 2);
-    // 底部踢脚板、顶梁与左右金属门框
-    leaf.add(box(leafW, kickH, 0.03, 'metal', 0, 0, 0));
-    leaf.add(box(leafW, topH, 0.03, 'metal', 0, 2.1 - topH, 0));
-    leaf.add(box(stile, glassH, 0.03, 'metal', -leafW / 2 + stile / 2, kickH, 0));
-    leaf.add(box(stile, glassH, 0.03, 'metal', leafW / 2 - stile / 2, kickH, 0));
-    // 中间通透观光玻璃视窗，乘梯时可清晰看到双层楼梯厅与楼层变化
-    leaf.add(box(glassW, glassH, 0.014, 'glass', 0, kickH, 0, { cast: false }));
-    return leaf;
+
+  // 1. 轿厢底盘 + 深灰石材地坪 + 拉丝香槟金门槛压条
+  root.add(box(width, 0.075, depth, 'darkMetal', 0, 0, 0));
+  root.add(box(width - 0.08, 0.008, depth - 0.08, 'stone', 0, 0.076, 0, { cast: false }));
+  root.add(box(width - 0.06, 0.006, 0.04, 'champagneMetal', 0, 0.078, depth / 2 - 0.03, { cast: false }));
+
+  // 2. 轿厢三面内壁：底部不锈钢踢脚 + 下半 0.96m 暖胡桃木竖格栅护墙 + 上半哑光暖米白饰面（零共面）
+  const wallT = 0.026;
+  const innerW = width - wallT * 2;
+  const innerD = depth - wallT;
+  const kickH = 0.09;
+  const wainscotH = 0.88;
+  const upperY = 0.08 + kickH + wainscotH;
+  const upperH = 2.20 - kickH - wainscotH;
+  // 后墙（-Z）
+  root.add(box(width, kickH, wallT, 'metal', 0, 0.08, -depth / 2 + wallT / 2));
+  root.add(box(width, wainscotH, wallT, 'woodPanel', 0, 0.08 + kickH, -depth / 2 + wallT / 2));
+  root.add(box(width, upperH, wallT, 'wallHall', 0, upperY, -depth / 2 + wallT / 2));
+  // 后墙水平香槟金腰线 + 竖向护墙木格栅节奏 + 上半半高梳妆镜
+  root.add(box(innerW - 0.02, 0.018, 0.012, 'champagneMetal', 0, upperY - 0.009, -depth / 2 + wallT + 0.007, { cast: false }));
+  for (let i = -3; i <= 3; i++) {
+    root.add(box(0.024, wainscotH - 0.04, 0.010, 'woodDark', i * (innerW / 8), 0.08 + kickH + 0.02, -depth / 2 + wallT + 0.006, { cast: false }));
+  }
+  root.add(box(innerW * 0.64, 0.78, 0.014, 'champagneMetal', 0, upperY + 0.14, -depth / 2 + wallT + 0.008, { cast: false }));
+  root.add(box(innerW * 0.58, 0.72, 0.008, 'mirror', 0, upperY + 0.17, -depth / 2 + wallT + 0.017, { cast: false }));
+
+  // 左/右两侧内壁（严格避开后墙 thickness 避免角部共面）
+  const sideZ = wallT / 2;
+  for (const sx of [-1, 1]) {
+    const px = sx * (width / 2 - wallT / 2);
+    root.add(box(wallT, kickH, innerD, 'metal', px, 0.08, sideZ));
+    root.add(box(wallT, wainscotH, innerD, 'woodPanel', px, 0.08 + kickH, sideZ));
+    root.add(box(wallT, upperH, innerD, 'wallHall', px, upperY, sideZ));
+    root.add(box(0.012, 0.018, innerD - 0.06, 'champagneMetal', sx * (width / 2 - wallT - 0.007), upperY - 0.009, sideZ, { cast: false }));
+  }
+
+  // 3. 嵌入式间接暖光灯槽吊顶（哑光白外框 + 微凹柔光漫射亚克力灯盘）
+  root.add(box(width, 0.06, depth, 'whiteGloss', 0, 2.282, 0));
+  root.add(box(innerW - 0.10, 0.022, innerD - 0.12, 'champagneMetal', 0, 2.258, 0.01, { cast: false }));
+  root.add(box(innerW - 0.18, 0.014, innerD - 0.20, new THREE.MeshStandardMaterial({
+    color: 0xfffaf0,
+    emissive: 0xffefd2,
+    emissiveIntensity: 1.05,
+    roughness: 0.75,
+  }), 0, 2.250, 0.01, { cast: false }));
+
+  // 4. 适老环绕式拉丝不锈钢扶手（左壁 + 后壁，配金属支座离墙安装）
+  const railH = 0.90;
+  const leftHandrail = cylinder(0.018, 0.018, innerD - 0.28, 'metal', 0, 0, 0, 10);
+  leftHandrail.rotation.x = Math.PI / 2;
+  leftHandrail.position.set(-width / 2 + wallT + 0.055, railH, sideZ);
+  root.add(leftHandrail);
+  for (const bz of [-0.36, 0.36]) {
+    root.add(box(0.052, 0.016, 0.016, 'darkMetal', -width / 2 + wallT + 0.027, railH - 0.008, sideZ + bz, { cast: false }));
+  }
+  const rearHandrail = cylinder(0.018, 0.018, innerW - 0.22, 'metal', 0, 0, 0, 10);
+  rearHandrail.rotation.z = Math.PI / 2;
+  rearHandrail.position.set(0, railH, -depth / 2 + wallT + 0.055);
+  root.add(rearHandrail);
+  for (const bx of [-0.26, 0.26]) {
+    root.add(box(0.016, 0.016, 0.052, 'darkMetal', bx, railH - 0.008, -depth / 2 + wallT + 0.027, { cast: false }));
+  }
+
+  // 5. 右壁内嵌轿厢操纵箱（COP：拉丝不锈钢面板 + 暗色楼层屏 + 暖白背光按钮）
+  const copX = width / 2 - wallT - 0.010;
+  root.add(box(0.016, 0.52, 0.14, 'metal', copX, 0.98, 0.16, { cast: false }));
+  root.add(box(0.006, 0.11, 0.10, 'blackPlastic', copX - 0.010, 1.36, 0.16, { cast: false }));
+  const copBtnMat = new THREE.MeshStandardMaterial({
+    color: 0xfff4dd,
+    emissive: 0xffd599,
+    emissiveIntensity: 0.75,
+    roughness: 0.35,
+  });
+  for (const by of [1.26, 1.19, 1.10, 1.04]) {
+    root.add(box(0.006, 0.026, 0.026, copBtnMat, copX - 0.010, by, 0.16, { cast: false }));
+  }
+
+  // 6. 家用别墅折叠中分式轿门（香槟金哑光主门扇 + 细窄磨砂视窗条；开门时沿门框内折收纳，100% 留在井道内部不穿墙露边）
+  const doorClearW = width - 0.06;
+  const halfDoorW = doorClearW / 2 - 0.003;
+  const makeFoldWing = (side: -1 | 1) => {
+    const outerPivot = new THREE.Group();
+    outerPivot.position.set(side * (doorClearW / 2), 0.09, depth / 2 - 0.020);
+    outerPivot.userData.dynamic = true;
+    const panelW = halfDoorW / 2;
+    const doorH = 2.16;
+    const doorT = 0.026;
+    const slitBottom = 0.44;
+    const slitTop = 1.92;
+    const slitH = slitTop - slitBottom;
+    // 外折页（靠近门框铰链侧）：纯哑光香槟金实板 + 底部防撞踢脚
+    const outerPanel = new THREE.Group();
+    const ox = -side * (panelW / 2);
+    outerPanel.add(box(panelW - 0.002, doorH, doorT, 'champagneMetal', ox, 0, 0));
+    outerPanel.add(box(panelW - 0.006, 0.14, 0.005, 'darkMetal', ox, 0.004, doorT / 2 + 0.003, { cast: false }));
+    outerPivot.add(outerPanel);
+
+    // 内折页（靠近中缝侧，含细窄缎面磨砂视窗与中缝暗色安全触板）：挂在外折页内缘铰链上，开门时向内对折
+    const innerPivot = new THREE.Group();
+    innerPivot.position.set(-side * panelW, 0, 0);
+    innerPivot.userData.dynamic = true;
+    const ix = -side * (panelW / 2);
+    const stileW = 0.052;
+    const slitW = Math.max(0.06, panelW - stileW * 2);
+    innerPivot.add(box(panelW - 0.002, slitBottom, doorT, 'champagneMetal', ix, 0, 0));
+    innerPivot.add(box(panelW - 0.002, doorH - slitTop, doorT, 'champagneMetal', ix, slitTop, 0));
+    innerPivot.add(box(stileW, slitH, doorT, 'champagneMetal', ix - panelW / 2 + stileW / 2, slitBottom, 0));
+    innerPivot.add(box(stileW, slitH, doorT, 'champagneMetal', ix + panelW / 2 - stileW / 2, slitBottom, 0));
+    innerPivot.add(box(slitW - 0.004, slitH - 0.004, 0.012, 'frostedGlass', ix, slitBottom + 0.002, 0, { cast: false }));
+    innerPivot.add(box(panelW - 0.006, 0.14, 0.005, 'darkMetal', ix, 0.004, doorT / 2 + 0.003, { cast: false }));
+    innerPivot.add(box(0.010, doorH - 0.02, doorT + 0.004, 'darkMetal', -side * (panelW - 0.006), 0.01, 0, { cast: false }));
+    outerPivot.add(innerPivot);
+
+    return { outerPivot, innerPivot };
   };
-  const doorLeft = makeCarDoor(-1);
-  const doorRight = makeCarDoor(1);
-  root.add(doorLeft, doorRight);
+  const doorLeft = makeFoldWing(-1);
+  const doorRight = makeFoldWing(1);
+  root.add(doorLeft.outerPivot, doorRight.outerPivot);
 
   const info: ModuleInfo = {
     name: config.name,
@@ -217,8 +299,12 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
     }
     doorOpen += Math.sign(doorTarget - doorOpen)
       * Math.min(Math.abs(doorTarget - doorOpen), dt * doorSpeed);
-    doorLeft.position.x = -width / 4 - doorOpen * width * 0.45;
-    doorRight.position.x = width / 4 + doorOpen * width * 0.45;
+    // 中分内折轿门：外折页向轿厢内侧旋折 84°，内折页反向折回 168° 贴合侧壁，零越界露边
+    const foldAngle = doorOpen * (Math.PI * 0.465);
+    doorLeft.outerPivot.rotation.y = foldAngle;
+    doorLeft.innerPivot.rotation.y = -foldAngle * 2;
+    doorRight.outerPivot.rotation.y = -foldAngle;
+    doorRight.innerPivot.rotation.y = foldAngle * 2;
     root.position.y = currentY + floorOffset;
     const floor = floorByIndex.get(getCurrentFloor())!;
     const motion = status === 'fault' ? '故障停梯' : moving

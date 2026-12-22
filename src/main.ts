@@ -30,6 +30,7 @@ import { mergeStatic } from './systems/optimize.js';
 import { buildSceneBVH, disposeSceneBVH } from './systems/bvh.js';
 import { IndoorDetailCuller } from './systems/detailCull.js';
 import { PostFXPipeline } from './systems/postfx.js';
+import { IndoorLighting } from './systems/indoorLighting.js';
 import { buildFurnitureContactShadows } from './systems/contactShadows.js';
 import { el, toast, disposeAllCharts, resizeAllCharts, resizeChartsIn } from './ui/ui.js';
 import { Disposer } from './systems/disposer.js';
@@ -109,6 +110,8 @@ export async function startApp() {
   const nav = new NavWorld(STAIR, FLOORS.map((f) => f.y));
   const env = new Environment(scene, renderer, nav);
   const envReady = env.initEnvironment();
+  const indoorLighting = new IndoorLighting(renderer);
+  const indoorLightingReady = indoorLighting.init();
   const peopleReady = new People(scene, nav).load();
 
   const house = buildHouse(nav);
@@ -138,7 +141,7 @@ export async function startApp() {
   for (const module of devices.modules) moduleHost.add(module, { mount: false });
 
   progress(52, '等待模型解码与几何优化…'); await nextFrame();
-  const [, , imported, people] = await Promise.all([pbrReady, envReady, importedReady, peopleReady]);
+  const [, , , imported, people] = await Promise.all([pbrReady, envReady, indoorLightingReady, importedReady, peopleReady]);
   // 房屋、家具、设备的所有材质都响应剖切平面（默认不裁剪，分层查看时生效）
   for (const root of [house.root, furniture.root, devices.root]) root.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -152,6 +155,9 @@ export async function startApp() {
   // （调试用：网址后加 ?nomerge 可跳过合并，便于逐件检查模型）
   const merged = location.search.includes('nomerge') ? 0 : [house.root, furniture.root, devices.root, env.group].reduce((s, r) => s + mergeStatic(r), 0);
   console.log('合并静态网格：减少', merged, '个绘制对象');
+  indoorLighting.bind({ furnitureRoot: furniture.root, registry: devices.registry });
+  indoorLighting.updateRoomLights(devices.registry);
+  lifetime.add(devices.registry.onManualControl(() => indoorLighting.updateRoomLights(devices.registry)));
   const bvhCount = buildSceneBVH([house.root, furniture.root, devices.root, env.group], {
     forceRoots: [house.walls, house.floors, house.roof, house.details],
   });
@@ -160,6 +166,7 @@ export async function startApp() {
 
   const envModel = new EnvModel();
   const clock = new SimulationClock(env, envModel);
+  clock.onTimeChanged(() => indoorLighting.updateSun(clock.sun.elevation, clock.weather));
   clock.setTime(clock.hour); // 先算好太阳位置，功能页初始化时就能读到
   const rig = new CameraRig(camera, renderer.domElement, nav, {
     people, registry: devices.registry, openings: house.openings,
@@ -193,7 +200,7 @@ export async function startApp() {
   let selection: Selection;
   let dashboard: Dashboard;
   const app = {
-    renderer, scene, camera, nav, env, rig, envModel, clock, people, moduleCatalog, CUT,
+    renderer, scene, camera, nav, env, indoorLighting, rig, envModel, clock, people, moduleCatalog, CUT,
     devices,
     openings: house.openings,
     moduleHost, footprints,
@@ -380,6 +387,7 @@ export async function startApp() {
     selected: selection.selected,
   }));
   scheduler.every('灯光池', () => devices.lightPool.update(camera, sectionPlane.constant));
+  scheduler.every('室内光照联动', () => indoorLighting.updateRoomLights(devices.registry));
   scheduler.slow('室内环境模拟', (dt) => stepEnvironment(app, dt));
   for (const t of tabs) scheduler.slow('功能页 ' + t.id, (dt) => t.feature.slowUpdate?.(dt, t.id === app.activeTab));
   scheduler.slow('数据大屏', () => app.dashboard.slowUpdate());
@@ -466,6 +474,7 @@ export async function startApp() {
     for (const t of tabs) t.feature.dispose?.();
     detailCull.restore();
     postfx.dispose();
+    indoorLighting.dispose();
     env.dispose();
     disposeSceneGraph(scene);
     renderer.dispose();

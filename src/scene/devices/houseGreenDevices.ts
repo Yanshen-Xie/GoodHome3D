@@ -167,16 +167,42 @@ export function createHouseSolarArray(config: HouseSolarArrayConfig): SceneModul
     throw new Error('Solar array power must be within its positive rated output: ' + config.id);
   }
   const root = new THREE.Group();
-  const geometry = new THREE.BoxGeometry(config.panelWidth, config.panelThickness, config.panelDepth);
+  const geometry = new THREE.BoxGeometry(config.panelWidth - 0.04, config.panelThickness, config.panelDepth - 0.04);
+  const frameMat = mat('darkMetal');
+  const railMat = mat('metal');
   const panelMaterial = mat('solar').clone();
-  panelMaterial.emissive.setHex(0x3c9ce8);
+  // 真实单晶硅光伏板吸光而非自发光：仅靠高清晰玻璃镀膜反射天空，彻底告别荧光蓝广告牌感
+  panelMaterial.emissive.setHex(0x000000);
+  panelMaterial.emissiveIntensity = 0;
+
+  const railGeo = new THREE.BoxGeometry(config.panelWidth + 0.04, 0.032, 0.038);
+  const frameLongGeo = new THREE.BoxGeometry(config.panelWidth, config.panelThickness + 0.012, 0.028);
+  const frameSideGeo = new THREE.BoxGeometry(0.028, config.panelThickness + 0.012, config.panelDepth);
   for (const [x, y, z] of config.panelOffsets) {
+    const unit = new THREE.Group();
+    unit.position.set(x, y, z);
+    unit.rotation.x = config.tiltRadians;
     const panel = new THREE.Mesh(geometry, panelMaterial);
-    panel.position.set(x, y, z);
-    panel.rotation.x = config.tiltRadians;
     panel.castShadow = true;
     panel.receiveShadow = true;
-    root.add(panel);
+    unit.add(panel);
+    // 深色阳极氧化铝边框 + 底部双道安装导轨（撑起架空阴影）
+    for (const sz of [-1, 1]) {
+      const f = new THREE.Mesh(frameLongGeo, frameMat);
+      f.position.set(0, 0.002, sz * (config.panelDepth / 2 - 0.014));
+      f.castShadow = true;
+      unit.add(f);
+      const rail = new THREE.Mesh(railGeo, railMat);
+      rail.position.set(0, -config.panelThickness / 2 - 0.018, sz * (config.panelDepth * 0.28));
+      unit.add(rail);
+    }
+    for (const sx of [-1, 1]) {
+      const f = new THREE.Mesh(frameSideGeo, frameMat);
+      f.position.set(sx * (config.panelWidth / 2 - 0.014), 0.002, 0);
+      f.castShadow = true;
+      unit.add(f);
+    }
+    root.add(unit);
   }
   let module: SceneModule;
   let outputPower = initialPower;
@@ -186,7 +212,6 @@ export function createHouseSolarArray(config: HouseSolarArrayConfig): SceneModul
     setPowerKW(value) {
       if (!Number.isFinite(value)) throw new Error('Solar output must be finite');
       outputPower = THREE.MathUtils.clamp(value, 0, ratedPower);
-      panelMaterial.emissiveIntensity = outputPower / ratedPower * 0.8;
       module.mergeInfoData({ 当前发电: `${outputPower.toFixed(2)} kW`, 额定功率: `${ratedPower.toFixed(2)} kW` });
     },
   };

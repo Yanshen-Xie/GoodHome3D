@@ -49,14 +49,14 @@ interface MaterialDef extends Omit<THREE.MeshPhysicalMaterialParameters, 'map' |
 }
 
 const defs: Record<string, MaterialDef> = {
-  wallPaint: { map: 'wallPaint', normal: 0.35, normalScale: 0.28, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
-  wallHall: { map: 'wallHall', normal: 0.35, normalScale: 0.25, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
-  wallPlaster: { map: 'wallPlaster', normal: 0.5, normalScale: 0.36, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
-  wallLinenWarm: { map: 'wallLinenWarm', normal: 0.6, normalScale: 0.40, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
-  wallMaster: { map: 'wallMaster', normal: 0.6, normalScale: 0.36, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
-  wallStudy: { map: 'wallStudy', normal: 0.6, normalScale: 0.38, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
-  wallKid: { map: 'wallKid', normal: 0.45, normalScale: 0.28, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
-  wallGuest: { map: 'wallGuest', normal: 0.55, normalScale: 0.34, roughnessMap: true, color: 0xffffff, roughness: 1.0, section: true },
+  wallPaint: { map: 'plaster', normalScale: 0.34, aoIntensity: 0.35, color: 0xf4f0e8, roughness: 1.0, metalness: 0, section: true },
+  wallHall: { map: 'plaster', normalScale: 0.32, aoIntensity: 0.35, color: 0xf6f1e8, roughness: 1.0, metalness: 0, section: true },
+  wallPlaster: { map: 'plaster', normalScale: 0.42, aoIntensity: 0.40, color: 0xf2e9dc, roughness: 1.0, metalness: 0, section: true },
+  wallLinenWarm: { map: 'linen', normalScale: 0.48, aoIntensity: 0.48, color: 0xf2e2ce, roughness: 1.0, metalness: 0, section: true },
+  wallMaster: { map: 'cashmere', normalScale: 0.44, aoIntensity: 0.42, color: 0xebe0d4, roughness: 1.0, metalness: 0, section: true },
+  wallStudy: { map: 'linen', normalScale: 0.46, aoIntensity: 0.48, color: 0xd5e0e6, roughness: 1.0, metalness: 0, section: true },
+  wallKid: { map: 'cashmere', normalScale: 0.38, aoIntensity: 0.38, color: 0xe3ecdf, roughness: 1.0, metalness: 0, section: true },
+  wallGuest: { map: 'linen', normalScale: 0.44, aoIntensity: 0.45, color: 0xede4d8, roughness: 1.0, metalness: 0, section: true },
   wallExterior: { map: 'exteriorWall', normalScale: 0.85, aoIntensity: 0.72, color: 0xffffff, roughness: 1.0, metalness: 0, section: true },
   wallRender: { map: 'render', normalScale: 0.55, aoIntensity: 0.55, color: 0xf7f1e6, roughness: 1.0, metalness: 0, section: true },
   plinth: { map: 'granite', normalScale: 0.78, aoIntensity: 0.75, color: 0xffffff, roughness: 1.0, metalness: 0, section: true },
@@ -77,7 +77,7 @@ const defs: Record<string, MaterialDef> = {
     envMapIntensity: 1.5,
   },
   tyre: { color: 0x1a1a1a, roughness: 0.9 },
-  wallKitchen: { map: 'bathTile', normalScale: 0.55, aoIntensity: 0.62, color: 0xffffff, roughness: 0.95, metalness: 0, section: true },
+  wallKitchen: { map: 'kitchenTile', normalScale: 0.58, aoIntensity: 0.52, color: 0xffffff, roughness: 1.0, metalness: 0, section: true },
   woodFloor: { map: 'woodFloor', normalScale: 0.50, aoIntensity: 0.68, color: 0xffffff, roughness: 1.0, metalness: 0 },
   tileFloor: { map: 'tileFloor', normalScale: 0.42, aoIntensity: 0.65, color: 0xffffff, roughness: 1.0, metalness: 0 },
   bathTile: { map: 'bathTile', normalScale: 0.65, aoIntensity: 0.70, color: 0xfafbfb, roughness: 1.0, metalness: 0 },
@@ -99,10 +99,11 @@ const defs: Record<string, MaterialDef> = {
   fabricPink: { map: 'fabric', color: 0xe8b7b5, roughness: 0.95 },
   fabricGreen: { map: 'fabric', color: 0x8fae8b, roughness: 0.95 },
   curtain: { map: 'fabric', color: 0xcbbfa6, roughness: 0.95, side: THREE.DoubleSide },
-  rug: { map: 'rug', color: 0xffffff, roughness: 1 },
+  rug: { map: 'rug', normalScale: 0.82, aoIntensity: 0.62, color: 0xffffff, roughness: 1.0, metalness: 0 },
   marble: { map: 'marble', color: 0xffffff, roughness: 0.25 },
   metal: { color: 0xb8bcc2, roughness: 0.3, metalness: 0.9 },
   darkMetal: { color: 0x2b2e33, roughness: 0.4, metalness: 0.7 },
+  champagneMetal: { color: 0xc4b7a3, roughness: 0.46, metalness: 0.62, section: true },
   whiteGloss: { color: 0xf4f4f2, roughness: 0.2 },
   ceramic: { color: 0xfafafa, roughness: 0.12 },
   plastic: { color: 0xeeeeee, roughness: 0.5 },
@@ -112,7 +113,18 @@ const defs: Record<string, MaterialDef> = {
   leafDark: { color: 0x365c2c, roughness: 0.85 },
   bark: { map: 'bark', normal: 3, color: 0xffffff, roughness: 1 },
   soil: { color: 0x4a3526, roughness: 1 },
-  solar: { map: 'solarPanel', color: 0xffffff, roughness: 0.18, metalness: 0.3 },
+  solar: {
+    physical: true,
+    map: 'solarPanel',
+    color: 0xffffff,
+    roughness: 0.10,
+    metalness: 0.14,
+    ior: 1.52,
+    reflectivity: 0.95,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.55,
+  },
   mirror: { color: 0xdfe8ee, roughness: 0.02, metalness: 1 },
   glass: {
     physical: true,
@@ -127,6 +139,22 @@ const defs: Record<string, MaterialDef> = {
     transparent: true,
     opacity: 0.24,
     depthWrite: false,
+    section: true,
+    side: THREE.DoubleSide,
+  },
+  frostedGlass: {
+    physical: true,
+    color: 0xe6ecee,
+    roughness: 0.78,
+    metalness: 0.02,
+    ior: 1.48,
+    reflectivity: 0.28,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.72,
+    envMapIntensity: 0.45,
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: true,
     section: true,
     side: THREE.DoubleSide,
   },
@@ -206,6 +234,17 @@ export function matAo(name: string): THREE.MeshStandardMaterial {
   sharedMaterials.add(clone);
   aoMats.set(name, clone);
   return clone;
+}
+
+/** 返回全部室内架构共享材质（matAo 实例，已配备确定性 uv1 供 Cycles Lightmap 采样） */
+export function getAoMaterials(): THREE.MeshStandardMaterial[] {
+  return [...aoMats.values()];
+}
+
+/** 判断材质是否为 common.ts 共享基础材质库实例（可能同时被室外建筑/窗框/光伏共用） */
+export function isCatalogMaterial(material: THREE.Material): boolean {
+  for (const m of mats.values()) if (m === material) return true;
+  return false;
 }
 
 /** 切换不透明建筑剖切材质的单/双面渲染（不剖切时 FrontSide，剖切时 DoubleSide） */
