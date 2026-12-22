@@ -58,6 +58,18 @@ import kitchenTileAlbedo from '../assets/textures/kitchenTile/albedo.webp?url';
 import kitchenTileNormal from '../assets/textures/kitchenTile/normal.webp?url';
 import kitchenTileOrm from '../assets/textures/kitchenTile/orm.webp?url';
 
+import facadeTrimAlbedo from '../assets/textures/facadeTrim/albedo.webp?url';
+import facadeTrimNormal from '../assets/textures/facadeTrim/normal.webp?url';
+import facadeTrimOrm from '../assets/textures/facadeTrim/orm.webp?url';
+
+import ceilingAlbedo from '../assets/textures/ceiling/albedo.webp?url';
+import ceilingNormal from '../assets/textures/ceiling/normal.webp?url';
+import ceilingOrm from '../assets/textures/ceiling/orm.webp?url';
+
+import aluCeilingAlbedo from '../assets/textures/aluCeiling/albedo.webp?url';
+import aluCeilingNormal from '../assets/textures/aluCeiling/normal.webp?url';
+import aluCeilingOrm from '../assets/textures/aluCeiling/orm.webp?url';
+
 interface PbrManifestEntry {
   albedo: string;
   normal: string;
@@ -88,6 +100,9 @@ const PBR_MANIFEST: Record<string, PbrManifestEntry> = {
   cashmere: { albedo: cashmereAlbedo, normal: cashmereNormal, orm: cashmereOrm, worldSize: 1.3 },
   rug: { albedo: rugAlbedo, normal: rugNormal, orm: rugOrm, worldSize: 1.0 },
   kitchenTile: { albedo: kitchenTileAlbedo, normal: kitchenTileNormal, orm: kitchenTileOrm, worldSize: 1.8 },
+  facadeTrim: { albedo: facadeTrimAlbedo, normal: facadeTrimNormal, orm: facadeTrimOrm, worldSize: 1.2 },
+  ceiling: { albedo: ceilingAlbedo, normal: ceilingNormal, orm: ceilingOrm, worldSize: 1.6 },
+  aluCeiling: { albedo: aluCeilingAlbedo, normal: aluCeilingNormal, orm: aluCeilingOrm, worldSize: 1.2 },
 };
 
 const pbrCache = new Map<string, PbrTextureSet>();

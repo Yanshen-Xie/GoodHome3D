@@ -598,9 +598,20 @@ export function createHouseExitSign(config: HouseExitSignConfig): SceneModule {
 export function createHouseEmergencyLight(config: HouseEmergencyLightConfig): SceneModule {
   validateConfig(config, 'emergencyLight');
   const root = new THREE.Group();
-  root.add(box(0.3, 0.08, 0.1, uniqueMat({ color: 0xdddddd, emissive: 0xffffff, emissiveIntensity: 0 })));
-  const material = root.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  const surface = material.material;
+  // 现代纤薄贴顶 LED 消防应急灯（17×2.2×6.2cm 哑光外壳 + 极窄暗槽 + 双圆形光学透光灯头 + 待机绿灯，告别突兀大灰砖）
+  const surface = uniqueMat({ color: 0xf4f5f7, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.28 });
+  root.add(
+    box(0.17, 0.018, 0.062, 'trim', 0, 0.006, 0, { cast: false }),
+    box(0.156, 0.005, 0.048, 'darkMetal', 0, 0.002, 0, { cast: false }),
+  );
+  for (const lx of [-0.044, 0.044]) {
+    const lens = cylinder(0.018, 0.018, 0.006, surface, lx, 0.000, 0, 16);
+    lens.castShadow = false;
+    root.add(lens);
+  }
+  const chargeLed = addLed(root, 0.004, [0, 0.001, 0]);
+  chargeLed.material.emissive.setHex(STATUS_COLOR.normal);
+  chargeLed.material.emissiveIntensity = 0.8;
   let on = config.initialOn ?? false;
   let brightness = 5;
   let module: SceneModule;

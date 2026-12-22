@@ -50,6 +50,7 @@ float getIndoorRoomLit() {
 export interface IndoorLightingBindTargets {
   furnitureRoot: THREE.Object3D;
   registry: DeviceRegistry;
+  indoorDetailsRoot?: THREE.Object3D;
 }
 
 export class IndoorLighting {
@@ -156,8 +157,8 @@ export class IndoorLighting {
     }
   }
 
-  /** 将昼/夜 Lightmap 与盒投影室内 IBL 绑定到室内硬装材质、室内家具和室内设备（在 mergeStatic 之后、precompile 之前调用） */
-  bind({ furnitureRoot, registry }: IndoorLightingBindTargets): void {
+  /** 将昼/夜 Lightmap 与盒投影室内 IBL 绑定到室内硬装材质、室内细部、室内家具和室内设备（在 mergeStatic 之后、precompile 之前调用） */
+  bind({ furnitureRoot, registry, indoorDetailsRoot }: IndoorLightingBindTargets): void {
     if (!this.ready || this.disposed || !this.interiorEnvTarget) return;
     const interiorEnvTex = this.interiorEnvTarget.texture;
 
@@ -207,6 +208,7 @@ export class IndoorLighting {
     };
 
     bindSubtree(furnitureRoot);
+    if (indoorDetailsRoot) bindSubtree(indoorDetailsRoot);
     for (const dev of registry.all()) {
       if (!dev.room || dev.room === 'balcony') continue;
       bindSubtree(dev.module.root);

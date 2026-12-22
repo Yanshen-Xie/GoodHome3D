@@ -155,11 +155,11 @@ export async function startApp() {
   // （调试用：网址后加 ?nomerge 可跳过合并，便于逐件检查模型）
   const merged = location.search.includes('nomerge') ? 0 : [house.root, furniture.root, devices.root, env.group].reduce((s, r) => s + mergeStatic(r), 0);
   console.log('合并静态网格：减少', merged, '个绘制对象');
-  indoorLighting.bind({ furnitureRoot: furniture.root, registry: devices.registry });
+  indoorLighting.bind({ furnitureRoot: furniture.root, registry: devices.registry, indoorDetailsRoot: house.indoorDetails });
   indoorLighting.updateRoomLights(devices.registry);
   lifetime.add(devices.registry.onManualControl(() => indoorLighting.updateRoomLights(devices.registry)));
   const bvhCount = buildSceneBVH([house.root, furniture.root, devices.root, env.group], {
-    forceRoots: [house.walls, house.floors, house.roof, house.details],
+    forceRoots: [house.walls, house.floors, house.roof, house.details, house.indoorDetails],
   });
   console.log('构建网格 BVH 加速结构：', bvhCount, '个几何体');
   const detailCull = new IndoorDetailCuller(devices.registry, moduleHost, !location.search.includes('nomerge'));

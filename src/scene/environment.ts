@@ -7,7 +7,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import skyHdriUrl from '../assets/env/kloofendal_partly_cloudy_512.hdr?url';
 import evSedanUrl from '../assets/models/ev_sedan.glb?url';
-import { mat, box, cylinder, setInfo, isSharedMaterial } from './common.js';
+import { mat, box, cylinder, setInfo, isSharedMaterial, sectionPlane } from './common.js';
 import { RAIN_TANK, DRIVEWAY, YARD_FENCE, PATIO, ACCESS_PATH, BACK_PATH, EXT, WALL_T, openingById } from './layout.js';
 import { buildOutdoorFoliage } from './outdoorFoliage.js';
 import type { FoliageController } from './outdoorFoliage.js';
@@ -92,6 +92,43 @@ function createWarmLightPoolTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** 生成建筑外墙上下洗墙壁灯双光锥纹理（单 Draw Call InstancedMesh 覆盖四面外墙，零点光源开销） */
+function createWallWashTexture(): THREE.CanvasTexture {
+  const w = 128, h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d')!;
+  g.clearRect(0, 0, w, h);
+  const img = g.createImageData(w, h);
+  const data = img.data;
+  for (let py = 0; py < h; py++) {
+    const ny = (py / (h - 1)) * 2 - 1; // -1 (top) .. +1 (bottom)
+    const ay = Math.abs(ny);
+    // 中央灯体遮挡区（|ny| < 0.075）柔和退暗，上下形成经典建筑洗墙双锥光束
+    const gap = THREE.MathUtils.smoothstep(ay, 0.055, 0.135);
+    const vFade = Math.pow(Math.max(0, 1 - Math.max(0, ay - 0.10) / 0.90), 1.85);
+    const coneHalfW = 0.14 + ay * 0.62;
+    for (let px = 0; px < w; px++) {
+      const nx = Math.abs((px / (w - 1)) * 2 - 1);
+      const radial = Math.exp(-Math.pow(nx / coneHalfW, 2.2) * 2.1);
+      const edgeSoft = 1 - THREE.MathUtils.smoothstep(nx, 0.62, 1.0);
+      const coreBoost = Math.exp(-Math.pow((ay - 0.16) / 0.15, 2) - Math.pow(nx / 0.20, 2)) * 0.38;
+      const a = THREE.MathUtils.clamp((gap * vFade * radial * edgeSoft + coreBoost * gap) * 0.92, 0, 1);
+      const idx = (py * w + px) * 4;
+      data[idx] = 255;
+      data[idx + 1] = Math.round(218 + 26 * coreBoost);
+      data[idx + 2] = Math.round(148 + 44 * coreBoost);
+      data[idx + 3] = Math.round(a * 255);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 interface WetMaterialEntry {
   mat: THREE.MeshStandardMaterial;
   dryColor: THREE.Color;
@@ -168,6 +205,10 @@ export class Environment {
   lampPoolMat: THREE.MeshBasicMaterial | null;
   lampPoolTex: THREE.CanvasTexture | null;
   lampPools: THREE.InstancedMesh | null;
+  wallWashMat: THREE.MeshBasicMaterial | null;
+  wallWashTex: THREE.CanvasTexture | null;
+  wallWashPools: THREE.InstancedMesh | null;
+  sconceMaterials: THREE.Material[];
   lastEnvKey: string;
   neighborsCtrl: NeighborsController | null;
   nightTarget: THREE.WebGLRenderTarget | null;
@@ -201,6 +242,10 @@ export class Environment {
     this.lampPoolMat = null;
     this.lampPoolTex = null;
     this.lampPools = null;
+    this.wallWashMat = null;
+    this.wallWashTex = null;
+    this.wallWashPools = null;
+    this.sconceMaterials = [];
     this.neighborsCtrl = null;
     this.wetTargets = [];
     this.group = new THREE.Group();
@@ -417,6 +462,13 @@ export class Environment {
     this.lampPoolMat?.dispose();
     this.lampPoolMat = null;
     this.lampPools = null;
+    this.wallWashTex?.dispose();
+    this.wallWashTex = null;
+    this.wallWashMat?.dispose();
+    this.wallWashMat = null;
+    this.wallWashPools = null;
+    for (const m of this.sconceMaterials) m.dispose();
+    this.sconceMaterials.length = 0;
     this.dashMat = null;
     this.wetTargets.length = 0;
     this.streetLamps.length = 0;
@@ -814,27 +866,133 @@ export class Environment {
       this.streetLamps.push(m);
       poolSpecs.push([x, z, 3.5]);
     }
-    // 主屋门廊外墙暖色壁灯（由 layout.ts 门洞推导，黄昏自动渐亮）
+    // 主屋四面外墙极简建筑上下洗墙壁灯（覆盖关键墙垛与主次入口，复用自发光 + 单 Draw Call 洗墙光晕，黄昏/夜间自动渐亮）
     const entryDoor = openingById('door-entry');
     const livingDoor = openingById('door-living');
     const backDoor = openingById('door-back');
-    const sconceGlowMat = new THREE.MeshStandardMaterial({ color: 0xfff4e0, emissive: 0xffcf82, emissiveIntensity: 0, roughness: 0.3 });
+    const sconceGlowMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3dc,
+      emissive: 0xffcb78,
+      emissiveIntensity: 0,
+      roughness: 0.28,
+      clippingPlanes: [sectionPlane],
+    });
+    const sconceDarkMat = mat('darkMetal').clone();
+    sconceDarkMat.clippingPlanes = [sectionPlane];
+    const sconceChampagneMat = mat('champagneMetal').clone();
+    sconceChampagneMat.clippingPlanes = [sectionPlane];
+    this.sconceMaterials.push(sconceGlowMat, sconceDarkMat, sconceChampagneMat);
     this.streetLamps.push(sconceGlowMat);
-    const addPorchSconce = (x: number, z: number, outSign: 1 | -1) => {
-      const mountZ = z + outSign * 0.03;
-      const body = box(0.11, 0.26, 0.06, 'darkMetal', x, 1.88, mountZ, { cast: false });
-      const cap = box(0.13, 0.03, 0.09, 'darkMetal', x, 2.13, mountZ + outSign * 0.012, { cast: false });
-      const base = box(0.13, 0.03, 0.09, 'darkMetal', x, 1.86, mountZ + outSign * 0.012, { cast: false });
-      const diff = box(0.085, 0.19, 0.055, sconceGlowMat, x, 1.915, mountZ + outSign * 0.024, { cast: false });
-      body.userData.noPick = cap.userData.noPick = base.userData.noPick = diff.userData.noPick = true;
-      g.add(body, cap, base, diff);
-    };
+
+    type FacadeSide = '+z' | '-z' | '+x' | '-x';
+    interface WallSconceSpec {
+      x: number;
+      y: number;
+      z: number;
+      side: FacadeSide;
+      washW: number;
+      washH: number;
+    }
     const southFace = EXT.z1 + WALL_T / 2;
     const northFace = EXT.z0 - WALL_T / 2;
-    addPorchSconce(entryDoor.opening.a - 0.36, southFace, 1);
-    addPorchSconce(entryDoor.opening.b + 0.36, southFace, 1);
-    addPorchSconce(livingDoor.opening.a - 0.36, southFace, 1);
-    addPorchSconce(backDoor.opening.a - 0.36, northFace, -1);
+    const eastFace = EXT.x1 + WALL_T / 2;
+    const westFace = EXT.x0 - WALL_T / 2;
+
+    const wallSconces: WallSconceSpec[] = [
+      // 南立面一层关键墙垛（西角垛、落地门与窗间垛、入户门两侧、东角垛）
+      { x: -6.92, y: 1.90, z: southFace, side: '+z', washW: 1.05, washH: 2.15 },
+      { x: -2.90, y: 1.90, z: southFace, side: '+z', washW: 0.92, washH: 2.10 },
+      { x: entryDoor.opening.a - 0.38, y: 1.90, z: southFace, side: '+z', washW: 1.02, washH: 2.15 },
+      { x: entryDoor.opening.b + 0.65, y: 1.90, z: southFace, side: '+z', washW: 1.02, washH: 2.15 },
+      { x: 6.84, y: 1.90, z: southFace, side: '+z', washW: 1.05, washH: 2.15 },
+      // 南立面二层阳台两侧对称墙垛
+      { x: -3.55, y: 4.82, z: southFace, side: '+z', washW: 1.10, washH: 2.25 },
+      { x: 3.55, y: 4.82, z: southFace, side: '+z', washW: 1.10, washH: 2.25 },
+      // 北立面一层与二层关键墙垛（呼应后门与主立面节奏）
+      { x: -6.78, y: 1.90, z: northFace, side: '-z', washW: 1.02, washH: 2.10 },
+      { x: -3.15, y: 1.90, z: northFace, side: '-z', washW: 1.08, washH: 2.15 },
+      { x: backDoor.opening.a - 0.42, y: 1.90, z: northFace, side: '-z', washW: 0.98, washH: 2.10 },
+      { x: backDoor.opening.b + 0.48, y: 1.90, z: northFace, side: '-z', washW: 0.98, washH: 2.10 },
+      { x: -3.15, y: 4.82, z: northFace, side: '-z', washW: 1.08, washH: 2.20 },
+      { x: 3.60, y: 4.82, z: northFace, side: '-z', washW: 1.08, washH: 2.20 },
+      // 西立面一层与二层对称窗间垛
+      { x: westFace, y: 1.90, z: -1.50, side: '-x', washW: 1.04, washH: 2.10 },
+      { x: westFace, y: 1.90, z: 1.15, side: '-x', washW: 1.00, washH: 2.10 },
+      { x: westFace, y: 4.82, z: -1.50, side: '-x', washW: 1.04, washH: 2.20 },
+      { x: westFace, y: 4.82, z: 1.25, side: '-x', washW: 1.04, washH: 2.20 },
+      // 东立面一层与二层对称窗间垛
+      { x: eastFace, y: 1.90, z: -1.05, side: '+x', washW: 0.96, washH: 2.10 },
+      { x: eastFace, y: 1.90, z: 1.55, side: '+x', washW: 1.00, washH: 2.10 },
+      { x: eastFace, y: 4.82, z: -1.50, side: '+x', washW: 1.04, washH: 2.20 },
+      { x: eastFace, y: 4.82, z: 1.25, side: '+x', washW: 1.04, washH: 2.20 },
+    ];
+
+    const addWallWashSconce = (s: WallSconceSpec) => {
+      const sg = new THREE.Group();
+      sg.position.set(s.x, s.y, s.z);
+      if (s.side === '-z') sg.rotation.y = Math.PI;
+      else if (s.side === '+x') sg.rotation.y = Math.PI / 2;
+      else if (s.side === '-x') sg.rotation.y = -Math.PI / 2;
+      // 极简现代上下洗墙建筑壁灯：暗炭壁挂底座 + 纤细金属棱柱灯体 + 香槟金中腰饰环 + 上下自发光透镜（均随剖切平面隐藏）
+      const backplate = box(0.068, 0.18, 0.016, sconceDarkMat, 0, -0.09, 0.008, { cast: false });
+      const housing = box(0.074, 0.24, 0.064, sconceDarkMat, 0, -0.12, 0.044, { cast: false });
+      const accent = box(0.078, 0.018, 0.068, sconceChampagneMat, 0, -0.009, 0.044, { cast: false });
+      const topLens = box(0.060, 0.012, 0.048, sconceGlowMat, 0, 0.118, 0.045, { cast: false });
+      const botLens = box(0.060, 0.012, 0.048, sconceGlowMat, 0, -0.130, 0.045, { cast: false });
+      const frontSlit = box(0.014, 0.16, 0.006, sconceGlowMat, 0, -0.08, 0.078, { cast: false });
+      for (const m of [backplate, housing, accent, topLens, botLens, frontSlit]) m.userData.noPick = true;
+      sg.add(backplate, housing, accent, topLens, botLens, frontSlit);
+      g.add(sg);
+    };
+    for (const s of wallSconces) addWallWashSconce(s);
+
+    // 单 Draw Call 外墙上下洗墙双光锥 InstancedMesh（贴外墙前 12mm，黄昏与夜间平滑渐亮）
+    this.wallWashTex = createWallWashTexture();
+    this.wallWashMat = new THREE.MeshBasicMaterial({
+      map: this.wallWashTex,
+      color: 0xffd28e,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      clippingPlanes: [sectionPlane],
+    });
+    const washGeo = new THREE.PlaneGeometry(1, 1);
+    const washMesh = new THREE.InstancedMesh(washGeo, this.wallWashMat, wallSconces.length);
+    const washMat4 = new THREE.Matrix4();
+    const washPos = new THREE.Vector3();
+    const washQuat = new THREE.Quaternion();
+    const washScale = new THREE.Vector3();
+    const yAxis = new THREE.Vector3(0, 1, 0);
+    wallSconces.forEach((s, i) => {
+      const off = 0.014;
+      if (s.side === '+z') {
+        washPos.set(s.x, s.y, s.z + off);
+        washQuat.setFromAxisAngle(yAxis, 0);
+      } else if (s.side === '-z') {
+        washPos.set(s.x, s.y, s.z - off);
+        washQuat.setFromAxisAngle(yAxis, Math.PI);
+      } else if (s.side === '+x') {
+        washPos.set(s.x + off, s.y, s.z);
+        washQuat.setFromAxisAngle(yAxis, Math.PI / 2);
+      } else {
+        washPos.set(s.x - off, s.y, s.z);
+        washQuat.setFromAxisAngle(yAxis, -Math.PI / 2);
+      }
+      washScale.set(s.washW, s.washH, 1);
+      washMat4.compose(washPos, washQuat, washScale);
+      washMesh.setMatrixAt(i, washMat4);
+    });
+    washMesh.instanceMatrix.needsUpdate = true;
+    washMesh.visible = false;
+    washMesh.userData.noPick = true;
+    washMesh.userData.dynamic = true;
+    washMesh.renderOrder = 2;
+    g.add(washMesh);
+    this.wallWashPools = washMesh;
+
     poolSpecs.push([entryDoor.mid, EXT.z1 + 1.35, 4.8]);
     poolSpecs.push([livingDoor.mid, EXT.z1 + 1.55, 5.4]);
     poolSpecs.push([backDoor.mid, EXT.z0 - 1.05, 3.8]);
@@ -1175,6 +1333,11 @@ export class Environment {
       const showPools = lampGlow > 0.01;
       this.lampPools.visible = showPools;
       this.lampPoolMat.opacity = showPools ? lampGlow * (isRainy ? 0.44 : 0.34) : 0;
+    }
+    if (this.wallWashPools && this.wallWashMat) {
+      const showWash = lampGlow > 0.01;
+      this.wallWashPools.visible = showWash;
+      this.wallWashMat.opacity = showWash ? lampGlow * (isRainy ? 0.60 : 0.50) : 0;
     }
 
     this.neighborsCtrl?.updateLighting(dayFactor, s.dir, fog.color, fog.near, fog.far);

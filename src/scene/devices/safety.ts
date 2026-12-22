@@ -46,12 +46,13 @@ export function buildSafetyDevices(context: DeviceAssemblyContext): void {
     registerModule(module, { type, room, floor });
 
   // 房间坐标只在装配层决定；传感器工厂只负责一只传感器的模型、状态和接口。
+  const coveRooms = new Set(['living', 'master', 'family']);
   for (const room of INDOOR_ROOMS) {
     // 挂墙传感器：优先东墙、距北端 0.5 m、离地 1.5 m；该处是门窗洞口或没有墙时，顺延到最近的实墙
     const envSpot = wallMountSpot(room, 1.5);
     if (!envSpot) throw new Error('房间没有可安装环境传感器的实墙：' + room.id);
-    // 吸顶传感器：优先西北角；落在楼梯洞、电梯井上方时换到其他角
-    const ceilingSpot = ceilingMountSpot(room);
+    // 吸顶传感器：优先西北角；有双眼皮边吊的房间内退 0.62m 避让灯槽，落在楼梯洞/电梯井上方时换到其他角
+    const ceilingSpot = ceilingMountSpot(room, { inset: coveRooms.has(room.id) ? 0.62 : 0.4 });
     if (!ceilingSpot) throw new Error('房间没有可安装人体存在传感器的天花板：' + room.id);
     const env = {
       kind: 'environmentSensor' as const,
@@ -213,7 +214,7 @@ export function buildSafetyDevices(context: DeviceAssemblyContext): void {
       name: '应急照明灯',
       room,
       floor,
-      pose: pose([x, context.ceilingY(floor) - 0.1, z]),
+      pose: pose([x, context.ceilingY(floor) - 0.030, z]),
       info: { category: '消防设施', func: '火灾或停电时自动点亮，照亮疏散通道' },
     };
     register(createHouseEmergencyLight(config), 'emergency', room, floor);
