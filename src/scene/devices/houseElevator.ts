@@ -171,7 +171,7 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
 
   // 6. 家用别墅折叠中分式轿门（香槟金哑光主门扇 + 细窄磨砂视窗条；开门时沿门框内折收纳，100% 留在井道内部不穿墙露边）
   const doorClearW = width - 0.06;
-  const halfDoorW = doorClearW / 2 - 0.003;
+  const halfDoorW = doorClearW / 2;
   const makeFoldWing = (side: -1 | 1) => {
     const outerPivot = new THREE.Group();
     outerPivot.position.set(side * (doorClearW / 2), 0.09, depth / 2 - 0.020);
@@ -182,27 +182,43 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
     const slitBottom = 0.44;
     const slitTop = 1.92;
     const slitH = slitTop - slitBottom;
-    // 外折页（靠近门框铰链侧）：纯哑光香槟金实板 + 底部防撞踢脚
+    // 外折页（靠近门框铰链侧）：纯哑光香槟金实板 + 底部防撞踢脚（与内折页在铰链线严密对接，零虚线缝）
     const outerPanel = new THREE.Group();
     const ox = -side * (panelW / 2);
-    outerPanel.add(box(panelW - 0.002, doorH, doorT, 'champagneMetal', ox, 0, 0));
+    outerPanel.add(box(panelW, doorH, doorT, 'champagneMetal', ox, 0, 0));
     outerPanel.add(box(panelW - 0.006, 0.14, 0.005, 'darkMetal', ox, 0.004, doorT / 2 + 0.003, { cast: false }));
     outerPivot.add(outerPanel);
 
-    // 内折页（靠近中缝侧，含细窄缎面磨砂视窗与中缝暗色安全触板）：挂在外折页内缘铰链上，开门时向内对折
+    // 内折页（靠近中缝侧，含细窄缎面磨砂视窗、隐形暗铰遮光轴与中缝防夹胶条）：挂在外折页内缘铰链上，开门时向内对折
     const innerPivot = new THREE.Group();
     innerPivot.position.set(-side * panelW, 0, 0);
     innerPivot.userData.dynamic = true;
-    const ix = -side * (panelW / 2);
-    const stileW = 0.052;
-    const slitW = Math.max(0.06, panelW - stileW * 2);
-    innerPivot.add(box(panelW - 0.002, slitBottom, doorT, 'champagneMetal', ix, 0, 0));
-    innerPivot.add(box(panelW - 0.002, doorH - slitTop, doorT, 'champagneMetal', ix, slitTop, 0));
-    innerPivot.add(box(stileW, slitH, doorT, 'champagneMetal', ix - panelW / 2 + stileW / 2, slitBottom, 0));
-    innerPivot.add(box(stileW, slitH, doorT, 'champagneMetal', ix + panelW / 2 - stileW / 2, slitBottom, 0));
-    innerPivot.add(box(slitW - 0.004, slitH - 0.004, 0.012, 'frostedGlass', ix, slitBottom + 0.002, 0, { cast: false }));
-    innerPivot.add(box(panelW - 0.006, 0.14, 0.005, 'darkMetal', ix, 0.004, doorT / 2 + 0.003, { cast: false }));
-    innerPivot.add(box(0.010, doorH - 0.02, doorT + 0.004, 'darkMetal', -side * (panelW - 0.006), 0.01, 0, { cast: false }));
+    // 铰链轴暗色遮光圆柱（直径 25mm 严格藏在 26mm 门厚内，折叠开门全程封住折缝、关门零闪烁）
+    const hingePin = cylinder(0.0125, 0.0125, doorH - 0.004, 'darkMetal', 0, 0.002, 0, 12);
+    hingePin.castShadow = false;
+    innerPivot.add(hingePin);
+    const innerStart = 0;
+    const innerEnd = panelW - 0.0015;
+    const innerW = innerEnd - innerStart;
+    const ix = -side * ((innerStart + innerEnd) / 2);
+    const stileW = 0.050;
+    const slitW = Math.max(0.06, innerW - stileW * 2);
+    innerPivot.add(box(innerW, slitBottom, doorT, 'champagneMetal', ix, 0, 0));
+    innerPivot.add(box(innerW, doorH - slitTop, doorT, 'champagneMetal', ix, slitTop, 0));
+    innerPivot.add(box(stileW, slitH, doorT, 'champagneMetal', -side * (innerStart + stileW / 2), slitBottom, 0));
+    innerPivot.add(box(stileW, slitH, doorT, 'champagneMetal', -side * (innerEnd - stileW / 2), slitBottom, 0));
+    // 磨砂玻璃条向四边门框内部嵌入 4mm（厚 12mm < 门厚 26mm），彻底消除视窗边缘细光缝且零共面
+    innerPivot.add(box(slitW + 0.008, slitH + 0.008, 0.012, 'frostedGlass', ix, slitBottom - 0.004, 0, { cast: false }));
+    // 底部防撞踢脚退止于中缝防夹胶条外侧 0.5mm，零重叠
+    const kickStart = innerStart + 0.003;
+    const kickEnd = panelW - 0.007;
+    innerPivot.add(box(kickEnd - kickStart, 0.14, 0.005, 'darkMetal', -side * ((kickStart + kickEnd) / 2), 0.004, doorT / 2 + 0.003, { cast: false }));
+    // 中缝 6mm 纤细防夹胶条（外沿停在距中线 0.5mm 处，零共面闪烁）
+    innerPivot.add(box(0.006, doorH, doorT + 0.002, 'darkMetal', -side * (panelW - 0.0035), 0, 0, { cast: false }));
+    // 左门背侧加设 18mm 宽中缝遮光搭边（严格位于轿厢内侧 z=-0.018m，距右门背面留 1mm 净距，关门 100% 不漏光、开门随左门内折无干涉）
+    if (side === -1) {
+      innerPivot.add(box(0.018, doorH, 0.006, 'darkMetal', -side * panelW, 0, -doorT / 2 - 0.005, { cast: false }));
+    }
     outerPivot.add(innerPivot);
 
     return { outerPivot, innerPivot };
