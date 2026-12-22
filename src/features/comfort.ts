@@ -223,7 +223,11 @@ export class ComfortFeature {
 
   rebuildAirflow() {
     const app = this.app;
-    const open = app.openings.list(['window', 'slide']).filter((w) => w.isOpen()).map((w) => this.windowInfo(w)).filter((i): i is WindowAirway => i !== null);
+    const hasNaturalVent = app.openings.list('window').some((w) => w.isOpen())
+      || !!app.openings.get('door-living')?.isOpen();
+    const open = hasNaturalVent
+      ? app.openings.list(['window', 'slide']).filter((w) => w.isOpen()).map((w) => this.windowInfo(w)).filter((i): i is WindowAirway => i !== null)
+      : [];
     const paths: AirPath[] = [];
     const fresh = new THREE.Color(0x39b4ff);
     this.airSummary = { inlets: 0, outlets: 0 };

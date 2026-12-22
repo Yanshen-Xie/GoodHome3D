@@ -13,11 +13,12 @@ export interface SelectionApp {
   renderer: THREE.WebGLRenderer;
   camera: THREE.Camera;
   pickables: THREE.Object3D[];
-  rig: { focus(obj: THREE.Object3D): void };
+  rig: { focus(obj: THREE.Object3D): void; mode?: string };
   devices: { registry: DeviceRegistry };
 }
 
 interface PickedInfo {
+  deviceId?: string;
   name?: string;
   category?: string;
   room?: string;
@@ -55,17 +56,23 @@ export class Selection {
     this.panel = document.getElementById('info')!;
     this.onSelect = null;
 
-    // 区分"点击"和"拖动旋转视角"：按下和抬起位置相差很小才算点击
+    // 区分"点击"和"拖动旋转视角"：按下和抬起位置相差很小才算点击（漫游模式下屏蔽点选与双击）
     const dom = app.renderer.domElement;
     let down: { x: number; y: number; t: number } | null = null;
-    this.events.listen(dom, 'pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+    this.events.listen(dom, 'pointerdown', (e) => {
+      if (app.rig.mode === 'walk') { down = null; return; }
+      down = { x: e.clientX, y: e.clientY, t: performance.now() };
+    });
     this.events.listen(dom, 'pointerup', (e) => {
-      if (!down || e.button !== 0) return;
+      if (app.rig.mode === 'walk' || !down || e.button !== 0) { down = null; return; }
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       if (moved < 5 && performance.now() - down.t < 500) this.pick(e.clientX, e.clientY);
       down = null;
     });
-    this.events.listen(dom, 'dblclick', () => { if (this.selected) app.rig.focus(this.selected); });
+    this.events.listen(dom, 'dblclick', () => {
+      if (app.rig.mode === 'walk') return;
+      if (this.selected) app.rig.focus(this.selected);
+    });
   }
 
   // 物体及其所有父节点都可见，才算可见
@@ -75,6 +82,7 @@ export class Selection {
   }
 
   pick(cx: number, cy: number) {
+    if (this.app.rig.mode === 'walk') return;
     const r = this.app.renderer.domElement.getBoundingClientRect();
     this.mouse.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(this.mouse, this.app.camera);
@@ -173,9 +181,12 @@ export class Selection {
     this.refreshData();
     if (info.controls?.length) {
       const c = el('div', { class: 'controls' });
+      const notifyManual = () => {
+        if (info.deviceId) this.app.devices.registry.notifyManualControl(info.deviceId);
+      };
       for (const ctl of info.controls) {
-        if (ctl.type === 'toggle') c.append(toggle(ctl.label, ctl.get, (v) => { ctl.set(v); this.refreshData(); }));
-        else if (ctl.type === 'range') c.append(slider(ctl.label, ctl.min, ctl.max, ctl.step, ctl.get, (v) => { ctl.set(v); this.refreshData(); }, ctl.fmt));
+        if (ctl.type === 'toggle') c.append(toggle(ctl.label, ctl.get, (v) => { ctl.set(v); notifyManual(); this.refreshData(); }));
+        else if (ctl.type === 'range') c.append(slider(ctl.label, ctl.min, ctl.max, ctl.step, ctl.get, (v) => { ctl.set(v); notifyManual(); this.refreshData(); }, ctl.fmt));
         else if (ctl.type === 'button') c.append(button(ctl.label, ctl.onClick, 'primary'));
       }
       p.append(c);
