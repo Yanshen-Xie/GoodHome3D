@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit"
+    "typecheck": "node ./node_modules/typescript/bin/tsc --noEmit",
+    "optimize:assets": "node scripts/optimize-assets.mjs"
   },
   "keywords": [],
   "author": "",
@@ -19,8 +20,13 @@
     "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/three": "^0.180.0",
+    "meshoptimizer": "^1.3.0",
     "playwright": "1.48",
+    "sharp": "^0.35.6",
     "typescript": "^5.9.3",
     "vite": "^5.4.21",
     "vite-plugin-singlefile": "^2.3.3"

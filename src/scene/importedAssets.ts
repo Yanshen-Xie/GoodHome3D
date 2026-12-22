@@ -12,7 +12,7 @@ import { createExternalModelModule } from '../modules/externalModel.js';
 import type { ExternalModelCache } from '../modules/externalModel.js';
 import type { ModuleInfo, SceneModuleContract } from '../modules/contracts';
 import type { SceneModuleHost } from '../modules/host.js';
-import { FLOORS, LANDMARKS, inRoom, type RoomAnchorX, type RoomAnchorZ } from './layout.js';
+import { FLOORS, LANDMARKS, STOVE, inRoom, type RoomAnchorX, type RoomAnchorZ } from './layout.js';
 import { sectionPlane, setInfo } from './common.js';
 import sofaLivingUrl from '../assets/models/sofa_living.glb?url';
 import coffeeTableUrl from '../assets/models/coffee_table.glb?url';
@@ -38,6 +38,22 @@ import fridgeModernUrl from '../assets/models/fridge_modern.glb?url';
 import vanityModernUrl from '../assets/models/vanity_modern.glb?url';
 import bathtubModernUrl from '../assets/models/bathtub_modern.glb?url';
 import washerModernUrl from '../assets/models/washer_modern.glb?url';
+import wardrobeMasterUrl from '../assets/models/wardrobe_master.glb?url';
+import wardrobeDoubleUrl from '../assets/models/wardrobe_double.glb?url';
+import nightstandModernUrl from '../assets/models/nightstand_modern.glb?url';
+import vanityDresserUrl from '../assets/models/vanity_dresser.glb?url';
+import tvPartitionLivingUrl from '../assets/models/tv_partition_living.glb?url';
+import kitchenCounterEastUrl from '../assets/models/kitchen_counter_east.glb?url';
+import kitchenCounterNorthUrl from '../assets/models/kitchen_counter_north.glb?url';
+import kitchenFaucetUrl from '../assets/models/kitchen_faucet.glb?url';
+import kitchenUpperCabinetUrl from '../assets/models/kitchen_upper_cabinet.glb?url';
+import cooktopModernUrl from '../assets/models/cooktop_modern.glb?url';
+import rangeHoodModernUrl from '../assets/models/range_hood_modern.glb?url';
+import officeChairModernUrl from '../assets/models/office_chair_modern.glb?url';
+import shoeCabinetBenchUrl from '../assets/models/shoe_cabinet_bench.glb?url';
+import deskLampModernUrl from '../assets/models/desk_lamp_modern.glb?url';
+import laundrySinkModernUrl from '../assets/models/laundry_sink_modern.glb?url';
+import toyChestModernUrl from '../assets/models/toy_chest_modern.glb?url';
 
 export interface ImportedAssetPlacement {
   /** 模块 ID，整屋内唯一，建议用英文小写和连字符，如 'blender-sofa-living' */
@@ -309,6 +325,136 @@ export const IMPORTED_ASSETS: readonly ImportedAssetPlacement[] = [
     info: { name: '热泵干衣机', category: '家电 / 节能', room: 'utility', func: '洗烘叠放热泵式干衣机，低温护衣且能耗更低' },
     replaces: ['干衣机-热泵式-1'],
   },
+  // ===== 第五批：全屋硬装柜体、厨房整套橱柜/灶具/油烟机、电视隔断、梳妆台、床头柜、玄关鞋柜与办公椅（彻底清零残余方块件） =====
+  {
+    id: 'blender-tv-partition-living', asset: tvPartitionLivingUrl, floor: 0, x: Math.round((LANDMARKS.tvLiving.x - 0.04) * 1e6) / 1e6, z: LANDMARKS.tvLiving.z, rotationDeg: 0, solid: true,
+    info: { name: '电视背景墙隔断', category: '家具', room: 'living', func: '岩板主面配胡桃木立体竖格栅与悬浮地柜，分隔客厅会客区与门厅玄关' },
+    replaces: ['电视背景墙隔断-1'],
+  },
+  {
+    id: 'blender-kitchen-counter-east', asset: kitchenCounterEastUrl, ...roomPose('kitchen', { fromE: 0.42 }, { fromN: 2.15 }), rotationDeg: 270, solid: true,
+    info: { name: '橱柜（东侧）', category: '家具', room: 'kitchen', func: '3.1m 无拉手哑光烤漆定制橱柜，配浅灰岩板台面与后挡水条，台面高 90cm' },
+    replaces: ['橱柜-东侧-1'],
+  },
+  {
+    id: 'blender-kitchen-counter-north', asset: kitchenCounterNorthUrl, ...roomPose('kitchen', { fromCX: 0.05 }, { fromN: 0.42 }), rotationDeg: 0, solid: true,
+    info: { name: '橱柜（北侧）', category: '家具', room: 'kitchen', func: '洗菜备餐区定制柜，嵌不锈钢大单槽' },
+    replaces: ['橱柜-北侧-1'],
+  },
+  {
+    id: 'blender-kitchen-faucet', asset: kitchenFaucetUrl, ...roomPose('kitchen', { fromCX: -0.20 }, { fromN: 0.21 }), y: 0.86, rotationDeg: 0, solid: false,
+    info: { name: '厨房高弯鹅颈龙头', category: '厨房设备', room: 'kitchen', func: '拉丝镀铬 360° 抽拉鹅颈水龙头' },
+  },
+  {
+    id: 'blender-kitchen-cooktop', asset: cooktopModernUrl, floor: 0, x: STOVE.x, y: 0.9, z: STOVE.z, rotationDeg: 270, solid: false,
+    info: { name: '燃气灶', category: '厨房设备 / 安全', room: 'kitchen', func: '黑晶钢化玻璃嵌入式双头燃气灶，带熄火保护装置，意外熄火自动断气', maintain: '熄火保护测试：2026-07 正常' },
+    replaces: ['燃气灶-1'],
+  },
+  {
+    id: 'blender-kitchen-range-hood', asset: rangeHoodModernUrl, floor: 0, x: Math.round((STOVE.x + 0.05) * 1e6) / 1e6, y: 1.7, z: STOVE.z, rotationDeg: 0, solid: false,
+    info: { name: '油烟机', category: '厨房设备', room: 'kitchen', func: '现代 T 型拉丝不锈钢欧式吸油烟机，配黑晶玻璃触控面板与暖光照明' },
+    replaces: ['油烟机-1'],
+  },
+  {
+    id: 'blender-kitchen-upper-cabinet', asset: kitchenUpperCabinetUrl, ...roomPose('kitchen', { fromCX: 0 }, { fromS: 0.32 }), y: 1.6, rotationDeg: 180, solid: false,
+    info: { name: '吊柜', category: '家具', room: 'kitchen', func: '2.6m 无拉手哑光吊柜，配两侧胡桃木开放格与底部暖白操作灯带' },
+    replaces: ['吊柜-1'],
+  },
+  {
+    id: 'blender-wardrobe-master', asset: wardrobeMasterUrl, ...roomPose('master', { fromE: 0.45 }, { fromN: 1.6 }), rotationDeg: 270, solid: true,
+    info: { name: '主卧三门定制衣柜', category: '家具', room: 'master', func: '1.8m 现代定制整体衣柜，含茶色玻璃展示格、内嵌层板灯带与通高香槟金拉手' },
+    replaces: ['衣柜-3'],
+  },
+  {
+    id: 'blender-wardrobe-elder', asset: wardrobeDoubleUrl, ...roomPose('elder', { fromE: 1.5 }, { fromN: 0.42 }), rotationDeg: 0, solid: true,
+    info: { name: '老人房定制衣柜', category: '家具', room: 'elder', func: '1.6m 现代暖橡木框双门定制衣柜，配哑光奶油白门板与通高细金属拉手' },
+    replaces: ['衣柜-1'],
+  },
+  {
+    id: 'blender-wardrobe-guest1', asset: wardrobeDoubleUrl, ...roomPose('guest1', { fromE: 0.38 }, { fromN: 1.85 }), rotationDeg: 270, solid: true,
+    info: { name: '一层客房定制衣柜', category: '家具', room: 'guest1', func: '1.6m 现代暖橡木框双门定制衣柜' },
+    replaces: ['衣柜-2'],
+  },
+  {
+    id: 'blender-wardrobe-guest2', asset: wardrobeDoubleUrl, ...roomPose('guest', { fromE: 1.1 }, { fromN: 0.45 }), rotationDeg: 0, solid: true,
+    info: { name: '二层客房定制衣柜', category: '家具', room: 'guest', func: '1.6m 现代暖橡木框双门定制衣柜' },
+    replaces: ['衣柜-4'],
+  },
+  {
+    id: 'blender-nightstand-master-w', asset: nightstandModernUrl, ...roomPose('master', { fromW: 0.95 }, { fromN: 0.4 }), rotationDeg: 0, solid: true,
+    info: { name: '主卧床头柜（西）', category: '家具', room: 'master', func: '圆角橡木双抽床头柜，配浅灰岩板台面与香槟金拉手' },
+    replaces: ['床头柜-3'],
+  },
+  {
+    id: 'blender-nightstand-master-e', asset: nightstandModernUrl, ...roomPose('master', { fromW: 3.45 }, { fromN: 0.4 }), rotationDeg: 0, solid: true,
+    info: { name: '主卧床头柜（东）', category: '家具', room: 'master', func: '圆角橡木双抽床头柜，配浅灰岩板台面与香槟金拉手' },
+    replaces: ['床头柜-4'],
+  },
+  {
+    id: 'blender-nightstand-elder', asset: nightstandModernUrl, ...roomPose('elder', { fromE: 0.38 }, { fromN: 1.05 }), rotationDeg: 270, solid: true,
+    info: { name: '老人房床头柜', category: '家具', room: 'elder', func: '圆角橡木双抽床头柜，方便夜间随手取物' },
+    replaces: ['床头柜-1'],
+  },
+  {
+    id: 'blender-nightstand-guest1', asset: nightstandModernUrl, ...roomPose('guest1', { fromW: 0.42 }, { fromS: 1.0 }), rotationDeg: 90, solid: true,
+    info: { name: '一层客房床头柜', category: '家具', room: 'guest1', func: '圆角橡木双抽床头柜' },
+    replaces: ['床头柜-2'],
+  },
+  {
+    id: 'blender-nightstand-guest2', asset: nightstandModernUrl, ...roomPose('guest', { fromW: 0.55 }, { fromS: 0.8 }), rotationDeg: 90, solid: true,
+    info: { name: '二层客房床头柜', category: '家具', room: 'guest', func: '圆角橡木双抽床头柜' },
+    replaces: ['furniture-20'],
+  },
+  {
+    id: 'blender-vanity-master', asset: vanityDresserUrl, ...roomPose('master', { fromW: 0.4 }, { fromS: 1.0 }), rotationDeg: 90, solid: true,
+    info: { name: '主卧梳妆台', category: '家具', room: 'master', func: '岩板台面实木双抽梳妆台，配一体落地香槟金框背光梳妆镜' },
+    replaces: ['梳妆台-1'],
+  },
+  {
+    id: 'blender-shoe-cabinet-hall1', asset: shoeCabinetBenchUrl, ...roomPose('hall1', { fromE: 0.32 }, { fromS: 1.4 }), rotationDeg: 270, solid: true,
+    info: { name: '鞋柜 + 换鞋凳', category: '家具 / 适老', room: 'hall1', func: '底部悬空常换鞋区配 45cm 高皮质软包换鞋凳，方便老人坐下换鞋' },
+    replaces: ['鞋柜-换鞋凳-1'],
+  },
+  {
+    id: 'blender-laundry-sink', asset: laundrySinkModernUrl, ...roomPose('utility', { fromW: 1.82 }, { fromN: 0.4 }), rotationDeg: 0, solid: true,
+    info: { name: '陶瓷洗衣池柜', category: '家具', room: 'utility', func: '一体带搓衣板陶瓷洗衣池配悬空防水柜体与高弯龙头' },
+    replaces: ['洗衣池-1'],
+  },
+  {
+    id: 'blender-chair-study', asset: officeChairModernUrl, ...roomPose('study', { fromW: 1.9 }, { fromS: 1.2 }), rotationDeg: 0, solid: false,
+    info: { name: '书房人体工学椅', category: '家具', room: 'study', func: '弧面透气网布靠背配独立腰托与金属五星脚' },
+    replaces: ['furniture-15'],
+  },
+  {
+    id: 'blender-chair-kid', asset: officeChairModernUrl, ...roomPose('kid', { fromW: 2.5 }, { fromN: 1.1 }), rotationDeg: 180, solid: false,
+    info: { name: '儿童学习椅', category: '家具', room: 'kid', func: '弧面人体工学学习椅，护脊坐姿支撑' },
+    replaces: ['furniture-12'],
+  },
+  {
+    id: 'blender-lamp-master-w', asset: deskLampModernUrl, ...roomPose('master', { fromW: 0.95 }, { fromN: 0.4 }), y: 0.5, rotationDeg: 0, solid: false,
+    info: { name: '主卧床头台灯（西）', category: '家具 / 软装', room: 'master', func: '陶瓷底座拉丝黄铜杆亚麻罩床头阅读台灯' },
+    replaces: ['furniture-7'],
+  },
+  {
+    id: 'blender-lamp-master-e', asset: deskLampModernUrl, ...roomPose('master', { fromW: 3.45 }, { fromN: 0.4 }), y: 0.5, rotationDeg: 0, solid: false,
+    info: { name: '主卧床头台灯（东）', category: '家具 / 软装', room: 'master', func: '陶瓷底座拉丝黄铜杆亚麻罩床头阅读台灯' },
+    replaces: ['furniture-8'],
+  },
+  {
+    id: 'blender-lamp-kid', asset: deskLampModernUrl, ...roomPose('kid', { fromW: 2.9 }, { fromN: 0.45 }), y: 0.72, rotationDeg: 0, solid: false,
+    info: { name: '儿童房护眼台灯', category: '家具 / 软装', room: 'kid', func: '柔和亚麻漫射罩学习台灯' },
+    replaces: ['furniture-11'],
+  },
+  {
+    id: 'blender-lamp-study', asset: deskLampModernUrl, ...roomPose('study', { fromW: 2.4 }, { fromS: 0.5 }), y: 0.75, rotationDeg: 0, solid: false,
+    info: { name: '书房阅读台灯', category: '家具 / 软装', room: 'study', func: '陶瓷底座拉丝黄铜阅读台灯' },
+    replaces: ['furniture-14'],
+  },
+  {
+    id: 'blender-kid-toy-chest', asset: toyChestModernUrl, ...roomPose('kid', { fromCX: 0.2 }, { fromS: 0.7 }), rotationDeg: 180, solid: true,
+    info: { name: '儿童软包玩具收纳箱', category: '家具 / 安全', room: 'kid', func: '暖橡木圆角收纳箱配防磕碰软包坐垫盖与防夹手凹槽，兼顾玩具收纳与儿童坐凳' },
+    replaces: ['软包玩具箱-1'],
+  },
 ];
 
 /** 把一件导入模型装进整屋；parent 必须是可点选的图层（家具层） */
@@ -344,7 +490,26 @@ export async function placeImportedAsset(
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     // 和整屋其他材质一样响应剖切平面（分层查看时隐藏上层）
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (!m.clippingPlanes) m.clippingPlanes = [sectionPlane];
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (!m.clippingPlanes) m.clippingPlanes = [sectionPlane];
+      // 修正部分 V-Ray 导入软包床模型过低的粗糙度与误标金属度，消除布艺表面塑料反光
+      if (m instanceof THREE.MeshStandardMaterial && !m.roughnessMap) {
+        if (placement.id === 'blender-master-bed') {
+          if (m.name === '12_-_Defaultsff') {
+            m.metalness = 0.14;
+            m.roughness = 0.56;
+          } else if (m.name === '14_-_Defaultdfgg') {
+            m.metalness = 0;
+            m.roughness = 0.88;
+          } else if (m.roughness < 0.82) {
+            m.metalness = 0;
+            m.roughness = 0.86;
+          }
+        } else if (placement.id.startsWith('blender-guest-bed') && m.name === 'Chelsea_C_190_006') {
+          m.roughness = 0.78;
+        }
+      }
+    }
   });
   for (const id of placement.replaces ?? []) host.remove(id, { dispose: true });
   module.mount(parent);

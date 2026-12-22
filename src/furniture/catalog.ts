@@ -126,12 +126,18 @@ export function bookshelf(w: number, h: number) {
 }
 
 export function rug(w: number, d: number, m = 'rug') {
-  const geo = new THREE.PlaneGeometry(w, d);
-  geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, mat(m));
-  mesh.position.y = 0.018;
-  mesh.receiveShadow = true;
-  return mesh;
+  // 立体手工羊毛地毯（1.4cm 厚微倒角软边 + 贴合地板零浮空，顶面 0..1 UV 精确对齐锁边与暗纹）
+  const thickness = 0.014;
+  const g = new THREE.Group();
+  const base = box(w, thickness, d, m, 0, -0.007, 0, { rounded: 0.006, cast: false });
+  // 顶面覆一片微抬 0.5mm 的 0..1 整幅映射织物面，确保编织锁边严格围绕地毯外缘
+  const topGeo = new THREE.PlaneGeometry(w - 0.012, d - 0.012);
+  topGeo.rotateX(-Math.PI / 2);
+  const top = new THREE.Mesh(topGeo, mat(m));
+  top.position.y = thickness - 0.0065;
+  top.receiveShadow = true;
+  g.add(base, top);
+  return g;
 }
 
 export function armchair(fabric = 'fabricBeige') {

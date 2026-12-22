@@ -24,8 +24,8 @@ function createAntiTilingLawnMaterial(): THREE.MeshStandardMaterial {
     map: getTexture('grass'),
     normalMap: getNormal('grass', 1.15),
     normalScale: new THREE.Vector2(0.55, 0.55),
-    color: 0xb9c59d,
-    roughness: 0.94,
+    color: 0xa6b08a,
+    roughness: 0.95,
     metalness: 0.0,
   });
 
@@ -97,12 +97,12 @@ function createAntiTilingLawnMaterial(): THREE.MeshStandardMaterial {
           vec3 midMeadowTint = mix(vec3(0.84, 0.90, 0.76), vec3(1.04, 0.97, 0.79), smoothstep(0.26, 0.78, fieldN));
           vec3 wildMeadowTint = mix(vec3(0.74, 0.82, 0.67), vec3(1.08, 0.96, 0.72), smoothstep(0.22, 0.80, fieldN));
           vec3 outerTint = mix(midMeadowTint, wildMeadowTint, farMask);
-          vec3 yardBoost = mix(outerTint, vec3(1.03, 1.04, 0.95), yardMask);
+          vec3 yardBoost = mix(outerTint, vec3(0.95, 0.96, 0.87), yardMask);
 
           vec3 col = sampledDiffuseColor.rgb * patchTint * microShade * yardBoost;
           float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-          // 院外草坪即温和压低塑料感翠绿（16%），45m 外进一步降饱和（至 42%）并顺滑融向中景绿丘
-          float desatAmt = outerMask * 0.16 + farMask * 0.26;
+          // 全域适度去玩具荧光绿：院内微降饱和（10%），院外降饱和至 26%，远景 48% 自然融向山丘
+          float desatAmt = 0.10 + outerMask * 0.16 + farMask * 0.22;
           col = mix(col, vec3(luma), desatAmt);
           col = mix(col, vec3(0.088, 0.132, 0.064) * (0.86 + 0.28 * fieldN), hillBlend * 0.44);
 

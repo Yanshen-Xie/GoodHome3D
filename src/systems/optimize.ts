@@ -5,34 +5,66 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-// 取出多材质网格中某一个材质组对应的那部分几何体（转成非索引几何体后按顶点范围截取，保留顶点色）
+// 将量化（Int16/Uint16 normalized）或交错缓冲属性转为标准非归一化 Float32 BufferAttribute，
+// 防止 mergeGeometries / applyMatrix4 写入整数缓冲时发生截断与钳制偏移。
+function toFloat32Attr(a: THREE.BufferAttribute | THREE.InterleavedBufferAttribute): THREE.BufferAttribute {
+  if (!('isInterleavedBufferAttribute' in a && a.isInterleavedBufferAttribute)
+      && a.array instanceof Float32Array && !a.normalized) {
+    return a as THREE.BufferAttribute;
+  }
+  const out = new Float32Array(a.count * a.itemSize);
+  for (let i = 0; i < a.count; i++) {
+    const base = i * a.itemSize;
+    out[base] = a.getX(i);
+    if (a.itemSize > 1) out[base + 1] = a.getY(i);
+    if (a.itemSize > 2) out[base + 2] = a.getZ(i);
+    if (a.itemSize > 3) out[base + 3] = a.getW(i);
+  }
+  return new THREE.BufferAttribute(out, a.itemSize);
+}
+
+// 取出多材质网格中某一个材质组对应的那部分几何体（转成非索引几何体后按顶点范围截取，保留 uv1 与顶点色）
 function subGeometry(geo: THREE.BufferGeometry, start: number, count: number): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'uv', 'color']) {
-    const a = geo.attributes[name];
-    if (!a) continue;
+  for (const name of ['position', 'normal', 'uv', 'uv1', 'color']) {
+    const raw = geo.attributes[name];
+    if (!raw) continue;
+    const a = toFloat32Attr(raw as THREE.BufferAttribute | THREE.InterleavedBufferAttribute);
     g.setAttribute(name, new THREE.BufferAttribute(a.array.slice(start * a.itemSize, (start + count) * a.itemSize), a.itemSize));
   }
   return g;
 }
 
 function normalizeAttrs(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  for (const name of ['position', 'normal', 'uv', 'uv1', 'color']) {
+    const raw = g.attributes[name];
+    if (raw) g.setAttribute(name, toFloat32Attr(raw as THREE.BufferAttribute | THREE.InterleavedBufferAttribute));
+  }
   if (!g.attributes.normal) g.computeVertexNormals();
   if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'uv1', 'color'].includes(k)) g.deleteAttribute(k);
   return g;
 }
 
-/** 保证同一材质合批桶内的几何体顶点色属性一致（有任意网格带 color 时，为其余补全白顶点色） */
+/** 保证同一材质合批桶内的几何体顶点色与 uv1 属性一致 */
 function alignBucketColors(geos: THREE.BufferGeometry[]) {
   const anyColor = geos.some((g) => !!g.attributes.color);
-  if (!anyColor) return;
-  for (const g of geos) {
-    if (!g.attributes.color) {
-      const n = g.attributes.position.count;
-      const arr = new Float32Array(n * 3);
-      arr.fill(1);
-      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  if (anyColor) {
+    for (const g of geos) {
+      if (!g.attributes.color) {
+        const n = g.attributes.position.count;
+        const arr = new Float32Array(n * 3);
+        arr.fill(1);
+        g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      }
+    }
+  }
+  const anyUv1 = geos.some((g) => !!g.attributes.uv1);
+  if (anyUv1) {
+    for (const g of geos) {
+      if (!g.attributes.uv1) {
+        g.setAttribute('uv1', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+      }
     }
   }
 }

@@ -38,6 +38,26 @@ import bathTileAlbedo from '../assets/textures/bathTile/albedo.webp?url';
 import bathTileNormal from '../assets/textures/bathTile/normal.webp?url';
 import bathTileOrm from '../assets/textures/bathTile/orm.webp?url';
 
+import plasterAlbedo from '../assets/textures/plaster/albedo.webp?url';
+import plasterNormal from '../assets/textures/plaster/normal.webp?url';
+import plasterOrm from '../assets/textures/plaster/orm.webp?url';
+
+import linenAlbedo from '../assets/textures/linen/albedo.webp?url';
+import linenNormal from '../assets/textures/linen/normal.webp?url';
+import linenOrm from '../assets/textures/linen/orm.webp?url';
+
+import cashmereAlbedo from '../assets/textures/cashmere/albedo.webp?url';
+import cashmereNormal from '../assets/textures/cashmere/normal.webp?url';
+import cashmereOrm from '../assets/textures/cashmere/orm.webp?url';
+
+import rugAlbedo from '../assets/textures/rug/albedo.webp?url';
+import rugNormal from '../assets/textures/rug/normal.webp?url';
+import rugOrm from '../assets/textures/rug/orm.webp?url';
+
+import kitchenTileAlbedo from '../assets/textures/kitchenTile/albedo.webp?url';
+import kitchenTileNormal from '../assets/textures/kitchenTile/normal.webp?url';
+import kitchenTileOrm from '../assets/textures/kitchenTile/orm.webp?url';
+
 interface PbrManifestEntry {
   albedo: string;
   normal: string;
@@ -63,6 +83,11 @@ const PBR_MANIFEST: Record<string, PbrManifestEntry> = {
   tileFloor: { albedo: tileFloorAlbedo, normal: tileFloorNormal, orm: tileFloorOrm, worldSize: 2.2 },
   woodFloor: { albedo: woodFloorAlbedo, normal: woodFloorNormal, orm: woodFloorOrm, worldSize: 1.8 },
   bathTile: { albedo: bathTileAlbedo, normal: bathTileNormal, orm: bathTileOrm, worldSize: 1.6 },
+  plaster: { albedo: plasterAlbedo, normal: plasterNormal, orm: plasterOrm, worldSize: 2.0 },
+  linen: { albedo: linenAlbedo, normal: linenNormal, orm: linenOrm, worldSize: 1.4 },
+  cashmere: { albedo: cashmereAlbedo, normal: cashmereNormal, orm: cashmereOrm, worldSize: 1.3 },
+  rug: { albedo: rugAlbedo, normal: rugNormal, orm: rugOrm, worldSize: 1.0 },
+  kitchenTile: { albedo: kitchenTileAlbedo, normal: kitchenTileNormal, orm: kitchenTileOrm, worldSize: 1.8 },
 };
 
 const pbrCache = new Map<string, PbrTextureSet>();
