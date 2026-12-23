@@ -136,6 +136,8 @@ export interface WallDef {
   readonly exterior?: WallSide;
   readonly extendStart?: boolean;
   readonly openings: readonly WallOpening[];
+  /** 已封闭的原洞口，保留几何分段以兼容当前烘焙光图；重新烘焙整套光图时可移除。 */
+  readonly sealedSpans?: readonly { a: number; b: number; bottom: number; top: number }[];
 }
 
 const win = (a: number, b: number, id: string, room: string, bottom = 0.9, top = 2.3): WallOpening => ({ a, b, bottom, top, kind: 'window', id, room });
@@ -193,9 +195,9 @@ export const WALLS: readonly WallDef[] = [
     door(-0.2, 0.75, 'door-utility', 'utility', 'b', -1),
   ] },
   { id: 'f1-utility-s', floor: 0, x1: -7.5, z1: 0.8, x2: -3.0, z2: 0.8, extendStart: false, openings: [] },
-  // 东南套房西墙（x=3.0，z∈[-1.0,5.5]）：北段开 1.0m 门进无障碍卫生间，南段开 1.0m 门进老人房
-  { id: 'f1-suite-w', floor: 0, x1: 3.0, z1: -1.0, x2: 3.0, z2: 5.5, extendStart: true, openings: [
-    door(0.05, 1.05, 'door-bath1', 'bath1', 'a', 1),
+  // 东南套房西墙（x=3.0，z∈[-1.0,5.5]）：南段开 1.0m 门进老人房，卫生间经套内门进入
+  { id: 'f1-suite-w', floor: 0, x1: 3.0, z1: -1.0, x2: 3.0, z2: 5.5, extendStart: true,
+    sealedSpans: [{ a: 0.05, b: 1.05, bottom: 0, top: 2.2 }], openings: [
     door(1.65, 2.65, 'door-elder', 'elder', 'a', 1),
   ] },
   // 无障碍卫生间与老人房隔墙（z=1.4，x∈[3.0,7.5]），开 1.0m 套内无障碍直通门
@@ -403,7 +405,6 @@ export const STOVE = { ...inRoom('kitchen', { fromE: 0.42 }, { fromN: 1.35 }), y
 const diningTable = inRoom('dining', { fromCX: 0 }, { fromN: 2.4 });
 const livingRoom = requireRoom('living');
 const hall1Room = requireRoom('hall1');
-const doorBath1 = openingById('door-bath1');
 const doorElder = openingById('door-elder');
 
 export const LANDMARKS = {
@@ -441,8 +442,7 @@ export const LANDMARKS = {
   },
   hallwayRailRuns: [
     [[livingRoom.x0 + 1.3, livingRoom.z0 + 0.14], [livingRoom.x1 - 3.2, livingRoom.z0 + 0.14]],
-    [[hall1Room.x1 - 0.14, hall1Room.z0 + 0.15], [hall1Room.x1 - 0.14, doorBath1.opening.a - 0.15]],
-    [[hall1Room.x1 - 0.14, doorBath1.opening.b + 0.1], [hall1Room.x1 - 0.14, doorElder.opening.a - 0.1]],
+    [[hall1Room.x1 - 0.14, hall1Room.z0 + 0.15], [hall1Room.x1 - 0.14, doorElder.opening.a - 0.1]],
     [[hall1Room.x1 - 0.14, doorElder.opening.b + 0.1], [hall1Room.x1 - 0.14, doorElder.opening.b + 0.7]],
   ] as ReadonlyArray<ReadonlyArray<readonly [number, number]>>,
   sunSpots: [

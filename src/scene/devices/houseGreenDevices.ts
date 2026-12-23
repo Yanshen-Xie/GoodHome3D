@@ -445,8 +445,8 @@ export function createHouseRainSystem(config: HouseRainSystemConfig): SceneModul
   }
   const root = new THREE.Group();
   for (const { x, z } of config.sprinklers) root.add(cylinder(0.04, 0.05, 0.12, 'darkMetal', x, 0, z, 8));
-  const dropletGeometry = new THREE.SphereGeometry(0.018, 8, 6);
-  const dropletMaterial = new THREE.MeshBasicMaterial({ color: 0x75cfff });
+  const dropletGeometry = new THREE.SphereGeometry(0.012, 8, 6);
+  const dropletMaterial = new THREE.MeshBasicMaterial({ color: 0xc3e0e6, transparent: true, opacity: 0.72 });
   const droplets = config.sprinklers.flatMap(({ x, z }, sprinklerIndex) =>
     Array.from({ length: 5 }, (_, dropletIndex) => {
       const droplet = new THREE.Mesh(dropletGeometry, dropletMaterial);

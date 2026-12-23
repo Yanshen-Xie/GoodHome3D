@@ -140,7 +140,7 @@ export class GreenFeature implements EnergyReadout {
     // 喷灌水雾：从喷头喷出的水滴，受重力下落
     const sprinklers = app.devices.registry.getIrrigation('rain-system')?.getSprinklers() ?? [];
     this.spray = new Emitter(s, {
-      count: 900, rate: 360, life: [0.8, 1.4], size: [0.12, 0.05], alpha: [0.8, 0], colors: [new THREE.Color(0.75, 0.9, 1), new THREE.Color(0.6, 0.8, 1)],
+      count: 460, rate: 165, life: [0.55, 0.95], size: [0.075, 0.025], alpha: [0.52, 0], colors: [new THREE.Color(0.84, 0.91, 0.94), new THREE.Color(0.58, 0.76, 0.84)],
       spawn: (p) => { const k = sprinklers[Math.floor(Math.random() * sprinklers.length)], a = Math.random() * Math.PI * 2, v = 2 + Math.random() * 1.5; p.x = k.x; p.y = 0.15; p.z = k.z; p.vx = Math.cos(a) * v; p.vy = 3 + Math.random(); p.vz = Math.sin(a) * v; },
       force: (p, dt) => { p.vy -= 9.8 * dt; if (p.y < 0) { p.y = 0; p.vx = p.vz = p.vy = 0; } },
     });

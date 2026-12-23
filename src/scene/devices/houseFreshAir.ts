@@ -60,6 +60,9 @@ export function createHouseFreshAir(
 
   const root = new THREE.Group();
   root.name = config.id;
+  const [hostX, hostFloor, hostZ] = config.hostPosition;
+  const hostCeiling = context.ceilingY(hostFloor);
+  if (!Number.isFinite(hostCeiling)) throw new Error('Fresh-air host floor is invalid: ' + config.id);
   for (const outlet of config.outlets) {
     const ceiling = context.ceilingY(outlet.floor);
     if (!Number.isFinite(ceiling)) throw new Error('Fresh-air outlet floor is invalid: ' + config.id);
@@ -75,9 +78,6 @@ export function createHouseFreshAir(
       root.add(box(0.008, 0.006, 0.236, 'trim', outlet.x + bx, ceiling - 0.022, outlet.z, { cast: false }));
     }
   }
-  const [hostX, hostFloor, hostZ] = config.hostPosition;
-  const hostCeiling = context.ceilingY(hostFloor);
-  if (!Number.isFinite(hostCeiling)) throw new Error('Fresh-air host floor is invalid: ' + config.id);
   root.add(box(0.9, 0.3, 0.6, 'whiteGloss', hostX, hostCeiling - 0.32, hostZ));
   const led = statusLed(0.02);
   led.position.set(hostX + 0.46, hostCeiling - 0.18, hostZ);

@@ -115,8 +115,8 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
   for (let i = -3; i <= 3; i++) {
     root.add(box(0.024, wainscotH - 0.04, 0.010, 'woodDark', i * (innerW / 8), 0.08 + kickH + 0.02, -depth / 2 + wallT + 0.006, { cast: false }));
   }
-  root.add(box(innerW * 0.64, 0.78, 0.014, 'champagneMetal', 0, upperY + 0.14, -depth / 2 + wallT + 0.008, { cast: false }));
-  root.add(box(innerW * 0.58, 0.72, 0.008, 'mirror', 0, upperY + 0.17, -depth / 2 + wallT + 0.017, { cast: false }));
+  root.add(box(innerW * 0.64, 0.78, 0.014, 'champagneMetal', 0, upperY + 0.42, -depth / 2 + wallT + 0.008, { cast: false }));
+  root.add(box(innerW * 0.58, 0.72, 0.008, 'mirror', 0, upperY + 0.45, -depth / 2 + wallT + 0.017, { cast: false }));
 
   // 左/右两侧内壁（严格避开后墙 thickness 避免角部共面）
   const sideZ = wallT / 2;

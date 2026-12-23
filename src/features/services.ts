@@ -155,7 +155,7 @@ export type OverviewServices = Pick<FeatureServices,
   | 'activateTab' | 'toggleDashboard' | 'highQuality' | 'setQuality'>;
 
 export type SafetyServices = Pick<FeatureServices,
-  'scene' | 'makeLabel' | 'viewFloor' | 'setCut' | 'flyTo' | 'clock' | 'setTime' | 'log' | 'later'
+  'scene' | 'makeLabel' | 'view' | 'manualCut' | 'viewFloor' | 'setCut' | 'flyTo' | 'clock' | 'setTime' | 'log' | 'later'
   | 'devices' | 'openings' | 'people' | 'nav' | 'envModel' | 'selection' | 'outdoor'>;
 
 export type ComfortServices = Pick<FeatureServices,

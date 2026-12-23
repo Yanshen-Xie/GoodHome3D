@@ -30,6 +30,7 @@ import { mergeStatic } from './systems/optimize.js';
 import { buildSceneBVH, disposeSceneBVH } from './systems/bvh.js';
 import { IndoorDetailCuller } from './systems/detailCull.js';
 import { PostFXPipeline } from './systems/postfx.js';
+import { MirrorReflections } from './systems/mirrorReflections.js';
 import { IndoorLighting } from './systems/indoorLighting.js';
 import { buildFurnitureContactShadows } from './systems/contactShadows.js';
 import { el, toast, disposeAllCharts, resizeAllCharts, resizeChartsIn } from './ui/ui.js';
@@ -166,14 +167,18 @@ export async function startApp() {
 
   const envModel = new EnvModel();
   const clock = new SimulationClock(env, envModel);
+  let safety: SafetyFeature;
   clock.onTimeChanged(() => indoorLighting.updateSun(clock.sun.elevation, clock.weather));
   clock.setTime(clock.hour); // 先算好太阳位置，功能页初始化时就能读到
   const rig = new CameraRig(camera, renderer.domElement, nav, {
     people, registry: devices.registry, openings: house.openings,
     furniture: imported.placed, obstacles: [house.root, furniture.root, devices.root],
+    onSosPress: (id) => safety.triggerSOS(id),
   });
   rig.controls.target.set(...VIEWPOINTS[0].target);
   const postfx = new PostFXPipeline(renderer, scene, camera);
+  const mirrorReflections = new MirrorReflections(moduleHost, scene, camera, [house.walls, house.floors, house.roof], postfx.supported, people.player.body);
+  lifetime.add(() => mirrorReflections.dispose());
 
   // 楼层显示与剖切：手动剖切高度优先，否则按当前显示的楼层
   let view: FloorView = 'all';
@@ -186,7 +191,7 @@ export async function startApp() {
   };
 
   // 各功能页在下面创建；跨功能页的共享状态只通过 home 读取
-  let safety: SafetyFeature, comfort: ComfortFeature, green: GreenFeature, smart: SmartFeature, layers: LayersFeature;
+  let comfort: ComfortFeature, green: GreenFeature, smart: SmartFeature, layers: LayersFeature;
   let activateTab: (id: string) => void = () => {};
   const home: HomeStatus = {
     get shadingOn() { return comfort.shadingOn; },
@@ -421,6 +426,7 @@ export async function startApp() {
     }
     app.labels.length = kept;
     const isTwin = !!smart.twin;
+    mirrorReflections.update(app.highQuality && !isTwin);
     if (contactShadows) contactShadows.visible = !isTwin;
     postfx.setTwinMode(isTwin);
     postfx.updateForCamera(Math.hypot(camera.position.x, camera.position.y - 2.5, camera.position.z));
@@ -726,12 +732,12 @@ function buildUI(app: BuildUIApp, tabs: readonly TabEntry[], lifetime: Disposer)
       (e.currentTarget as HTMLButtonElement | null)?.blur();
     },
   }, el('kbd', {}, key), el('span'));
-  const viewButton = walkAction('V'), seatButton = walkAction('F');
+  const viewButton = walkAction('V'), seatButton = walkAction('F'), sosButton = walkAction('H');
   const doorButton = walkAction('G'), lightButton = walkAction('L'), elevatorButton = walkAction('T');
   const tvButton = walkAction('R'), curtainButton = walkAction('C');
   help.replaceChildren(
-    el('div', { class: 'walk-actions' }, status, viewButton, seatButton, doorButton, lightButton, elevatorButton, tvButton, curtainButton),
-    el('div', { class: 'walk-keys' }, 'WASD / 方向键 移动　Shift 奔跑　拖动 / Q E 转向　G 开关门　L 开关灯　T 乘电梯　Esc 退出'),
+    el('div', { class: 'walk-actions' }, status, viewButton, seatButton, sosButton, doorButton, lightButton, elevatorButton, tvButton, curtainButton),
+    el('div', { class: 'walk-keys' }, 'WASD / 方向键 移动　Shift 奔跑　拖动 / Q E 转向　H 求助　G 开关门　L 开关灯　T 乘电梯　Esc 退出'),
   );
   function syncAction(button: HTMLButtonElement, label: string) {
     const span = button.lastElementChild!;
@@ -745,6 +751,7 @@ function buildUI(app: BuildUIApp, tabs: readonly TabEntry[], lifetime: Disposer)
     syncAction(viewButton, walk.thirdPerson ? '切到第一人称' : '切到第三人称');
     const seatLabel = walk.nearby ? '坐下 · ' + walk.nearby.name : '靠近座椅坐下';
     syncAction(seatButton, walk.seated ? '起身' : seatLabel);
+    syncAction(sosButton, walk.sosLabel);
     const disabled = !walk.nearby || walk.rising || walk.ridingElevator;
     if (seatButton.disabled !== disabled) seatButton.disabled = disabled;
     syncAction(doorButton, walk.doorLabel);

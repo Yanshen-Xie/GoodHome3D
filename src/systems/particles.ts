@@ -18,7 +18,9 @@ const fragmentShader = /* glsl */ `
   void main() {
     float d = length(gl_PointCoord - 0.5) * 2.0;
     if (d > 1.0) discard;
-    float a = vColor.a * (1.0 - d * d);
+    float core = 1.0 - smoothstep(0.12, 0.58, d);
+    float halo = 1.0 - smoothstep(0.35, 1.0, d);
+    float a = vColor.a * (core * 0.68 + halo * 0.24);
     gl_FragColor = vec4(vColor.rgb, a);
   }`;
 

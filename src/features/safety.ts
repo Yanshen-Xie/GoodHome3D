@@ -15,7 +15,7 @@ import { Emitter } from '../systems/particles.js';
 import { FloorPath } from '../systems/pathViz.js';
 import { StatusPins } from '../systems/statusPins.js';
 import { section, subTabs, collapsibleLog, button, stats, logBox, toggle, el, toast, type LogContainer, type Refreshable } from '../ui/ui.js';
-import type { LogLevel, SafetyServices } from './services.js';
+import type { FloorView, LogLevel, SafetyServices } from './services.js';
 import type { NavPoint } from '../systems/nav.js';
 
 const KITCHEN = requireRoom('kitchen');
@@ -34,6 +34,7 @@ export class SafetyFeature {
   fall: { t: number; room: Room; detected: boolean } | null = null;
   fallActive = false;
   fallLabel: CSS2DObject | null = null;
+  private fallViewSnapshot: { view: FloorView; manualCut: number | null } | null = null;
   fireActive = false;
   fireLamp: VirtualLamp;
   declare fireStats: Refreshable<HTMLDivElement>;
@@ -61,8 +62,8 @@ export class SafetyFeature {
     this.labels = [];
     // 火焰：加法混合，黄 → 红，向上窜
     this.flame = new Emitter(app.scene, {
-      count: 700, rate: 420, life: [0.5, 1.1], size: [0.9, 0.2], alpha: [1, 0], additive: true, renderOrder: 7,
-      colors: [new THREE.Color(1.0, 0.85, 0.35), new THREE.Color(0.9, 0.15, 0.02)],
+      count: 360, rate: 210, life: [0.42, 0.82], size: [0.48, 0.16], alpha: [0.78, 0], additive: true, renderOrder: 7,
+      colors: [new THREE.Color(1.0, 0.69, 0.22), new THREE.Color(0.82, 0.16, 0.035)],
       spawn: (p) => {
         p.x = STOVE.x + (Math.random() - 0.5) * 0.5; p.y = STOVE.y + 0.02; p.z = STOVE.z + (Math.random() - 0.5) * 0.35;
         p.vx = (Math.random() - 0.5) * 0.4; p.vy = 1.0 + Math.random() * 1.4; p.vz = (Math.random() - 0.5) * 0.4;
@@ -70,8 +71,8 @@ export class SafetyFeature {
     });
     // 烟雾：上升到天花板后沿天花板扩散；受厨房墙体约束，防火门关闭前可从门洞漫出
     this.smoke = new Emitter(app.scene, {
-      count: 1400, rate: 140, life: [6, 10], size: [0.4, 1.6], alpha: [0.55, 0],
-      colors: [new THREE.Color(0.25, 0.25, 0.25), new THREE.Color(0.55, 0.55, 0.55)],
+      count: 760, rate: 76, life: [5.5, 8.5], size: [0.32, 1.08], alpha: [0.32, 0],
+      colors: [new THREE.Color(0.26, 0.28, 0.29), new THREE.Color(0.50, 0.51, 0.50)],
       spawn: (p) => {
         p.x = STOVE.x + (Math.random() - 0.5) * 0.4; p.y = STOVE.y + 0.5; p.z = STOVE.z + (Math.random() - 0.5) * 0.4;
         p.vx = (Math.random() - 0.5) * 0.2; p.vy = 1.0 + Math.random() * 0.5; p.vz = (Math.random() - 0.5) * 0.2;
@@ -369,6 +370,7 @@ export class SafetyFeature {
   triggerFall() {
     const app = this.app, g = app.people.grandma;
     if (this.fall) return;
+    this.fallViewSnapshot = { view: app.view, manualCut: app.manualCut };
     this.logBox.clear();
     this.t = 0;
     g.fall();
@@ -420,6 +422,16 @@ export class SafetyFeature {
     this.log('老人已被扶起，报警解除', 'ok');
     this.fall = null;
     this.fallActive = false;
+    const previousView = this.fallViewSnapshot;
+    this.fallViewSnapshot = null;
+    if (previousView) {
+      app.setCut(null);
+      app.viewFloor(previousView.view);
+      if (previousView.manualCut !== null) app.setCut(previousView.manualCut);
+    } else {
+      app.setCut(null);
+      app.viewFloor('all');
+    }
   }
 
   // ================= 入侵检测 =================
@@ -591,7 +603,9 @@ export class SafetyFeature {
     const id = obj?.userData.deviceId;
     if (id === 'sos-elder' || id === 'sos-bath') {
       const info = this.app.devices.registry.getModule(id)?.info;
-      if (info) info.controls = [{ type: 'button', label: '按下呼叫按钮', onClick: () => this.triggerSOS(id) }, { type: 'button', label: '取消呼叫', onClick: () => this.cancelSOS() }];
+      if (info) info.controls = [
+        { type: 'button', label: this.sos?.id === id ? '取消呼叫' : '按下呼叫按钮', onClick: () => this.sos?.id === id ? this.cancelSOS() : this.triggerSOS(id) },
+      ];
       this.app.selection.refresh();
     }
   }
@@ -606,6 +620,7 @@ export class SafetyFeature {
       this.fall = null;
     }
     this.fallActive = false;
+    this.fallViewSnapshot = null;
     this.resetIntrusion();
     this.setFireAlarms(false);
     this.logBox.clear();

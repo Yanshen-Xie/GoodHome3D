@@ -30,6 +30,7 @@ interface AirPath {
   readonly color: THREE.Color;
   readonly speed: number;
   readonly spread: number;
+  readonly diffuse?: boolean;
 }
 
 interface CompiledAirPath extends AirPath {
@@ -42,7 +43,12 @@ interface AirParticleState {
   s: number;
   ox: number;
   oy: number;
+  vx: number;
+  vy: number;
   speed: number;
+  age: number;
+  life: number;
+  angle: number;
 }
 
 // ---------------- 空气流动粒子 ----------------
@@ -55,19 +61,23 @@ class AirParticles {
   points: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   pos: Float32Array;
 
-  constructor(scene: THREE.Object3D, count = 1600) {
+  constructor(scene: THREE.Object3D, count = 640) {
     this.count = count;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(count * 3);
     this.col = new Float32Array(count * 3);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
-    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
     const g = c.getContext('2d')!;
-    const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16);
-    grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grd; g.fillRect(0, 0, 32, 32);
-    this.points = new THREE.Points(this.geo, new THREE.PointsMaterial({ size: 0.24, map: new THREE.CanvasTexture(c), vertexColors: true, transparent: true, depthWrite: false, opacity: 0.9 }));
+    const grd = g.createRadialGradient(32, 32, 1, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,0.64)');
+    grd.addColorStop(0.38, 'rgba(255,255,255,0.30)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 64);
+    const texture = new THREE.CanvasTexture(c);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    this.points = new THREE.Points(this.geo, new THREE.PointsMaterial({ size: 0.30, map: texture, vertexColors: true, transparent: true, depthWrite: false, opacity: 0.72, blending: THREE.NormalBlending }));
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
     this.points.visible = false;
@@ -88,7 +98,18 @@ class AirParticles {
     if (this.paths.length) {
       for (let i = 0; i < this.count; i++) {
         const path = this.paths[i % this.paths.length];
-        this.p.push({ path, s: Math.random() * path.len, ox: (Math.random() - 0.5), oy: (Math.random() - 0.5), speed: 0.7 + Math.random() * 0.6 });
+        this.p.push({
+          path,
+          s: Math.random() * path.len,
+          ox: (Math.random() - 0.5) * 0.45,
+          oy: (Math.random() - 0.5) * 0.35,
+          vx: 0,
+          vy: 0,
+          speed: 0.45 + Math.random() * 0.55,
+          age: Math.random() * 2.2,
+          life: 2.1 + Math.random() * 2.0,
+          angle: Math.random() * Math.PI * 2,
+        });
       }
     }
     this.points.visible = this.paths.length > 0;
@@ -99,6 +120,31 @@ class AirParticles {
     const tmp = new THREE.Vector3(), dir = new THREE.Vector3();
     for (let i = 0; i < this.count; i++) {
       const q = this.p[i], path = q.path;
+      if (path.diffuse) {
+        q.age += dt * path.speed;
+        if (q.age >= q.life) {
+          q.age = 0;
+          q.life = 2.1 + Math.random() * 2.0;
+          q.angle = Math.random() * Math.PI * 2;
+          q.vx = 0;
+          q.vy = 0;
+        }
+        const progress = q.age / q.life;
+        const from = path.pts[0];
+        const target = path.pts[path.pts.length - 1];
+        tmp.lerpVectors(from, target, progress * 0.65);
+        q.vx += (Math.random() - 0.5) * dt * 0.9 - q.vx * dt * 0.35;
+        q.vy += (Math.random() - 0.5) * dt * 0.7 - q.vy * dt * 0.35;
+        const radius = path.spread * Math.sqrt(progress);
+        this.pos[i * 3] = tmp.x + Math.cos(q.angle) * radius * 0.55 + q.vx * radius;
+        this.pos[i * 3 + 1] = tmp.y - progress * 0.24 + q.vy * radius;
+        this.pos[i * 3 + 2] = tmp.z + Math.sin(q.angle) * radius * 0.55 - q.vx * radius;
+        const fade = Math.min(1, progress / 0.2, (1 - progress) / 0.3);
+        this.col[i * 3] = path.color.r * fade;
+        this.col[i * 3 + 1] = path.color.g * fade;
+        this.col[i * 3 + 2] = path.color.b * fade;
+        continue;
+      }
       q.s += dt * q.speed * path.speed;
       if (q.s > path.len) q.s -= path.len;
       // 在折线上找到第 s 米处的位置
@@ -108,11 +154,16 @@ class AirParticles {
       const f = (q.s - path.cum[k - 1]) / (path.cum[k] - path.cum[k - 1] || 1);
       tmp.lerpVectors(a, b, f);
       dir.subVectors(b, a).normalize();
-      // 垂直方向随机偏移，让粒子成为一股"气流"而不是一条线
+      // 低惯性随机漂移模拟风口附近的湍流，让空气团离开中心线并逐渐扩散。
+      q.vx += (Math.random() - 0.5) * dt * 0.8 - q.vx * dt * 0.45;
+      q.vy += (Math.random() - 0.5) * dt * 0.5 - q.vy * dt * 0.45;
+      q.ox = THREE.MathUtils.clamp(q.ox + q.vx * dt, -0.75, 0.75);
+      q.oy = THREE.MathUtils.clamp(q.oy + q.vy * dt, -0.65, 0.65);
+      // 以路径为平均风向，随机漂移覆盖真实扩散宽度。
       const sp = path.spread;
-      this.pos[i * 3] = tmp.x - dir.z * q.ox * sp;
-      this.pos[i * 3 + 1] = tmp.y + q.oy * sp * 0.6;
-      this.pos[i * 3 + 2] = tmp.z + dir.x * q.ox * sp;
+      this.pos[i * 3] = tmp.x - dir.z * q.ox * sp + q.vx * sp * 0.16;
+      this.pos[i * 3 + 1] = tmp.y + q.oy * sp * 0.72;
+      this.pos[i * 3 + 2] = tmp.z + dir.x * q.ox * sp + q.vy * sp * 0.16;
       // 越接近终点越淡（颜色变暗）
       const fade = Math.min(1, (path.len - q.s) / 1.5, q.s / 0.8);
       this.col[i * 3] = path.color.r * fade; this.col[i * 3 + 1] = path.color.g * fade; this.col[i * 3 + 2] = path.color.b * fade;
@@ -229,7 +280,7 @@ export class ComfortFeature {
       ? app.openings.list(['window', 'slide']).filter((w) => w.isOpen()).map((w) => this.windowInfo(w)).filter((i): i is WindowAirway => i !== null)
       : [];
     const paths: AirPath[] = [];
-    const fresh = new THREE.Color(0x39b4ff);
+    const fresh = new THREE.Color(0x91bfc0);
     this.airSummary = { inlets: 0, outlets: 0 };
     for (const floor of [0, 1]) {
       const fy = FLOORS[floor].y;
@@ -244,7 +295,7 @@ export class ComfortFeature {
         }
         if (best) {
           const pts = [new THREE.Vector3(a.outside.x, a.y, a.outside.z), ...best.path.map((p, i) => new THREE.Vector3(p.x, fy + 1.4 + Math.sin(i * 1.3) * 0.15, p.z)), new THREE.Vector3(best.b.outside.x, best.b.y, best.b.outside.z)];
-          paths.push({ pts, color: fresh, speed: 1.6, spread: 0.8 });
+          paths.push({ pts, color: fresh, speed: 0.9, spread: 0.42 });
         } else {
           // 单侧通风：空气从窗户进入、在房间内打个转再从同一扇窗出去
           const c = a.inside, n = { x: c.x - a.outside.x, z: c.z - a.outside.z };
@@ -254,7 +305,7 @@ export class ComfortFeature {
             new THREE.Vector3(c.x + n.x * 1.8 - n.z * 0.8, fy + 1.2, c.z + n.z * 1.8 + n.x * 0.8),
             new THREE.Vector3(c.x + n.x * 1.8 + n.z * 0.8, fy + 1.0, c.z + n.z * 1.8 - n.x * 0.8),
             new THREE.Vector3(c.x, a.y - 0.2, c.z), new THREE.Vector3(a.outside.x, a.y - 0.2, a.outside.z),
-          ], color: fresh, speed: 1.0, spread: 0.5 });
+          ], color: fresh, speed: 0.65, spread: 0.34 });
         }
       }
       if (!inlets.length) for (const b of outlets) {
@@ -265,17 +316,21 @@ export class ComfortFeature {
     // 新风系统：新风从天花板风口送出，向下扩散到房间内
     const ventilation = app.devices.registry.getVentilation('fresh-air');
     if (ventilation?.isOn()) {
-      const c = new THREE.Color(0x3ddc84);
+      const c = new THREE.Color(0x9fc8b3);
       for (const v of ventilation.getOutlets?.() ?? []) {
         const r = roomById(v.room);
         if (!r) continue;
-        for (let k = 0; k < 4; k++) {
-          const a = (k / 4) * Math.PI * 2 + 0.4;
-          const tx = THREE.MathUtils.clamp(v.x + Math.cos(a) * 1.4, r.x0 + 0.3, r.x1 - 0.3);
-          const tz = THREE.MathUtils.clamp(v.z + Math.sin(a) * 1.4, r.z0 + 0.3, r.z1 - 0.3);
-          const fy = FLOORS[v.floor].y;
-          paths.push({ pts: [new THREE.Vector3(v.x, v.y, v.z), new THREE.Vector3((v.x + tx) / 2, fy + 2.2, (v.z + tz) / 2), new THREE.Vector3(tx, fy + 0.8, tz)], color: c, speed: 0.6 * ventilation.getLevel(), spread: 0.25 });
-        }
+        const fy = FLOORS[v.floor].y;
+        const roomCenter = { x: (r.x0 + r.x1) * 0.5, z: (r.z0 + r.z1) * 0.5 };
+        const tx = THREE.MathUtils.clamp(THREE.MathUtils.lerp(v.x, roomCenter.x, 0.52), r.x0 + 0.3, r.x1 - 0.3);
+        const tz = THREE.MathUtils.clamp(THREE.MathUtils.lerp(v.z, roomCenter.z, 0.52), r.z0 + 0.3, r.z1 - 0.3);
+        paths.push({
+          pts: [new THREE.Vector3(v.x, v.y, v.z), new THREE.Vector3(tx, fy + 1.0, tz)],
+          color: c,
+          speed: 0.52 * ventilation.getLevel(),
+          spread: 0.95,
+          diffuse: true,
+        });
       }
     }
     this.air.setPaths(this.showAir ? paths : []);

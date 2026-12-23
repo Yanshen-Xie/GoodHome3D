@@ -155,11 +155,11 @@ export function buildFurniture() {
   const toilet = models().toilet;
   putIn('bath1', 'toilet', [], { fromE: 0.5 }, { fromS: 0.5 }, 270, { info: { name: '坐便器（OBJ 模型）', category: '卫浴', func: '由自写 OBJ/MTL 解析器加载：toilet.obj，含顶点、纹理坐标、法线和材质', room: 'bath1', data: { 顶点数: toilet.userData.stats.vertices, 三角形数: toilet.userData.stats.triangles, 材质数: toilet.userData.stats.materials } } });
   putIn('bath1', 'grabBar', [0.7], { fromE: 0.6 }, { fromS: 0.16 }, 0, { y: 0.75, info: { name: '马桶安全抓杆', category: '适老无障碍', func: '承重 ≥ 100kg，辅助如厕起身', room: 'bath1' } });
-  putIn('bath1', 'showerZone', [], { fromE: 0.85 }, { fromN: 0.75 }, 180, { solid: false, info: { name: '无障碍淋浴区', category: '适老无障碍', func: '无挡水条、折叠淋浴座椅、L 形安全抓杆、防滑地砖', room: 'bath1' } });
+  putIn('bath1', 'showerZone', [], { fromE: 0.85 }, { fromN: 0.75 }, 0, { solid: false, info: { name: '无障碍淋浴区', category: '适老无障碍', func: '无挡水条、折叠淋浴座椅、L 形安全抓杆、防滑地砖', room: 'bath1' } });
   const bath1 = requireRoom('bath1');
   navFootprints.push({ moduleId: 'shower-clearance', floor: 0, bounds: { x0: bath1.x1 - 1.5, x1: bath1.x1 - 0.15, z0: bath1.z0 + 0.1, z1: bath1.z0 + 1.38 } });
   putIn('bath1', 'bathroomVanity', [], { fromW: 2.2 }, { fromN: 0.42 }, 0, { info: { name: '洗手台', category: '卫浴', func: '台下可容膝，轮椅可接近', room: 'bath1' } });
-  putIn('bath1', 'wallMirror', [], { fromW: 2.2 }, { fromN: 0.13 }, 90, { y: 1.2, solid: false, info: { name: '一层卫生间镜子', category: '家具 / 卫浴', room: 'bath1' } });
+  putIn('bath1', 'wallMirror', [], { fromW: 2.2 }, { fromN: 0.13 }, -90, { y: 1.5, solid: false, info: { name: '一层卫生间镜子', category: '家具 / 卫浴', room: 'bath1' } });
 
   // ----- 一层客房（西北） -----
   putIn('guest1', 'bed', [1.5, 2.0, 'fabricBlue'], { fromW: 1.25 }, { fromS: 1.95 }, 90, { info: { name: '一层客床', category: '家具', func: '陪护与客用卧室', room: 'guest1' } });
@@ -193,7 +193,7 @@ export function buildFurniture() {
   putIn('bath2', 'bathtub', [], { fromCX: 0 }, { fromN: 0.55 }, 0, { info: { name: '浴缸', category: '卫浴', func: '防滑底面，侧边设扶手', room: 'bath2' } });
   putIn('bath2', 'toilet', [], { fromW: 0.55 }, { fromN: 1.8 }, 90, { info: { name: '坐便器（OBJ 模型）', category: '卫浴', func: '由自写 OBJ/MTL 解析器加载：toilet.obj，含顶点、纹理坐标、法线和材质', room: 'bath2', data: { 顶点数: toilet.userData.stats.vertices, 三角形数: toilet.userData.stats.triangles, 材质数: toilet.userData.stats.materials } } });
   putIn('bath2', 'bathroomVanity', [], { fromW: 0.45 }, { fromS: 1.5 }, 90, { info: { name: '洗手台', category: '卫浴', room: 'bath2' } });
-  putIn('bath2', 'wallMirror', [], { fromW: 0.12 }, { fromS: 1.5 }, 0, { y: 1.2, solid: false, info: { name: '二层卫生间镜子', category: '家具 / 卫浴', room: 'bath2' } });
+  putIn('bath2', 'wallMirror', [], { fromW: 0.12 }, { fromS: 1.5 }, 0, { y: 1.5, solid: false, info: { name: '二层卫生间镜子', category: '家具 / 卫浴', room: 'bath2' } });
 
   // ----- 儿童房 -----
   putIn('kid', 'bed', [1.0, 2.0, 'fabricPink'], { fromW: 0.75 }, { fromN: 1.2 }, 0, { info: { name: '儿童床（带护栏）', category: '家具 / 安全', func: '床侧防护栏，防坠落', room: 'kid' } });

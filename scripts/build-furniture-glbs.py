@@ -311,10 +311,10 @@ def build_vanity_dresser():
     mz = -D / 2 + 0.06
     add_box(0.46, 0.024, 0.09, -0.06, H_table, mz, P["oak"], bevel=0.004)
     for sx in (-0.18, 0.18):
-        add_cyl(0.012, 0.012, 0.18, -0.06 + sx, H_table + 0.01, mz, P["brass"], segs=10)
-    # 椭圆形 / 圆角香槟金框镜子（宽 0.56m, 高 0.66m, 顶部到 y = 1.54m）
+        add_cyl(0.012, 0.012, 0.53, -0.06 + sx, H_table + 0.01, mz, P["brass"], segs=10)
+    # 圆角香槟金框镜子（宽 0.56m，高 0.66m，顶部到 y = 1.89m）
     mw, mh = 0.56, 0.66
-    my0 = H_table + 0.13
+    my0 = H_table + 0.48
     add_box(mw, mh, 0.028, -0.06, my0, mz, P["brass"], bevel=0.012, segs=3)
     add_box(mw - 0.036, mh - 0.036, 0.012, -0.06, my0 + 0.018, mz + 0.012, P["mirror"], bevel=0.004)
     # 镜后柔和背光环

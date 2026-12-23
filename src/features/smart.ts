@@ -11,6 +11,8 @@ import { sectionPlane } from '../scene/common.js';
 import { STATUS_COLOR, STATUS_TEXT } from '../scene/devices.js';
 import { Emitter } from '../systems/particles.js';
 import { StatusPins } from '../systems/statusPins.js';
+import livingTvUrl from '../assets/tv/living_lake.webp?url';
+import familyTvUrl from '../assets/tv/family_river.webp?url';
 import { section, subTabs, collapsibleLog, button, buttonGroup, logBox, chart, chartBase, hint, el, toast, toggle, type ChartContainer, type LogContainer, type Refreshable } from '../ui/ui.js';
 import type { ModuleInfoControl } from '../modules/contracts.js';
 import type { SmartServices } from './services.js';
@@ -58,7 +60,11 @@ export class SmartFeature {
   rainCloseToggle?: Refreshable<HTMLDivElement>;
   time: number;
   tvCanvas: HTMLCanvasElement;
+  private readonly tvImage: HTMLImageElement;
+  private tvFrameElapsed = 0;
   tvFamilyCanvas: HTMLCanvasElement;
+  private readonly tvFamilyImage: HTMLImageElement;
+  private tvFamilyFrameElapsed = 0;
   tvFamilyLight: THREE.PointLight;
   tvFamilyOn: boolean;
   tvFamilyTex: THREE.CanvasTexture;
@@ -76,20 +82,28 @@ export class SmartFeature {
     this.presence = {};       // 房间 → 最近一次检测到人的时间
     this.time = 0;
     // 一层客厅电视画面与背光灯
-    const c = document.createElement('canvas'); c.width = 256; c.height = 144;
+    const c = document.createElement('canvas'); c.width = 768; c.height = 432;
     this.tvCanvas = c;
     this.tvTex = new THREE.CanvasTexture(c);
     this.tvTex.colorSpace = THREE.SRGBColorSpace;
     app.devices.registry.getDisplay('tv')?.setTexture(this.tvTex);
+    this.tvImage = new Image();
+    this.tvImage.decoding = 'async';
+    this.tvImage.onload = () => this.drawTV();
+    this.tvImage.src = livingTvUrl;
     this.tvLight = new THREE.PointLight(0x88aaff, 0, 6, 2);
     this.tvLight.position.set(LANDMARKS.tvLiving.x - 0.94, 1.4, LANDMARKS.tvLiving.z);
     app.scene.add(this.tvLight);
     // 二层家庭起居室电视画面与背光灯（可独立开关控制）
-    const c2 = document.createElement('canvas'); c2.width = 256; c2.height = 144;
+    const c2 = document.createElement('canvas'); c2.width = 768; c2.height = 432;
     this.tvFamilyCanvas = c2;
     this.tvFamilyTex = new THREE.CanvasTexture(c2);
     this.tvFamilyTex.colorSpace = THREE.SRGBColorSpace;
     app.devices.registry.getDisplay('tv-family')?.setTexture(this.tvFamilyTex);
+    this.tvFamilyImage = new Image();
+    this.tvFamilyImage.decoding = 'async';
+    this.tvFamilyImage.onload = () => this.drawFamilyTV();
+    this.tvFamilyImage.src = familyTvUrl;
     this.tvFamilyLight = new THREE.PointLight(0x88b8ff, 0, 6, 2);
     this.tvFamilyLight.position.set(LANDMARKS.tvFamily.x - 0.96, FLOORS[1].y + 1.25, LANDMARKS.tvFamily.z);
     app.scene.add(this.tvFamilyLight);
@@ -100,10 +114,14 @@ export class SmartFeature {
     // 燃气泄漏粒子：淡黄色半透明团雾，从灶台扩散并向上聚集
     const kitchen = requireRoom('kitchen');
     this.gas = new Emitter(app.scene, {
-      count: 700, rate: 90, life: [5, 8], size: [0.3, 1.3], alpha: [0.35, 0],
-      colors: [new THREE.Color(0.95, 0.9, 0.35), new THREE.Color(0.85, 0.85, 0.55)],
+      count: 460, rate: 54, life: [4.5, 7], size: [0.24, 0.82], alpha: [0.16, 0],
+      colors: [new THREE.Color(0.78, 0.76, 0.57), new THREE.Color(0.70, 0.72, 0.66)],
       spawn: (p) => { p.x = STOVE.x - 0.08 + (Math.random() - 0.5) * 0.4; p.y = 1.0; p.z = STOVE.z + (Math.random() - 0.5) * 0.4; p.vx = -Math.random() * 0.5; p.vy = 0.3 + Math.random() * 0.3; p.vz = (Math.random() - 0.5) * 0.6; },
       force: (p, dt) => {
+        // 燃气云缓慢上浮并受厨房内扰流影响，避免像规整喷射的硬质粒子。
+        p.vx += (Math.random() - 0.5) * dt * 0.65;
+        p.vz += (Math.random() - 0.5) * dt * 0.65;
+        p.vy += (Math.random() - 0.5) * dt * 0.18 + dt * 0.035;
         if (this.gasVent) { p.vx += dt * 1.2; p.vz -= dt * 0.6; } // 开窗排风后被吹向东/北侧窗户
         if (p.y > 2.7) { p.y = 2.7; p.vy = 0; }
         if (p.x < kitchen.x0 + 0.2) { p.x = kitchen.x0 + 0.2; p.vx = Math.abs(p.vx); }
@@ -241,54 +259,38 @@ export class SmartFeature {
   }
 
   drawTV() {
-    const g = this.tvCanvas.getContext('2d')!, t = this.time;
-    const grd = g.createLinearGradient(0, 0, 256, 144);
-    grd.addColorStop(0, `hsl(${(t * 20) % 360},60%,35%)`);
-    grd.addColorStop(1, `hsl(${(t * 20 + 120) % 360},60%,20%)`);
-    g.fillStyle = grd; g.fillRect(0, 0, 256, 144);
-    // 远山与月亮，像一段风景片
-    g.fillStyle = 'rgba(255,255,240,0.9)';
-    g.beginPath(); g.arc(200 - (t * 6) % 60, 40, 14, 0, Math.PI * 2); g.fill();
-    for (let k = 0; k < 3; k++) {
-      g.fillStyle = `rgba(20,30,40,${0.35 + k * 0.2})`;
-      g.beginPath(); g.moveTo(0, 144);
-      for (let x = 0; x <= 256; x += 8) g.lineTo(x, 95 + k * 14 + Math.sin(x / (30 + k * 10) + t * (0.3 + k * 0.2)) * (12 - k * 3));
-      g.lineTo(256, 144); g.fill();
-    }
-    g.fillStyle = '#fff'; g.font = '12px sans-serif'; g.fillText('家庭影院 · 播放中', 8, 16);
+    this.drawLandscape(this.tvCanvas, this.tvImage, this.time * 0.075);
     this.tvTex.needsUpdate = true;
-    this.tvLight.color.setHSL(((t * 20) % 360) / 360, 0.5, 0.6);
+    this.tvLight.color.setHex(0xb4c7d2);
   }
 
   drawFamilyTV() {
-    const g = this.tvFamilyCanvas.getContext('2d')!, t = this.time + 4.5;
-    const grd = g.createLinearGradient(0, 0, 0, 144);
-    grd.addColorStop(0, `hsl(${(205 + Math.sin(t * 0.4) * 25) % 360},65%,24%)`);
-    grd.addColorStop(0.65, `hsl(${(175 + Math.cos(t * 0.35) * 30) % 360},58%,36%)`);
-    grd.addColorStop(1, '#122436');
-    g.fillStyle = grd; g.fillRect(0, 0, 256, 144);
-    // 极光波带与湖面倒影风景频道
-    for (let k = 0; k < 3; k++) {
-      g.strokeStyle = `hsla(${(150 + k * 35 + t * 18) % 360},80%,68%,0.38)`;
-      g.lineWidth = 10 - k * 2;
-      g.beginPath();
-      for (let x = 0; x <= 256; x += 8) {
-        const y = 38 + k * 12 + Math.sin(x / 34 + t * (0.6 + k * 0.15)) * 10;
-        if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
-      }
-      g.stroke();
-    }
-    for (let k = 0; k < 2; k++) {
-      g.fillStyle = k === 0 ? 'rgba(18,32,48,0.82)' : 'rgba(10,20,32,0.92)';
-      g.beginPath(); g.moveTo(0, 102);
-      for (let x = 0; x <= 256; x += 8) g.lineTo(x, 86 + k * 8 + Math.sin(x / (28 + k * 12) - t * 0.25) * (9 - k * 3));
-      g.lineTo(256, 102); g.fill();
-    }
-    g.fillStyle = 'rgba(255,255,255,0.16)';
-    for (let i = 0; i < 6; i++) g.fillRect(30 + ((i * 37 + t * 12) % 190), 108 + i * 5, 28, 1.5);
-    g.fillStyle = '#fff'; g.font = '12px sans-serif'; g.fillText('自然风光 · 4K 播放中', 8, 16);
+    this.drawLandscape(this.tvFamilyCanvas, this.tvFamilyImage, this.time * 0.055 + 1.8);
     this.tvFamilyTex.needsUpdate = true;
-    this.tvFamilyLight.color.setHSL(((175 + Math.sin(t * 0.4) * 25) % 360) / 360, 0.55, 0.6);
+    this.tvFamilyLight.color.setHex(0xa6c2b5);
+  }
+
+  private drawLandscape(canvas: HTMLCanvasElement, image: HTMLImageElement, phase: number): void {
+    const ctx = canvas.getContext('2d')!;
+    const { width, height } = canvas;
+    ctx.fillStyle = '#17232c';
+    ctx.fillRect(0, 0, width, height);
+    if (!image.complete || !image.naturalWidth) return;
+
+    const zoom = 1.02 + Math.sin(phase) * 0.012;
+    const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight) * zoom;
+    const drawWidth = image.naturalWidth * scale;
+    const drawHeight = image.naturalHeight * scale;
+    const drift = Math.sin(phase * 0.42) * width * 0.008;
+    const x = (width - drawWidth) / 2 + drift;
+    const y = (height - drawHeight) / 2;
+    ctx.drawImage(image, x, y, drawWidth, drawHeight);
+
+    const vignette = ctx.createRadialGradient(width * 0.5, height * 0.46, height * 0.18, width * 0.5, height * 0.5, width * 0.72);
+    vignette.addColorStop(0, 'rgba(8,16,24,0)');
+    vignette.addColorStop(1, 'rgba(8,16,24,0.24)');
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, width, height);
   }
 
   private activePeople(): Person[] {
@@ -799,13 +801,25 @@ export class SmartFeature {
       this.tvOn = actualTvOn;
       this.tvLight.intensity = actualTvOn ? 3 : 0;
     }
-    if (this.tvOn) this.drawTV();
+    if (this.tvOn) {
+      this.tvFrameElapsed += dt;
+      if (this.tvFrameElapsed >= 1 / 15) {
+        this.tvFrameElapsed %= 1 / 15;
+        this.drawTV();
+      }
+    }
     const actualFamilyTvOn = !!this.app.devices.registry.getPower('tv-family')?.isOn();
     if (actualFamilyTvOn !== this.tvFamilyOn) {
       this.tvFamilyOn = actualFamilyTvOn;
       this.tvFamilyLight.intensity = actualFamilyTvOn ? 2.6 : 0;
     }
-    if (this.tvFamilyOn) this.drawFamilyTV();
+    if (this.tvFamilyOn) {
+      this.tvFamilyFrameElapsed += dt;
+      if (this.tvFamilyFrameElapsed >= 1 / 15) {
+        this.tvFamilyFrameElapsed %= 1 / 15;
+        this.drawFamilyTV();
+      }
+    }
     this.gas.update(dt);
     if (this.gasActive) this.gasTimeline(dt);
     if (this.leak) this.leakTimeline(dt);

@@ -314,13 +314,45 @@ export function kitchenIsland() {
 
 export function showerZone() {
   const g = new THREE.Group();
-  g.add(box(1.3, 0.02, 1.2, 'bathTile', 0, 0.012, 0, { cast: false }));
-  g.add(box(0.02, 2.0, 1.2, 'glass', 0.65, 0, 0, { cast: false }));
-  g.add(box(0.45, 0.04, 0.35, 'woodLight', -0.35, 0.45, -0.38), box(0.05, 0.45, 0.05, 'metal', -0.35, 0, -0.38));
-  const safetyBar = grabBar(0.8);
-  safetyBar.position.set(0.1, 0.9, -0.58);
-  g.add(safetyBar);
-  g.add(cylinder(0.1, 0.1, 0.02, 'metal', -0.3, 2.1, -0.3), cylinder(0.01, 0.01, 0.9, 'metal', -0.3, 1.2, -0.58, 6));
+  // 局部 -Z 为北侧安装墙，南侧敞开供轮椅从无门槛地面进入。
+  const wallZ = -0.65;
+  const pipe = (a: readonly [number, number, number], b: readonly [number, number, number], radius = 0.012) => {
+    const start = new THREE.Vector3(...a);
+    const end = new THREE.Vector3(...b);
+    const direction = end.clone().sub(start);
+    const mesh = cylinder(radius, radius, direction.length(), 'metal', 0, 0, 0, 16);
+    mesh.position.copy(start).addScaledVector(direction, 0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+    g.add(mesh);
+  };
+  // 西侧无框玻璃隔断与贴墙金属固定件，开口位于南端。
+  g.add(box(0.012, 2.0, 0.91, 'glass', -0.65, 0.024, wallZ + 0.455, { cast: false }));
+  g.add(box(0.032, 2.0, 0.032, 'metal', -0.65, 0.024, wallZ + 0.016, { cast: false }));
+  g.add(box(0.045, 0.055, 0.045, 'metal', -0.65, 0.014, 0.23, { cast: false }));
+  // 北墙一体混水阀、立管与顶喷，管路紧贴安装墙。
+  const x = -0.28;
+  g.add(box(0.22, 0.07, 0.065, 'metal', x, 1.02, wallZ + 0.035, { rounded: 0.012 }));
+  pipe([x, 1.09, wallZ + 0.065], [x, 2.16, wallZ + 0.065]);
+  pipe([x, 2.16, wallZ + 0.065], [x, 2.16, wallZ + 0.41]);
+  g.add(cylinder(0.12, 0.12, 0.025, 'metal', x, 2.125, wallZ + 0.41, 32));
+  g.add(cylinder(0.10, 0.10, 0.007, 'darkMetal', x, 2.119, wallZ + 0.41, 32));
+  // 壁挂折叠座椅，坐板下方为两组铰接斜撑。
+  const seatX = 0.34;
+  g.add(box(0.48, 0.09, 0.045, 'metal', seatX, 0.39, wallZ + 0.026, { rounded: 0.01 }));
+  g.add(box(0.48, 0.045, 0.38, 'woodLight', seatX, 0.45, wallZ + 0.21, { rounded: 0.018 }));
+  for (const dx of [-0.17, 0.17]) {
+    pipe([seatX + dx, 0.27, wallZ + 0.03], [seatX + dx, 0.45, wallZ + 0.33], 0.016);
+    g.add(box(0.055, 0.16, 0.025, 'metal', seatX + dx, 0.24, wallZ + 0.015, { rounded: 0.008 }));
+  }
+  // 连续 L 形扶手和两个离墙固定支座。
+  const railZ = wallZ + 0.09;
+  pipe([-0.12, 0.88, railZ], [0.53, 0.88, railZ], 0.018);
+  pipe([0.53, 0.88, railZ], [0.53, 1.33, railZ], 0.018);
+  pipe([-0.12, 0.88, wallZ + 0.01], [-0.12, 0.88, railZ], 0.018);
+  pipe([0.53, 1.33, wallZ + 0.01], [0.53, 1.33, railZ], 0.018);
+  // 贴地排水口沿用卫生间连续地面，无额外挡水条。
+  g.add(box(0.17, 0.008, 0.17, 'metal', 0.25, 0.014, 0.12, { cast: false }));
+  for (let i = -2; i <= 2; i++) g.add(box(0.125, 0.002, 0.012, 'darkMetal', 0.25, 0.022, 0.12 + i * 0.026, { cast: false }));
   return g;
 }
 

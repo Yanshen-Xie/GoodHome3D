@@ -255,7 +255,7 @@ export function buildHouse(nav?: NavWorld) {
       ROOMS.filter((r) => r.floor === wd.floor).flatMap((r) => (alongX ? [r.x0, r.x1] : [r.z0, r.z1])),
     )].sort((p, q) => p - q);
 
-    const addOne = (s0: number, s1: number, y0: number, y1: number, skipStart: boolean, skipEnd: boolean) => {
+    const addOne = (s0: number, s1: number, y0: number, y1: number, skipStart: boolean, skipEnd: boolean, baked: boolean) => {
       if (s1 - s0 < 0.005 || y1 - y0 < 0.005) return;
       const [x0, x1, z0, z1] = alongX ? [s0, s1, c - WALL_T / 2, c + WALL_T / 2] : [c - WALL_T / 2, c + WALL_T / 2, s0, s1];
       const skipFaces: number[] = [];
@@ -266,7 +266,7 @@ export function buildHouse(nav?: NavWorld) {
         if (skipStart) skipFaces.push(5); // -Z 埋入端面
         if (skipEnd) skipFaces.push(4);   // +Z 埋入端面
       }
-      const piece = wallPiece(x0, x1, fy + y0, fy + y1, z0, z1, wd.floor, lmAtlas, skipFaces);
+      const piece = wallPiece(x0, x1, fy + y0, fy + y1, z0, z1, wd.floor, baked ? lmAtlas : undefined, skipFaces);
       piece.userData.wall = wd.id;
       wallGroup(wd.floor, isExt).add(piece);
       if (y0 < 0.5) {
@@ -277,31 +277,42 @@ export function buildHouse(nav?: NavWorld) {
       if (y1 >= FLOOR_H - SLAB_T - 0.1) {
         addCrownMolding(indoorDetails, x0, x1, z0, z1, fy, wd.floor, alongX);
       }
+      return piece;
     };
 
-    const add = (rawS0: number, rawS1: number, y0: number, y1: number, omitStart: boolean, omitEnd: boolean) => {
+    const add = (rawS0: number, rawS1: number, y0: number, y1: number, omitStart: boolean, omitEnd: boolean, baked = true) => {
       const s0 = Math.max(a0, rawS0);
       const s1 = Math.min(a1, rawS1);
-      if (s1 - s0 < 0.005 || y1 - y0 < 0.005) return;
+      const pieces: THREE.Mesh[] = [];
+      if (s1 - s0 < 0.005 || y1 - y0 < 0.005) return pieces;
       const cuts = splitCoords.filter((v) => v > s0 + 0.02 && v < s1 - 0.02);
       let prev = s0;
       for (let ci = 0; ci < cuts.length; ci++) {
         const v = cuts[ci];
-        addOne(prev, v, y0, y1, ci === 0 ? omitStart : true, true);
+        const piece = addOne(prev, v, y0, y1, ci === 0 ? omitStart : true, true, baked);
+        if (piece) pieces.push(piece);
         prev = v;
       }
-      addOne(prev, s1, y0, y1, cuts.length > 0 ? true : omitStart, omitEnd);
+      const piece = addOne(prev, s1, y0, y1, cuts.length > 0 ? true : omitStart, omitEnd, baked);
+      if (piece) pieces.push(piece);
+      return pieces;
     };
 
-    const ops = [...wd.openings].sort((p, q) => p.a - q.a);
+    const ops = [...wd.openings, ...(wd.sealedSpans ?? [])].sort((p, q) => p.a - q.a);
     let cur = a0;
     for (let oi = 0; oi < ops.length; oi++) {
       const op = ops[oi];
       add(cur, op.a, 0, H, oi === 0 ? wallSkipStart : false, false);
       // 窗台下裙墙与洞口过梁两端均埋入左右墙垛，剔除两端面彻底杜绝分层剖切双面闪烁
       add(op.a, op.b, 0, op.bottom, true, true);
-      add(op.a, op.b, op.top, H, true, true);
+      const lintels = add(op.a, op.b, op.top, H, true, true);
       cur = op.b;
+      if (!('kind' in op)) {
+        // 封墙采用原过梁 UV 岛下缘延伸，避免现有整层 Cycles 图集重新装箱导致错位。
+        const fills = add(op.a, op.b, op.bottom, op.top, true, true, false);
+        fills.forEach((fill, index) => lmAtlas.extendPatch(lintels[index], fill));
+        continue;
+      }
       const o = buildOpening(wd, op, alongX, c, fy, windowGlowTex);
       openingsGroup.add(o.group);
       if (op.kind === 'slide') {

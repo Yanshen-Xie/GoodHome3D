@@ -50,6 +50,7 @@ export interface WalkWorld {
   openings: OpeningsService;
   furniture: SceneModuleContract[];
   obstacles: THREE.Object3D[];
+  onSosPress?(id: string): void;
 }
 
 const actions = { idle: '站立', walk: '行走', run: '奔跑', sit: '坐姿' };
@@ -98,6 +99,7 @@ export class CharacterWalk {
   nearby?: Seat;
   nearbyDoor?: DoorEntry;
   nearElevator = false;
+  nearbySosId?: string;
   thirdPerson = true;
   yaw = 0;
   pitch = 0;
@@ -180,6 +182,7 @@ export class CharacterWalk {
     this.nearby = undefined;
     this.nearbyDoor = undefined;
     this.nearElevator = false;
+    this.nearbySosId = undefined;
     this.sitBlend = 0;
     this.player.pose = 'idle';
     this.player.running = false;
@@ -210,6 +213,13 @@ export class CharacterWalk {
     if (!this.nearElevator || !this.elevator) return '';
     if (this.isElevatorFaulted()) return '电梯停用（消防联动）';
     return this.player.floor === 0 ? '乘电梯上二层' : '乘电梯下一层';
+  }
+
+  get sosLabel() {
+    if (!this.nearbySosId) return '';
+    const name = this.world.registry.get(this.nearbySosId)?.module.info.name ?? '求助按钮';
+    const active = this.world.registry.getSos(this.nearbySosId)?.isActive() ?? false;
+    return (active ? '取消求助 · ' : '按下求助 · ') + name;
   }
 
   private isElevatorFaulted() {
@@ -267,6 +277,23 @@ export class CharacterWalk {
     this.nearby = this.seat ?? this.nearestSeat();
     this.nearbyDoor = this.nearestDoor();
     this.nearElevator = this.isNearElevator();
+    this.nearbySosId = this.nearestSos();
+  }
+
+  private nearestSos(): string | undefined {
+    if (this.seat || this.elevatorRide) return undefined;
+    let closest: string | undefined;
+    let limit = 1.5;
+    for (const device of this.world.registry.byType('sos')) {
+      if (device.floor !== this.player.floor) continue;
+      const position = device.module.root.getWorldPosition(new THREE.Vector3());
+      const distance = Math.hypot(this.player.x - position.x, this.player.z - position.z);
+      if (distance < limit) {
+        closest = device.id;
+        limit = distance;
+      }
+    }
+    return closest;
   }
 
   private nearestSeat() {
@@ -345,6 +372,8 @@ export class CharacterWalk {
       };
       this.yaw = 0;
       this.pitch = this.thirdPerson ? -0.18 : -0.04;
+    } else if (code === 'KeyH') {
+      if (this.nearbySosId) this.world.onSosPress?.(this.nearbySosId);
     }
   }
 
