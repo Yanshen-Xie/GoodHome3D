@@ -49,6 +49,7 @@ export class SafetyFeature {
   smoke: Emitter;
   sos: { id: string; t: number; room: Room } | null = null;
   sosLabel: CSS2DObject | null = null;
+  private sosHelper: Person | null = null;
   steps: Set<number | string> = new Set();
   t = 0;
   time = 0;
@@ -316,8 +317,25 @@ export class SafetyFeature {
     }
   }
 
+  private syncSosControls(id: string) {
+    const info = this.app.devices.registry.getModule(id)?.info;
+    if (!info) return;
+    info.controls = [
+      { type: 'button', label: this.sos?.id === id ? '取消呼叫' : '按下呼叫按钮', onClick: () => this.toggleSOS(id) },
+    ];
+  }
+
   // ================= 一键呼叫 =================
-  triggerSOS(id = 'sos-elder') {
+  toggleSOS(id = 'sos-elder', options: { focusCamera?: boolean } = {}): boolean {
+    if (this.sos?.id === id) {
+      this.cancelSOS();
+      return false;
+    }
+    this.triggerSOS(id, options);
+    return true;
+  }
+
+  triggerSOS(id = 'sos-elder', options: { focusCamera?: boolean } = {}) {
     const app = this.app;
     this.cancelSOS(true);
     const registry = app.devices.registry;
@@ -329,6 +347,7 @@ export class SafetyFeature {
     if (!room) return;
     this.sos = { id, t: 0, room };
     sos.activate();
+    this.syncSosControls(id);
     this.setFireAlarms(true, ['strobe-elder']);
     registry.setStatus(id, 'fault');
     this.highlightRoom(room);
@@ -340,17 +359,21 @@ export class SafetyFeature {
     this.log('网关定位求助位置：' + module.info.name.replace(/.*（|）/g, ''), 'warn');
     this.log('已推送：家属手机 App、物业值班终端（弹窗 + 声音）', 'warn');
     toast(`🆘 ${room.name} 一键呼叫`, 'alarm', 4000);
-    const cx = (room.x0 + room.x1) / 2, cz = (room.z0 + room.z1) / 2;
-    app.setCut(null);
-    app.viewFloor(0);
-    app.flyTo([cx - 3.6, 6.2, cz + 4.8], [cx, 0.8, cz], 0.8);
+    if (options.focusCamera !== false) {
+      const cx = (room.x0 + room.x1) / 2, cz = (room.z0 + room.z1) / 2;
+      app.setCut(null);
+      app.viewFloor(0);
+      app.flyTo([cx - 3.6, 6.2, cz + 4.8], [cx, 0.8, cz], 0.8);
+    }
     const target = room.id === 'elder' ? LANDMARKS.elderCareSpot : room.id === 'bath1' ? LANDMARKS.bath1CareSpot : { x: (room.x0 + room.x1) / 2, z: (room.z0 + room.z1) / 2 };
     const h = this.sendHelper(target, 0, (helper) => {
       if (!this.sos) return;
       helper.activity = '正在' + room.name + '照看老人';
       this.log(`${helper.name}已到达${room.name}，响应用时 ${this.sos.t.toFixed(1)} s`, 'ok');
     });
+    this.sosHelper = h;
     if (h) { h.activity = '前往' + room.name + '救助'; this.log(`${h.name}${h.floor ? '（在二楼，经楼梯下楼）' : ''}正在赶往${room.name}`, 'warn'); }
+    app.selection.refresh();
   }
 
   cancelSOS(silent = false) {
@@ -358,12 +381,40 @@ export class SafetyFeature {
     const app = this.app, { id } = this.sos;
     app.devices.registry.getSos(id)?.deactivate();
     app.devices.registry.setStatus(id, 'normal');
-    this.roomGlow.visible = false;
+    if (!this.fall?.detected) this.roomGlow.visible = false;
     this.sosLabel?.parent?.remove(this.sosLabel);
-    this.setFireAlarms(false, ['strobe-elder']);
+    this.sosLabel = null;
+    if (!this.fireActive && !this.intrusion && !this.fall?.detected) {
+      this.setFireAlarms(false, ['strobe-elder']);
+    }
+    const prevHelper = this.sosHelper;
+    this.sosHelper = null;
     this.sos = null;
-    for (const p of [app.people.mom, app.people.girl]) if (p.mode === 'stop') p.mode = 'routine';
-    if (!silent) this.log('呼叫已取消 / 处理完毕', 'ok');
+    this.syncSosControls(id);
+    if (prevHelper && prevHelper.mode === 'stop') {
+      prevHelper.path = [];
+      prevHelper.onArrive = null;
+      prevHelper.running = false;
+      prevHelper.mode = 'routine';
+      prevHelper.waitTimer = 1;
+      prevHelper.activity = '休息';
+    }
+    if (!this.fireActive && !this.fall?.detected) {
+      for (const p of [app.people.mom, app.people.girl]) {
+        if (p.mode === 'stop') {
+          p.path = [];
+          p.onArrive = null;
+          p.running = false;
+          p.mode = 'routine';
+          p.waitTimer = 1;
+        }
+      }
+    }
+    app.selection.refresh();
+    if (!silent) {
+      this.log('呼叫已取消 / 处理完毕', 'ok');
+      toast('一键呼叫已取消');
+    }
   }
 
   // ================= 跌倒检测 =================
@@ -602,10 +653,7 @@ export class SafetyFeature {
   onSelect(obj: THREE.Object3D | null) {
     const id = obj?.userData.deviceId;
     if (id === 'sos-elder' || id === 'sos-bath') {
-      const info = this.app.devices.registry.getModule(id)?.info;
-      if (info) info.controls = [
-        { type: 'button', label: this.sos?.id === id ? '取消呼叫' : '按下呼叫按钮', onClick: () => this.sos?.id === id ? this.cancelSOS() : this.triggerSOS(id) },
-      ];
+      this.syncSosControls(id);
       this.app.selection.refresh();
     }
   }
@@ -614,6 +662,8 @@ export class SafetyFeature {
   reset() {
     this.resetFire(true);
     this.cancelSOS(true);
+    this.sosHelper = null;
+    this.sosLabel = null;
     if (this.fall) {
       this.fallLabel?.parent?.remove(this.fallLabel);
       this.roomGlow.visible = false;

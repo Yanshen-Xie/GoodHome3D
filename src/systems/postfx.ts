@@ -15,6 +15,8 @@ import {
 import { N8AOPostPass } from 'n8ao';
 
 const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render driver|apple software renderer/i;
+const INTEGRATED_GPU_RE = /intel|uhd|iris|radeon\(tm\) graphics|vega|mali|adreno/i;
+const DISCRETE_GPU_RE = /nvidia|rtx|gtx|geforce|rx \d|apple m/i;
 
 /** 检测当前 WebGL 上下文是否为 CPU 软件渲染器（如 SwiftShader） */
 export function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
@@ -23,6 +25,18 @@ export function isSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
     const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
     const name = String(debugExt ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
     return SOFTWARE_RENDERER_RE.test(name);
+  } catch {
+    return false;
+  }
+}
+
+/** 检测当前 WebGL 上下文是否为集成显卡（如 Intel UHD / Iris Xe），用于自适应后处理采样分级 */
+export function isIntegratedGpu(renderer: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = renderer.getContext();
+    const debugExt = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(debugExt ? gl.getParameter(debugExt.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    return INTEGRATED_GPU_RE.test(name) && !DISCRETE_GPU_RE.test(name);
   } catch {
     return false;
   }
@@ -76,6 +90,7 @@ function disposeN8AOPostPass(pass: N8AOPostPass): void {
 
 export class PostFXPipeline {
   readonly supported: boolean;
+  readonly integratedGpu: boolean;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
@@ -99,6 +114,8 @@ export class PostFXPipeline {
 
     const webgl2 = renderer.capabilities.isWebGL2;
     const software = isSoftwareRenderer(renderer);
+    const integrated = isIntegratedGpu(renderer);
+    this.integratedGpu = integrated;
     // N8AOPostPass(halfRes=true) 内部使用 FloatType(R32F) + HalfFloatType MRT，缺少 EXT_color_buffer_float 时（如部分 Safari/老核显）安全回退直出
     const hasFloatRT = renderer.extensions.has('EXT_color_buffer_float');
     const hasHalfFloatRT = renderer.extensions.has('EXT_color_buffer_half_float') || hasFloatRT;
@@ -120,18 +137,19 @@ export class PostFXPipeline {
         composer.addPass(renderPass);
 
         const n8aoPass = new N8AOPostPass(scene, camera, drawingSize.x, drawingSize.y);
-        // 半分辨率 + 深度感知上采样 + 稳定双边/泊松降噪：兼顾 50–60 FPS 与墙角/家具接触暗部清晰度
+        // 半分辨率 + 深度感知上采样 + 稳定双边/泊松降噪：兼顾帧率与墙角/家具接触暗部清晰度；
+        // 关闭 transparencyAware 避免每帧额外渲染两遍透明场景，并按核显/独显自动分级采样。
         n8aoPass.configuration.halfRes = true;
-        n8aoPass.configuration.aoSamples = 16;
-        n8aoPass.configuration.denoiseSamples = 8;
-        n8aoPass.configuration.denoiseRadius = 12;
-        n8aoPass.configuration.denoiseIterations = 2;
+        n8aoPass.configuration.aoSamples = integrated ? 8 : 16;
+        n8aoPass.configuration.denoiseSamples = integrated ? 4 : 8;
+        n8aoPass.configuration.denoiseRadius = integrated ? 10 : 12;
+        n8aoPass.configuration.denoiseIterations = integrated ? 1 : 2;
         n8aoPass.configuration.aoRadius = 0.72;
         n8aoPass.configuration.distanceFalloff = 1.0;
         n8aoPass.configuration.intensity = 2.4;
         n8aoPass.configuration.color = new THREE.Color(0x0b0e14);
         n8aoPass.configuration.gammaCorrection = false;
-        n8aoPass.configuration.transparencyAware = true;
+        n8aoPass.configuration.transparencyAware = false;
         composer.addPass(n8aoPass);
 
         // 克制 HDR Bloom（仅高于 1.08 线性亮度的自发光体泛光，白墙和浅色材质不发糊）+ ACES Filmic 色调映射
@@ -141,7 +159,7 @@ export class PostFXPipeline {
           luminanceSmoothing: 0.22,
           intensity: 0.42,
           radius: 0.62,
-          levels: 6,
+          levels: integrated ? 4 : 6,
         });
         const toneMappingEffect = new ToneMappingEffect({
           mode: ToneMappingMode.ACES_FILMIC,
@@ -151,7 +169,7 @@ export class PostFXPipeline {
 
         // 在 ToneMapping 后的边缘做 SMAA 抗锯齿，作为高画质尾 Pass 自动编码 sRGB 输出到屏幕
         const smaaEffect = new SMAAEffect({
-          preset: SMAAPreset.MEDIUM,
+          preset: integrated ? SMAAPreset.LOW : SMAAPreset.MEDIUM,
         });
         const smaaPass = new EffectPass(camera, smaaEffect);
         smaaPass.renderToScreen = true;

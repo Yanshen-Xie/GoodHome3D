@@ -1044,13 +1044,14 @@ export function buildOutdoorFoliage(
     template: { trunkGeo: THREE.BufferGeometry; leafGeo: THREE.BufferGeometry },
     leafMat: THREE.MeshStandardMaterial,
     treeInfo: { name: string; category: string; func: string },
+    castShadow: boolean,
   ) => {
     if (!items.length) return;
     const trunks = new THREE.InstancedMesh(template.trunkGeo, barkMat, items.length);
     const canopies = new THREE.InstancedMesh(template.leafGeo, leafMat, items.length);
-    trunks.castShadow = true;
+    trunks.castShadow = castShadow;
     trunks.receiveShadow = true;
-    canopies.castShadow = true;
+    canopies.castShadow = castShadow;
     canopies.receiveShadow = true;
 
     items.forEach((it, i) => {
@@ -1072,12 +1073,29 @@ export function buildOutdoorFoliage(
     group.add(trunks, canopies);
   };
 
+  // 仅庭院与近景（<=26m，位于太阳阴影视锥内）乔木投射阴影；远景背景林带关闭无效阴影绘制，节省十余万阴影面
+  const mountTreeSplit = (
+    items: TreePlacement[],
+    template: { trunkGeo: THREE.BufferGeometry; leafGeo: THREE.BufferGeometry },
+    leafMat: THREE.MeshStandardMaterial,
+    treeInfo: { name: string; category: string; func: string },
+  ) => {
+    const near: TreePlacement[] = [];
+    const far: TreePlacement[] = [];
+    for (const it of items) {
+      if (it.yard || Math.hypot(it.x, it.z) <= 26) near.push(it);
+      else far.push(it);
+    }
+    mountTreeInstanced(near, template, leafMat, treeInfo, true);
+    mountTreeInstanced(far, template, leafMat, treeInfo, false);
+  };
+
   const broadInfo = { name: '庭院乔木（香樟）', category: '室外环境', func: '夏季遮阳降温；吸收噪声与粉尘，改善微气候' };
   const coniferInfo = { name: '庭院乔木（罗汉松）', category: '室外环境', func: '常绿景观乔木，夏季遮阳降噪，四季保持庭院绿意' };
-  mountTreeInstanced(broadBuckets[0], broadTemplates[0], broadLeafMat, broadInfo);
-  mountTreeInstanced(broadBuckets[1], broadTemplates[1], broadLeafMat, broadInfo);
-  mountTreeInstanced(coniferBuckets[0], coniferTemplates[0], coniferLeafMat, coniferInfo);
-  mountTreeInstanced(coniferBuckets[1], coniferTemplates[1], coniferLeafMat, coniferInfo);
+  mountTreeSplit(broadBuckets[0], broadTemplates[0], broadLeafMat, broadInfo);
+  mountTreeSplit(broadBuckets[1], broadTemplates[1], broadLeafMat, broadInfo);
+  mountTreeSplit(coniferBuckets[0], coniferTemplates[0], coniferLeafMat, coniferInfo);
+  mountTreeSplit(coniferBuckets[1], coniferTemplates[1], coniferLeafMat, coniferInfo);
 
   // ---- 多层自然灌木（InstancedMesh：11 处院内灌木保留导航占地 + ~35 处邻里与路缘社区灌木，0 额外 Draw Call） ----
   const shrubGeo = buildShrubTemplate(521);

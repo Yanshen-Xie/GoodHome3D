@@ -173,11 +173,29 @@ export async function startApp() {
   const rig = new CameraRig(camera, renderer.domElement, nav, {
     people, registry: devices.registry, openings: house.openings,
     furniture: imported.placed, obstacles: [house.root, furniture.root, devices.root],
-    onSosPress: (id) => safety.triggerSOS(id),
+    onSosPress: (id) => safety.toggleSOS(id, { focusCamera: false }),
   });
   rig.controls.target.set(...VIEWPOINTS[0].target);
   const postfx = new PostFXPipeline(renderer, scene, camera);
-  const mirrorReflections = new MirrorReflections(moduleHost, scene, camera, [house.walls, house.floors, house.roof], postfx.supported, people.player.body);
+  const integratedGpu = postfx.integratedGpu;
+  let renderScale = 1.0;
+  const applyResolution = (high: boolean) => {
+    const maxDpr = integratedGpu ? 1.0 : 1.5;
+    const baseDpr = high ? Math.min(window.devicePixelRatio, maxDpr) : 1;
+    const nextRatio = high ? baseDpr * renderScale : 1;
+    if (Math.abs(renderer.getPixelRatio() - nextRatio) > 0.005) {
+      renderer.setPixelRatio(nextRatio);
+      postfx.setSize(window.innerWidth, window.innerHeight);
+    }
+  };
+  if (integratedGpu) {
+    applyResolution(true);
+    env.sun.shadow.mapSize.set(1024, 1024);
+    env.sun.shadow.map?.dispose();
+    env.sun.shadow.map = null;
+    env.markShadowDirty();
+  }
+  const mirrorReflections = new MirrorReflections(moduleHost, scene, camera, [house.walls, house.floors, house.roof, house.openingsGroup], postfx.supported, people.player.body, integratedGpu);
   lifetime.add(() => mirrorReflections.dispose());
 
   // 楼层显示与剖切：手动剖切高度优先，否则按当前显示的楼层
@@ -187,6 +205,7 @@ export async function startApp() {
   const applySection = () => {
     sectionPlane.constant = manualCut ?? CUT[view];
     setSectionDoubleSide(sectionPlane.constant < 99);
+    env.markShadowDirty();
     for (const listener of viewListeners) listener();
   };
 
@@ -291,14 +310,16 @@ export async function startApp() {
     highQuality: true,
     setQuality(high: boolean) {
       app.highQuality = high;
-      const nextRatio = high ? Math.min(window.devicePixelRatio, 1.5) : 1;
-      const ratioChanged = renderer.getPixelRatio() !== nextRatio;
-      if (ratioChanged) renderer.setPixelRatio(nextRatio);
+      renderScale = 1.0;
+      applyResolution(high);
       postfx.setEnabled(high);
-      if (ratioChanged) postfx.setSize(window.innerWidth, window.innerHeight);
-      env.sun.shadow.mapSize.set(high ? 2048 : 1024, high ? 2048 : 1024);
-      env.sun.shadow.map?.dispose();
-      env.sun.shadow.map = null;
+      const targetShadowSize = high ? (integratedGpu ? 1024 : 2048) : 1024;
+      if (env.sun.shadow.mapSize.x !== targetShadowSize || env.sun.shadow.mapSize.y !== targetShadowSize) {
+        env.sun.shadow.mapSize.set(targetShadowSize, targetShadowSize);
+        env.sun.shadow.map?.dispose();
+        env.sun.shadow.map = null;
+      }
+      env.markShadowDirty();
     },
   };
   selection = new Selection(app);
@@ -331,17 +352,22 @@ export async function startApp() {
   for (const f of imported.failed) app.log('err', `导入模型 ${f.id} 加载失败：${f.error}`);
 
   progress(90, '编译着色器与预热首帧…'); await nextFrame();
-  // 昼夜环境贴图已统一为同尺寸 512 CubeUV 且 sun.castShadow 恒为 true（夜间停更阴影贴图），
-  // 无需多态反复切换销毁着色器缓存；仅临时显隐运行期才首次出现的角色与雨粒做一次精准管线预编译即可。
+  // 昼夜环境贴图已统一为同尺寸 512 CubeUV 且 sun.castShadow 恒为 true（由主循环按脏标记/节流更新阴影贴图）；
+  // 同时预热运行期首次出现的角色、雨粒、洗墙壁灯、夜间窗光以及 DoubleSide 剖切材质，消除首次切楼层/起火/切夜编译卡顿。
   const intruderWasVisible = people.intruder.object.visible;
   const playerWasVisible = people.player.object.visible;
   const rainWasVisible = env.rain.visible;
   const lampPoolsWasVisible = env.lampPools?.visible ?? false;
+  const wallWashWasVisible = env.wallWashPools?.visible ?? false;
   people.intruder.object.visible = true;
   people.player.object.visible = true;
   env.rain.visible = true;
   if (env.lampPools) env.lampPools.visible = true;
+  if (env.wallWashPools) env.wallWashPools.visible = true;
   smart.windowGlow();
+  setSectionDoubleSide(true);
+  postfx.precompile();
+  setSectionDoubleSide(false);
   postfx.precompile();
   await nextFrame();
 
@@ -349,7 +375,13 @@ export async function startApp() {
   people.player.object.visible = playerWasVisible;
   env.rain.visible = rainWasVisible;
   if (env.lampPools) env.lampPools.visible = lampPoolsWasVisible;
+  if (env.wallWashPools) env.wallWashPools.visible = wallWashWasVisible;
+  env.markShadowDirty();
   progress(96, '预热后处理与首帧渲染…'); await nextFrame();
+  if (env.shadowActive) {
+    renderer.shadowMap.needsUpdate = true;
+    env.shadowDirty = false;
+  }
   if (postfx.active) {
     postfx.setTwinMode(false);
     postfx.render(0);
@@ -392,7 +424,7 @@ export async function startApp() {
     selected: selection.selected,
   }));
   scheduler.every('灯光池', () => devices.lightPool.update(camera, sectionPlane.constant));
-  scheduler.every('室内光照联动', () => indoorLighting.updateRoomLights(devices.registry));
+  scheduler.slow('室内光照联动', () => indoorLighting.updateRoomLights(devices.registry));
   scheduler.slow('室内环境模拟', (dt) => stepEnvironment(app, dt));
   for (const t of tabs) scheduler.slow('功能页 ' + t.id, (dt) => t.feature.slowUpdate?.(dt, t.id === app.activeTab));
   scheduler.slow('数据大屏', () => app.dashboard.slowUpdate());
@@ -401,6 +433,9 @@ export async function startApp() {
 
   const timer = new THREE.Clock();
   let frames = 0, fpsTime = 0;
+  let shadowElapsed = 0;
+  let hadVisibleLabels = false;
+  let adaptAccumTime = 0, adaptFrames = 0;
   const fpsEl = byId('fps');
   const fpsHistory: number[] = [];
   let rafId = 0;
@@ -411,32 +446,69 @@ export async function startApp() {
   }
   function frame() {
     const raw = timer.getDelta();
-    const dt = Math.min(raw, 0.05); // 动画步长最多 0.05 秒，卡顿后物体不会一下跳太远
-    scheduler.tick(dt);
+    // 有界子步积分：低帧率时避免模拟时间慢于真实时间，同时每步仍 ≤0.05s 保证碰撞和寻路稳定
+    const simDelta = Math.min(raw, 0.2);
+    let remaining = simDelta;
+    while (remaining > 1e-6) {
+      const step = Math.min(remaining, 0.05);
+      scheduler.tick(step);
+      remaining -= step;
+    }
+    const renderDt = Math.min(raw, 0.05);
     // 被剖切掉的楼层标签（以及只看二层时的一层标签）隐藏；已移出场景的标签顺手从列表里清理
     const cut = sectionPlane.constant;
     const hideLower = app.view === 1 && app.manualCut === null;
     let kept = 0;
+    let visibleLabelCount = 0;
     for (const l of app.labels) {
       if (!l.parent) continue;
       const hidden = l.position.y > cut + 0.3 || (hideLower && l.position.y < FLOORS[1].y - 0.1);
       const nextOpacity = hidden ? '0' : '';
       if (l.element.style.opacity !== nextOpacity) l.element.style.opacity = nextOpacity;
+      if (l.visible && !hidden) visibleLabelCount++;
       app.labels[kept++] = l;
     }
     app.labels.length = kept;
     const isTwin = !!smart.twin;
+    // 智能阴影调度：仅当太阳/视锥/剖切/画质脏标记置位，或距上次更新 ≥80ms（约 12.5Hz）时重绘阴影贴图
+    shadowElapsed += raw;
+    if (env.shadowActive && !isTwin && (env.shadowDirty || shadowElapsed >= 0.08)) {
+      renderer.shadowMap.needsUpdate = true;
+      env.shadowDirty = false;
+      shadowElapsed = 0;
+    }
     mirrorReflections.update(app.highQuality && !isTwin);
     if (contactShadows) contactShadows.visible = !isTwin;
     postfx.setTwinMode(isTwin);
     postfx.updateForCamera(Math.hypot(camera.position.x, camera.position.y - 2.5, camera.position.z));
-    postfx.render(dt);
-    labelRenderer.render(scene, camera);
+    postfx.render(renderDt);
+    // 无可见标签且上一帧也无可见标签时跳过 CSS2DRenderer 全场景遍历
+    if (visibleLabelCount > 0 || hadVisibleLabels) {
+      labelRenderer.render(scene, camera);
+      hadVisibleLabels = visibleLabelCount > 0;
+    }
     // 帧率按真实时间统计；用限制后的 dt 会在低于 20 FPS 时把帧率算高，也会抹掉卡顿
     const perf = app.perf;
     perf.frames++; perf.seconds += raw;
     if (raw > 0.1) perf.longFrames++;
     perf.worstMs = Math.max(perf.worstMs, raw * 1000);
+    // 集显自适应分辨率：连续 2s 平均帧率偏低时小幅降缩放，流畅后自动恢复
+    if (integratedGpu && app.highQuality) {
+      adaptAccumTime += raw;
+      adaptFrames++;
+      if (adaptAccumTime >= 2.0) {
+        const recentFps = adaptFrames / adaptAccumTime;
+        if (recentFps < 28 && renderScale > 0.75) {
+          renderScale = Math.max(0.75, +(renderScale - 0.1).toFixed(2));
+          applyResolution(true);
+        } else if (recentFps > 44 && renderScale < 1.0) {
+          renderScale = Math.min(1.0, +(renderScale + 0.1).toFixed(2));
+          applyResolution(true);
+        }
+        adaptAccumTime = 0;
+        adaptFrames = 0;
+      }
+    }
     frames++; fpsTime += raw;
     if (fpsTime >= 1) {
       app.fps = frames / fpsTime;

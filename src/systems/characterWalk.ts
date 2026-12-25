@@ -86,6 +86,15 @@ export class CharacterWalk {
   private readonly direction = new THREE.Vector3();
   private readonly rotation = new THREE.Euler(0, 0, 0, 'YXZ');
   private readonly standPoint = new THREE.Vector3();
+  private readonly tmpVec = new THREE.Vector3();
+  private readonly lastCamPos = new THREE.Vector3(NaN, NaN, NaN);
+  private lastCamYaw = NaN;
+  private lastCamPitch = NaN;
+  private lastCamSit = NaN;
+  private lastCamCut = NaN;
+  private lastCamDoor = NaN;
+  private lastCamTime = 0;
+  private lastCamLimit = 2.55;
   private distance = 0;
   private sitBlend = 0;
   private savedYaw = 0;
@@ -286,7 +295,9 @@ export class CharacterWalk {
     let limit = 1.5;
     for (const device of this.world.registry.byType('sos')) {
       if (device.floor !== this.player.floor) continue;
-      const position = device.module.root.getWorldPosition(new THREE.Vector3());
+      // 仅匹配当前所在房间的求助按钮，避免隔墙误触相邻房间的按钮
+      if (device.room && this.room && device.room !== this.room.id) continue;
+      const position = device.module.root.getWorldPosition(this.tmpVec);
       const distance = Math.hypot(this.player.x - position.x, this.player.z - position.z);
       if (distance < limit) {
         closest = device.id;
@@ -373,7 +384,10 @@ export class CharacterWalk {
       this.yaw = 0;
       this.pitch = this.thirdPerson ? -0.18 : -0.04;
     } else if (code === 'KeyH') {
-      if (this.nearbySosId) this.world.onSosPress?.(this.nearbySosId);
+      if (this.nearbySosId) {
+        this.world.onSosPress?.(this.nearbySosId);
+        this.onChange?.();
+      }
     }
   }
 
@@ -617,12 +631,34 @@ export class CharacterWalk {
       return;
     }
     // 从人物向后检测墙壁、家具和楼板（忽略透明玻璃、窗帘、不可见对象和 noPick 辅助面）。遇遮挡立即收近，离开障碍后缓慢拉远。
+    // 静止且环境未变化时复用上次碰撞距离，避免每帧重复遍历场景做射线检测。
     this.anchor.y -= 0.49 - this.sitBlend * 0.09;
     this.direction.set(0.14, 0, 1).normalize().applyQuaternion(this.camera.quaternion);
-    this.ray.set(this.anchor, this.direction);
-    this.ray.far = 2.8;
-    const hit = this.ray.intersectObjects(this.world.obstacles, true).find((h) => this.isCameraBlocker(h));
-    const limit = hit ? Math.max(0, hit.distance - 0.24) : 2.55;
+    const now = performance.now();
+    const doorRatio = this.nearbyDoor?.door.getOpenRatio() ?? -1;
+    const camDirty =
+      this.anchor.distanceToSquared(this.lastCamPos) > 1e-6 ||
+      Math.abs(this.yaw - this.lastCamYaw) > 1e-4 ||
+      Math.abs(this.pitch - this.lastCamPitch) > 1e-4 ||
+      Math.abs(this.sitBlend - this.lastCamSit) > 1e-4 ||
+      Math.abs(sectionPlane.constant - this.lastCamCut) > 1e-3 ||
+      Math.abs(doorRatio - this.lastCamDoor) > 1e-3 ||
+      now - this.lastCamTime > 250;
+    let limit = this.lastCamLimit;
+    if (camDirty) {
+      this.ray.set(this.anchor, this.direction);
+      this.ray.far = 2.8;
+      const hit = this.ray.intersectObjects(this.world.obstacles, true).find((h) => this.isCameraBlocker(h));
+      limit = hit ? Math.max(0, hit.distance - 0.24) : 2.55;
+      this.lastCamPos.copy(this.anchor);
+      this.lastCamYaw = this.yaw;
+      this.lastCamPitch = this.pitch;
+      this.lastCamSit = this.sitBlend;
+      this.lastCamCut = sectionPlane.constant;
+      this.lastCamDoor = doorRatio;
+      this.lastCamTime = now;
+      this.lastCamLimit = limit;
+    }
     this.distance = Math.min(limit, this.distance + dt * 4);
     p.body.visible = this.distance > 0.55;
     if (!p.body.visible) {
