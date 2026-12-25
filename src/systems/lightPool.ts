@@ -20,6 +20,7 @@ export class LightPool {
   lamps: VirtualLamp[];
   lights: THREE.PointLight[];
   tmp: THREE.Vector3;
+  private readonly activeBuf: VirtualLamp[] = [];
 
   constructor(parent: THREE.Object3D, size = 10) {
     this.lights = [];
@@ -49,8 +50,15 @@ export class LightPool {
   update(camera: THREE.Camera, cutY = Infinity) {
     const cam = camera.position;
     // 只考虑发光且没有被剖切掉的灯；报警、火焰等 priority 高的优先
-    const active = this.lamps.filter((l) => l.intensity > 0.01 && l.position.y < cutY + 0.2);
-    for (const l of active) l._score = l.position.distanceToSquared(cam) - l.priority * 1e4;
+    const active = this.activeBuf;
+    active.length = 0;
+    for (let i = 0; i < this.lamps.length; i++) {
+      const l = this.lamps[i];
+      if (l.intensity > 0.01 && l.position.y < cutY + 0.2) {
+        l._score = l.position.distanceToSquared(cam) - l.priority * 1e4;
+        active.push(l);
+      }
+    }
     active.sort((a, b) => (a._score ?? 0) - (b._score ?? 0));
     this.lights.forEach((real, i) => {
       const l = active[i];

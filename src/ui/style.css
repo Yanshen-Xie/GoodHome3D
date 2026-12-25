@@ -1,8 +1,8 @@
 :root {
-  /* 浅色磨砂玻璃 · 现代建筑展陈风设计变量 */
-  --bg: rgba(255, 255, 255, 0.78);
-  --bg-strong: rgba(255, 255, 255, 0.9);
-  --bg2: rgba(241, 245, 249, 0.76);
+  /* 浅色半透明展陈风设计变量（避免高频 WebGL 画布上的 backdrop-filter 合成回读掉帧） */
+  --bg: rgba(255, 255, 255, 0.90);
+  --bg-strong: rgba(255, 255, 255, 0.95);
+  --bg2: rgba(241, 245, 249, 0.90);
   --bg-hover: rgba(226, 232, 240, 0.72);
   --line: rgba(15, 23, 42, 0.09);
   --line-strong: rgba(15, 23, 42, 0.16);
@@ -150,8 +150,6 @@ html, body {
   background: var(--bg);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06), inset 0 -1px 0 rgba(255, 255, 255, 0.5);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
   z-index: 10;
   overflow: hidden;
 }
@@ -251,8 +249,6 @@ html, body {
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
   z-index: 5;
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
 }
@@ -285,10 +281,8 @@ body.panel-collapsed #left {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px 9px 14px;
-  background: rgba(255, 255, 255, 0.84);
+  background: rgba(255, 255, 255, 0.94);
   border-bottom: 1px solid var(--line);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   border-radius: var(--radius) var(--radius) 0 0;
 }
 .left-title {
@@ -343,8 +337,6 @@ body.panel-collapsed #left {
   font-weight: 600;
   cursor: pointer;
   box-shadow: var(--shadow-sm);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
   opacity: 0;
   pointer-events: none;
   transform: translateX(-10px);
@@ -764,8 +756,6 @@ select:hover { border-color: var(--line-strong); }
   padding: 13px 14px;
   z-index: 5;
   display: none;
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
 }
 #info.show { display: block; animation: cardIn 0.18s ease; }
 @keyframes cardIn { from { opacity: 0; transform: translateY(-6px); } }
@@ -812,8 +802,6 @@ select:hover { border-color: var(--line-strong); }
   border: 1px solid var(--glass-edge);
   border-radius: 14px;
   box-shadow: var(--shadow-sm);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
   min-height: 44px;
 }
 
@@ -865,8 +853,6 @@ select:hover { border-color: var(--line-strong); }
   border: 1px solid var(--glass-edge);
   border-radius: 12px;
   box-shadow: var(--shadow);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
   z-index: 8;
 }
 .views-popover.show { display: grid; animation: cardIn 0.14s ease; }
@@ -931,8 +917,6 @@ select:hover { border-color: var(--line-strong); }
   border: 1px solid var(--glass-edge);
   border-radius: 12px;
   box-shadow: var(--shadow-sm);
-  backdrop-filter: var(--blur);
-  -webkit-backdrop-filter: var(--blur);
   padding: 8px 12px;
   z-index: 5;
   display: none;
@@ -962,7 +946,6 @@ select:hover { border-color: var(--line-strong); }
   border-radius: 999px;
   font-size: 12.5px;
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.25);
-  backdrop-filter: blur(12px);
   animation: fadein 0.22s ease;
 }
 #toast div.alarm { background: rgba(220, 38, 38, 0.94); font-weight: 600; }
@@ -1121,7 +1104,7 @@ body.dash-on #left-toggle,
 body.dash-on #info,
 body.dash-on #legend { display: none !important; }
 body.dash-on #topbar {
-  background: rgba(15, 23, 42, 0.84);
+  background: rgba(15, 23, 42, 0.92);
   border-bottom-color: rgba(148, 163, 184, 0.16);
   color: #f8fafc;
 }
@@ -1139,7 +1122,7 @@ body.dash-on #fps { background: rgba(255, 255, 255, 0.08); color: #94a3b8; }
 body.dash-on #views,
 body.dash-on #timebar,
 body.dash-on .views-popover {
-  background: rgba(15, 23, 38, 0.82);
+  background: rgba(15, 23, 38, 0.90);
   border-color: rgba(148, 197, 255, 0.18);
   color: #e2e8f0;
 }
@@ -1170,13 +1153,11 @@ body.dash-on #timebar select { background: rgba(255, 255, 255, 0.08); border-col
 .dash-col::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 999px; }
 
 .dash-card {
-  background: rgba(15, 23, 38, 0.78);
+  background: rgba(15, 23, 38, 0.88);
   border: 1px solid rgba(148, 197, 255, 0.16);
   border-radius: 13px;
   padding: 10px 12px;
   color: #e2e8f0;
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
   box-shadow: 0 12px 28px -8px rgba(2, 6, 23, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 .dash-title {
@@ -1212,15 +1193,13 @@ body.dash-on #timebar select { background: rgba(255, 255, 255, 0.08); border-col
   pointer-events: auto;
 }
 .dash-kpi-item {
-  background: rgba(15, 23, 38, 0.78);
+  background: rgba(15, 23, 38, 0.88);
   border: 1px solid rgba(148, 197, 255, 0.16);
   border-radius: 11px;
   padding: 6px 11px;
   min-width: 84px;
   text-align: center;
   color: #f8fafc;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: 0 8px 20px -6px rgba(2, 6, 23, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .dash-kpi .k { font-size: 10.5px; color: #94a3b8; white-space: nowrap; }

@@ -76,12 +76,18 @@ await page.keyboard.down('KeyW'); await page.waitForTimeout(2500); await page.ke
 const xWall = await page.evaluate(() => app.camera.position.x);
 ok(`漫游碰撞：被东墙挡住（x = ${xWall.toFixed(2)}）`, xWall < 2.9);
 await page.evaluate(() => { app.rig.walk.place(-2.3, -1.5, 0, 0); });
-await page.keyboard.down('KeyW'); await page.waitForTimeout(2600); await page.keyboard.up('KeyW');
+await page.keyboard.down('KeyW');
+await page.waitForFunction(() => app.rig.walk.player.z <= -4.85 && app.rig.walk.ground >= 1.55, null, { timeout: 8000 }).catch(() => {});
+await page.keyboard.up('KeyW');
 await page.evaluate(() => { app.rig.walk.yaw = -Math.PI / 2; });
-await page.keyboard.down('KeyW'); await page.waitForTimeout(900); await page.keyboard.up('KeyW');
+await page.keyboard.down('KeyW');
+await page.waitForFunction(() => app.rig.walk.player.x >= -1.16, null, { timeout: 4000 }).catch(() => {});
+await page.keyboard.up('KeyW');
 await page.evaluate(() => { app.rig.walk.yaw = Math.PI; });
-await page.keyboard.down('KeyW'); await page.waitForTimeout(2800); await page.keyboard.up('KeyW');
-await page.waitForTimeout(400);
+await page.keyboard.down('KeyW');
+await page.waitForFunction(() => Math.abs(app.rig.walk.ground - 3.2) < 0.05 && app.rig.walk.player.z >= -1.9, null, { timeout: 8000 }).catch(() => {});
+await page.keyboard.up('KeyW');
+await page.waitForTimeout(250);
 const y = await page.evaluate(() => app.rig.walk.ground);
 ok(`漫游沿楼梯走上二楼（脚下高度 ${y.toFixed(2)} m）`, Math.abs(y - 3.2) < 0.01);
 await page.keyboard.press('Escape');
@@ -136,7 +142,11 @@ await page.keyboard.press('KeyV');
 await page.locator('#walkHelp button', { hasText: '三人布艺沙发' }).click({ timeout: 3000 });
 await page.keyboard.press('KeyR');
 await page.keyboard.press('KeyC');
-await page.waitForTimeout(1500);
+await page.waitForFunction(() => {
+  const p = app.people.player, registry = app.devices.registry;
+  return p.body.visible && p.pose === 'sit' && registry.getPower('tv').isOn() &&
+    registry.getCurtain('curtain-living').getOpenRatio() < 0.05;
+}, null, { timeout: 5000 }).catch(() => {});
 ok('沙发就座、播放客厅电视、合上窗帘', await page.evaluate(() => {
   const p = app.people.player, registry = app.devices.registry;
   return p.body.visible && p.pose === 'sit' && registry.getPower('tv').isOn() &&
@@ -159,10 +169,10 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(250);
 await page.keyboard.press('KeyG');
-await page.waitForTimeout(1200);
+await page.waitForFunction(() => app.openings.get('door-elder').getOpenRatio() > 0.85, null, { timeout: 4000 }).catch(() => {});
 const doorOpened = await page.evaluate(() => app.openings.get('door-elder').getOpenRatio() > 0.85);
 await page.keyboard.press('KeyG');
-await page.waitForTimeout(1200);
+await page.waitForFunction(() => !app.openings.get('door-elder').isOpen() && app.openings.get('door-elder').getOpenRatio() < 0.15, null, { timeout: 4000 }).catch(() => {});
 const doorClosed = await page.evaluate(() => !app.openings.get('door-elder').isOpen() && app.openings.get('door-elder').getOpenRatio() < 0.15);
 ok('漫游靠近房门按 G 随手开关门', doorOpened && doorClosed);
 
@@ -189,6 +199,137 @@ ok('漫游电梯口按 T 乘家用电梯上二层', await page.evaluate(() =>
   Math.abs(app.rig.walk.ground - 3.2) < 0.05 &&
   app.devices.registry.getElevator('elevator').getCurrentFloor() === 1
 ));
+
+// 11. SOS 求助漫游回归测试：两个 SOS 按钮触发/取消不退出漫游，切换按钮正常，安全面板仍保留自动定位
+await page.click('.reset-btn');
+await page.waitForTimeout(500);
+await page.click('#views button.walk');
+await page.waitForTimeout(250);
+// 11a. 老人房床头 SOS（键盘 H 触发与取消，第三人称保持漫游/位置/楼层/朝向）
+await page.evaluate(() => app.rig.walk.place(6.35, 2.55, 0, -0.7));
+await page.waitForTimeout(250);
+const elderBefore = await page.evaluate(() => ({
+  mode: app.rig.mode,
+  third: app.rig.walk.thirdPerson,
+  floor: app.rig.walk.player.floor,
+  x: app.rig.walk.player.x,
+  z: app.rig.walk.player.z,
+  yaw: app.rig.walk.yaw,
+  sosLabel: app.rig.walk.sosLabel,
+}));
+await page.keyboard.press('KeyH');
+await page.waitForTimeout(300);
+const elderActive = await page.evaluate(() => ({
+  mode: app.rig.mode,
+  third: app.rig.walk.thirdPerson,
+  floor: app.rig.walk.player.floor,
+  x: app.rig.walk.player.x,
+  z: app.rig.walk.player.z,
+  yaw: app.rig.walk.yaw,
+  sosId: app.features.safety.sos?.id ?? null,
+  btnActive: app.devices.registry.getSos('sos-elder').isActive(),
+  alarmActive: app.devices.registry.getFireAlarm('strobe-elder').isActive(),
+  sosLabel: app.rig.walk.sosLabel,
+  hasLabel: !!app.features.safety.sosLabel?.parent,
+}));
+await page.keyboard.press('KeyH');
+await page.waitForTimeout(300);
+const elderCanceled = await page.evaluate(() => ({
+  mode: app.rig.mode,
+  third: app.rig.walk.thirdPerson,
+  sosId: app.features.safety.sos?.id ?? null,
+  btnActive: app.devices.registry.getSos('sos-elder').isActive(),
+  alarmActive: app.devices.registry.getFireAlarm('strobe-elder').isActive(),
+  status: app.devices.registry.getStatus('sos-elder'),
+  sosLabel: app.rig.walk.sosLabel,
+  hasLabel: !!app.features.safety.sosLabel?.parent,
+}));
+ok(
+  '漫游老人房床头按 H 触发/取消 SOS 且保持漫游状态',
+  elderBefore.sosLabel.includes('按下求助') &&
+  elderActive.mode === 'walk' && elderActive.third === elderBefore.third &&
+  elderActive.floor === elderBefore.floor && Math.hypot(elderActive.x - elderBefore.x, elderActive.z - elderBefore.z) < 0.02 &&
+  Math.abs(elderActive.yaw - elderBefore.yaw) < 0.02 &&
+  elderActive.sosId === 'sos-elder' && elderActive.btnActive && elderActive.alarmActive && elderActive.hasLabel &&
+  elderActive.sosLabel.includes('取消求助') &&
+  elderCanceled.mode === 'walk' && elderCanceled.third === elderBefore.third &&
+  elderCanceled.sosId === null && !elderCanceled.btnActive && !elderCanceled.alarmActive &&
+  elderCanceled.status === 'normal' && !elderCanceled.hasLabel && elderCanceled.sosLabel.includes('按下求助'),
+);
+
+// 11b. 卫生间 SOS（第一人称下用 #walkHelp 快捷按钮触发与取消，保持第一人称漫游）
+await page.keyboard.press('KeyV');
+await page.evaluate(() => app.rig.walk.place(6.2, 0.55, 0, Math.PI));
+await page.waitForTimeout(250);
+const bathBtn = page.locator('#walkHelp button', { hasText: '卫生间' });
+await bathBtn.click({ timeout: 3000 });
+await page.waitForTimeout(300);
+const bathActive = await page.evaluate(() => ({
+  mode: app.rig.mode,
+  third: app.rig.walk.thirdPerson,
+  sosId: app.features.safety.sos?.id ?? null,
+  btnActive: app.devices.registry.getSos('sos-bath').isActive(),
+  sosLabel: app.rig.walk.sosLabel,
+}));
+await bathBtn.click({ timeout: 3000 });
+await page.waitForTimeout(300);
+const bathCanceled = await page.evaluate(() => ({
+  mode: app.rig.mode,
+  third: app.rig.walk.thirdPerson,
+  sosId: app.features.safety.sos?.id ?? null,
+  btnActive: app.devices.registry.getSos('sos-bath').isActive(),
+  status: app.devices.registry.getStatus('sos-bath'),
+  sosLabel: app.rig.walk.sosLabel,
+}));
+ok(
+  '第一人称卫生间快捷按钮触发/取消 SOS 且保持漫游视角',
+  bathActive.mode === 'walk' && !bathActive.third && bathActive.sosId === 'sos-bath' && bathActive.btnActive &&
+  bathActive.sosLabel.includes('取消求助') &&
+  bathCanceled.mode === 'walk' && !bathCanceled.third && bathCanceled.sosId === null && !bathCanceled.btnActive &&
+  bathCanceled.status === 'normal' && bathCanceled.sosLabel.includes('按下求助'),
+);
+
+// 11c. 触发老人房 SOS 后不取消、直接靠近卫生间按 H 切换求助按钮，再全局复位
+await page.evaluate(() => app.rig.walk.place(6.35, 2.55, 0, -0.7));
+await page.waitForTimeout(200);
+await page.keyboard.press('KeyH');
+await page.waitForTimeout(200);
+await page.evaluate(() => app.rig.walk.place(6.2, 0.55, 0, Math.PI));
+await page.waitForTimeout(200);
+await page.keyboard.press('KeyH');
+await page.waitForTimeout(250);
+const switchedOk = await page.evaluate(() =>
+  app.rig.mode === 'walk' &&
+  app.features.safety.sos?.id === 'sos-bath' &&
+  !app.devices.registry.getSos('sos-elder').isActive() &&
+  app.devices.registry.getStatus('sos-elder') === 'normal' &&
+  app.devices.registry.getSos('sos-bath').isActive()
+);
+await page.click('.reset-btn');
+await page.waitForTimeout(400);
+const resetAfterSos = await page.evaluate(() =>
+  app.rig.mode === 'orbit' && !app.features.safety.sos &&
+  !app.devices.registry.getSos('sos-elder').isActive() &&
+  !app.devices.registry.getSos('sos-bath').isActive() &&
+  !app.devices.registry.getFireAlarm('strobe-elder').isActive()
+);
+ok('漫游切换两个 SOS 按钮状态正确且全局复位彻底', switchedOk && resetAfterSos);
+
+// 11d. 安全面板触发 SOS 保留原有自动切一层 + flyTo 视角定位功能
+await page.click('#tabs button:has-text("安全耐久")');
+await page.click('.panel-safety .subtab:has-text("适老安全")');
+await page.evaluate(() => { app.viewFloor('all'); app.rig.flyTo([24, 16, 28], [0, 3, 0], 0.05); });
+await page.waitForTimeout(200);
+await page.click('.panel-safety button:has-text("老人房床头呼叫")');
+await page.waitForTimeout(1000);
+const panelSosOk = await page.evaluate(() =>
+  app.view === 0 && app.features.safety.sos?.id === 'sos-elder' &&
+  Math.hypot(app.camera.position.x - 1.65, app.camera.position.z - 8.25) < 2.0
+);
+await page.click('.panel-safety button:has-text("取消呼叫")');
+await page.waitForTimeout(250);
+ok('安全面板触发 SOS 保留自动视角定位且取消正常', panelSosOk && await page.evaluate(() => !app.features.safety.sos && !app.devices.registry.getSos('sos-elder').isActive()));
+
 await page.click('.reset-btn');
 await page.waitForTimeout(600);
 ok('无页面错误', errors.length === 0);

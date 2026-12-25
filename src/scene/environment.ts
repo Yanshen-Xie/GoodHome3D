@@ -222,6 +222,8 @@ export class Environment {
   scene: THREE.Scene;
   shadowCenter: THREE.Vector3;
   shadowHalf: number;
+  shadowDirty = true;
+  shadowActive = true;
   sky: Sky;
   state: { hour: number; day: number; weather: WeatherKind };
   streetLamps: THREE.MeshStandardMaterial[] = [];
@@ -1263,6 +1265,8 @@ export class Environment {
     this.scene.add(this.rain);
   }
 
+  markShadowDirty() { this.shadowDirty = true; }
+
   /** 设置时间（小时，可带小数）、日期（一年中第几天）、天气 */
   set(hour: number, day: number, weather: WeatherKind) {
     this.state = { hour, day, weather };
@@ -1282,13 +1286,13 @@ export class Environment {
     this.sun.target.updateMatrixWorld();
     this.sun.intensity = 3.55 * dayFactor * w.sun;
     this.sun.color.setRGB(1.0, 0.60 + 0.36 * warm, 0.32 + 0.57 * warm);
-    // 保持 sun.castShadow 恒为 true 避免昼夜切换引起全场景着色器重编译，夜间改为停更阴影贴图省 GPU 开销
+    // 保持 sun.castShadow 恒为 true 避免昼夜切换引起全场景着色器重编译；
+    // 改由主循环做智能阴影更新调度（仅脏标记或 12.5Hz 动态节流刷新阴影贴图），大幅降低每帧阴影绘制开销。
     const sunActive = this.sun.intensity > 0.05;
     this.sun.castShadow = true;
-    if (this.renderer.shadowMap.autoUpdate !== sunActive) {
-      this.renderer.shadowMap.autoUpdate = sunActive;
-      if (sunActive) this.renderer.shadowMap.needsUpdate = true;
-    }
+    this.shadowActive = sunActive;
+    this.renderer.shadowMap.autoUpdate = false;
+    if (sunActive) this.shadowDirty = true;
 
     // 压低夜间均质半球光以突出暖色室内透窗与庭院灯火对比，同时保住夜间入侵与车体轮廓可读性；黄昏补入柔和地面暖反弹
     this.hemi.intensity = 0.40 + 0.34 * dayFactor * (0.55 + 0.45 * w.sun);
@@ -1376,7 +1380,7 @@ export class Environment {
 
   /** 根据相机距离与焦点动态收紧太阳阴影视锥（鸟瞰 ±18m，室内近景/漫游收紧至 ±8.5m，并按阴影纹素量化防抖） */
   updateShadowFrustum(camera: THREE.Camera, focusTarget?: THREE.Vector3) {
-    if (!this.renderer.shadowMap.autoUpdate) return;
+    if (!this.shadowActive) return;
     const camPos = camera.position;
     const distToHouse = Math.hypot(camPos.x, camPos.y - 2.5, camPos.z);
     // 鸟瞰 >=24m 时全覆盖 ±18m；近景 <=10m 时收紧到 ±8.5m，同为 2048 阴影贴图下室内锐度翻倍
@@ -1416,6 +1420,7 @@ export class Environment {
       this.sun.position.copy(this.shadowCenter).addScaledVector(this.sunDir, 60);
       this.sun.target.position.copy(this.shadowCenter);
       this.sun.target.updateMatrixWorld();
+      this.shadowDirty = true;
     }
   }
 
