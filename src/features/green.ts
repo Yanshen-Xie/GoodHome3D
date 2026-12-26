@@ -99,7 +99,7 @@ export class GreenFeature implements EnergyReadout {
   gridInfo: { name: string; category: string; func: string; status: string; data: Record<string, string> };
   irrigateToggle?: Refreshable<HTMLDivElement>;
   lastDraw?: number;
-  lastHour: number;
+  private lastElapsed: number;
   lbl: Record<'pv' | 'inv' | 'bat' | 'home' | 'grid' | 'ev' | 'rain', ReturnType<GreenServices['makeLabel']>>;
   rain: { level: number; collected: number; reused: number; irrigating: boolean; inflow: number; outflow: number };
   rainFlows: { gutter: FlowLine; irrigate: FlowLine; flush: FlowLine };
@@ -115,7 +115,7 @@ export class GreenFeature implements EnergyReadout {
     this.state = { pv: 0, load: 0, soc: 55, battery: 0, grid: 0 };
     this.showFlows = true;
     this.ecoMode = false;
-    this.lastHour = app.clock.hour;
+    this.lastElapsed = app.clock.elapsedHours;
     const s = app.scene;
     // 能量流管线（按设备锚点与外墙线推导）
     const { inverter: inv, battery: bat, distributionPanel: panel, evCharger: ev, rainFilter, sprinklers: sprinklerSpots } = LANDMARKS;
@@ -187,7 +187,7 @@ export class GreenFeature implements EnergyReadout {
     if (ventilation?.isOn()) b.新风 += 0.04 * ventilation.getLevel();
     if (this.app.home.tvOn) b.其他 += 0.12;
     if (h > 17 && h < 19.5) b.热水 += 1.0; // 热泵制热水时段
-    if (this.app.people.list.some((p) => p.activity.includes('做饭'))) b.厨房 += 0.6;
+    if (this.app.people.list.some((p) => p.preparingMeal)) b.厨房 += 0.6;
     if (registry.getPower('ev-charger')?.isOn()) b.充电桩 += 7;
     if (this.rain?.irrigating) b.其他 += 0.4; // 提升泵
     return b;
@@ -430,7 +430,7 @@ export class GreenFeature implements EnergyReadout {
     this.rain.reused = 0;
     this.rain.inflow = 0;
     this.rain.outflow = 0;
-    this.lastHour = this.app.clock.hour;
+    this.lastElapsed = this.app.clock.elapsedHours;
     this.ecoToggle?.refresh();
     this.tankToggle?.refresh();
     this.irrigateToggle?.refresh();
@@ -446,13 +446,12 @@ export class GreenFeature implements EnergyReadout {
   }
 
   slowUpdate(dt: number, active: boolean) {
-    // 模拟时间前进了多少小时（播放时按倍速，暂停时按真实时间）
-    let dh = this.app.clock.hour - this.lastHour;
-    if (dh < 0) dh += 24;
-    if (dh > 2) dh = 0; // 手动拖动时间条时不累计
-    this.lastHour = this.app.clock.hour;
-    this.step(Math.max(dh, dt / 3600));
-    this.stepRain(Math.max(dh, dt / 3600));
+    // 只积分真正播放过的时间。手动选择时刻、恢复初始时间和跨午夜均不改变累计量。
+    const elapsed = this.app.clock.elapsedHours;
+    const hours = Math.max(elapsed - this.lastElapsed, dt / 3600);
+    this.lastElapsed = elapsed;
+    this.step(hours);
+    this.stepRain(hours);
     this.refreshScene();
     if (active) this.rainStats?.refresh();
     if (active) this.stats.refresh();

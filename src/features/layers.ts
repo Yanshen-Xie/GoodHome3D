@@ -149,7 +149,7 @@ export class LayersFeature implements HeatmapControl {
       for (const s of [1, -1]) add(p.x + n.x * s * 0.7, p.z + n.z * s * 0.7, w.floor, 2.0, v);
     }
     const fire = app.home.fireActive;
-    if (fire || app.people.list.some((p) => p.activity.includes('做饭'))) {
+    if (fire || app.people.list.some((p) => p.preparingMeal)) {
       const v = { temp: fire ? 60 : env.rooms.kitchen.temp + 4, rh: env.rooms.kitchen.rh + 10, pm: fire ? 500 : env.rooms.kitchen.pm + 60, co2: 1400, noise: 55 }[metric];
       add(STOVE.x, STOVE.z, STOVE.floor, fire ? 3.5 : 1.6, v);
     }

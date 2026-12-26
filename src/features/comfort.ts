@@ -601,7 +601,10 @@ export class ComfortFeature {
 
   scheme(k: 'A' | 'B' | 'C') {
     const app = this.app;
+    if (app.home.fireActive) { toast('疏散通道保持开启，请先结束火灾演示再对比通风方案'); return; }
     const ventilation = app.devices.registry.getVentilation('fresh-air');
+    // 落地推拉门在通风模型中也算开口，密闭对照必须一并关上。
+    if (k !== 'B') for (const door of app.openings.list('slide')) door.setOpen(false);
     if (k === 'A') { this.setAllWindows(false); ventilation?.setOn(false); }
     if (k === 'B') { this.setAllWindows(true); ventilation?.setOn(false); }
     if (k === 'C') { this.setAllWindows(false); ventilation?.setLevel(2); ventilation?.setOn(true); }
@@ -637,7 +640,6 @@ export class ComfortFeature {
       ],
       animation: false,
     });
-    this.airChart.getChart().resize();
   }
 
   leave() {}
@@ -645,6 +647,8 @@ export class ComfortFeature {
   /** 一键复位：清除无障碍检查结果，收起外遮阳（设备、门窗、时间由主程序统一恢复） */
   reset() {
     this.clearAccess();
+    this.history = { t: [], living: [], co2: [], temp: [] };
+    this.airKey = '';
     if (this.accessResult) this.accessResult.innerHTML = '点击“开始无障碍检查”。';
     if (this.shadingOn) this.setShading(false);
     this.showAir = true;

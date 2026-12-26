@@ -51,6 +51,8 @@ export class SmartFeature {
   leak: { t: number; stage: number } | null = null;
   declare logBox: LogContainer;
   mode: SmartMode;
+  private entryCloseAt: number | null = null;
+  private autoLockAt: number | null = null;
   modeBtns?: Refreshable<HTMLDivElement>;
   private readonly manualLights = new Map<string, { room: string; type: 'light' | 'lamp'; seenOccupied: boolean; lastOccupiedAt: number }>();
   private offManualControl: (() => void) | null = null;
@@ -141,6 +143,11 @@ export class SmartFeature {
   // ================= 场景模式 =================
   setMode(m: SmartMode) {
     const app = this.app, registry = app.devices.registry;
+    if (app.home.fireActive || app.home.fallActive || app.home.sosActive) {
+      this.modeBtns?.refresh();
+      toast('请先结束火灾、跌倒或求助演示，再切换居住模式');
+      return;
+    }
     this.mode = m;
     this.manualLights.clear();
     const dark = app.sunFactor < 0.25 || app.clock.hour < 7 || app.clock.hour > 18.5;
@@ -155,7 +162,7 @@ export class SmartFeature {
     if (m !== 'away') this.bringPeopleHome();
     if (m === 'home') {
       registry.getLock('smart-lock')?.setLocked(false);
-      this.app.later(() => { if (this.mode === 'home') registry.getLock('smart-lock')?.setLocked(true); }, 5000);
+      this.autoLockAt = this.time + 5;
       allLights(false);
       if (dark) {
         for (const [id, brightness, kelvin] of [['light-hall1-w', 0.78, 3600], ['light-living', 0.85, 3200], ['light-dining', 0.75, 3000], ['light-stair', 0.62, 3200]] as const) {
@@ -220,16 +227,34 @@ export class SmartFeature {
     return `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
   }
 
+  resumeDepartureAfterFire() {
+    if (this.mode !== 'away') return false;
+    // 已到安全区的人直接完成离家，其余人从当前位置继续出门。
+    for (const p of this.app.people.list) {
+      if (p.mode !== 'evacuate' || p.path.length || p.onArrive) continue;
+      p.object.visible = false;
+      p.mode = 'stop';
+      p.running = false;
+      p.activity = '不在家';
+    }
+    this.sendPeopleOut();
+    return true;
+  }
+
   sendPeopleOut() {
     for (const p of this.app.people.list) {
       if (!p.object.visible) continue;
+      p.path = [];
+      p.onArrive = null;
+      p.running = false;
       p.mode = 'stop'; p.activity = '出门';
       // 走到门外时如果还是"离家"模式就隐藏；中途切换了模式则留在原地，由 bringPeopleHome 叫回
       p.goTo(LANDMARKS.entryApproach.x, LANDMARKS.entryApproach.z, { floor: 0, onArrive: () => { if (this.mode === 'away') { p.object.visible = false; p.activity = '不在家'; } } });
     }
     const entry = this.app.openings.require('door-entry');
-    entry.setOpen(true);
-    this.app.later(() => entry.setOpen(false), 25000);
+    const leaving = this.app.people.list.some(p => p.object.visible);
+    entry.setOpen(leaving);
+    this.entryCloseAt = leaving ? this.time + 25 : null;
   }
 
   bringPeopleHome() {
@@ -242,7 +267,7 @@ export class SmartFeature {
       p.mode = 'stop';
       p.activity = '回家';
       p.goTo(-1.8 + i * 1.2, 2.6, { floor: 0, onArrive: () => { p.mode = 'routine'; p.waitTimer = 3; } });
-      this.app.later(() => entry.setOpen(false), 9000);
+      this.entryCloseAt = this.time + 9;
     });
     for (const p of app.people.list) if (p.mode === 'stop' && p.object.visible && !p.path.length) p.mode = 'routine';
   }
@@ -381,6 +406,7 @@ export class SmartFeature {
   // ================= 燃气泄漏联动 =================
   startGasLeak() {
     const app = this.app;
+    if (app.home.fireActive) { toast('消防联动中，暂不能启动燃气泄漏演示'); return; }
     this.stopGasLeak(true);
     this.gasActive = true; this.gasT = 0; this.gasLevel = 0; this.gasVent = false; this.gasSteps = new Set(); this.gasHistory = [];
     this.gas.start();
@@ -402,12 +428,12 @@ export class SmartFeature {
       cond: () => this.gasLevel >= (gasSensor?.getFaultThreshold?.() ?? 20),
       run: () => {
         this.gasAlarm = true;
-        registry.getFireAlarm('strobe-kitchen')?.activate();
+        registry.getFireAlarm('strobe-kitchen')?.activate('gas');
         toast('⚠ 燃气泄漏报警：厨房', 'alarm', 3500);
         this.logBox.add(this.clock(), `浓度达到 ${this.gasLevel.toFixed(0)}%LEL，声光报警，推送家属手机`, 'err');
       },
     });
-    once('valve', { cond: () => this.gasSteps.has('alarm') && T > this.alarmAt(), run: () => { registry.getValve('gas-valve')?.setOpen(false); registry.setStatus('gas-valve', 'warning'); this.logBox.add(this.clock(), '联动 1：电动阀门切断燃气', 'warn'); } });
+    once('valve', { cond: () => this.gasSteps.has('alarm') && T > this.alarmAt(), run: () => { registry.getValve('gas-valve')?.setInterlock('leak', true); this.logBox.add(this.clock(), '联动 1：电动阀门切断燃气', 'warn'); } });
     once('window', {
       cond: () => this.gasSteps.has('valve') && T > this.alarmAt() + 1.5,
       run: () => {
@@ -422,7 +448,7 @@ export class SmartFeature {
       run: () => {
         gasSensor?.setValue(0);
         this.gasAlarm = false;
-        registry.getFireAlarm('strobe-kitchen')?.deactivate();
+        registry.getFireAlarm('strobe-kitchen')?.deactivate('gas');
         this.gas.stop();
         this.logBox.add(this.clock(), '燃气浓度恢复正常，报警解除；阀门保持关闭，等待人工检修', 'ok');
         toast('燃气浓度已恢复正常');
@@ -437,10 +463,17 @@ export class SmartFeature {
     const app = this.app;
     this.gasActive = false; this.gasAlarm = false; this.gasVent = false; this.alarmTime = null;
     this.gas.clear();
+    this.gasLevel = this.gasT = 0;
+    this.gasHistory = [];
+    this.gasChart?._chart?.clear();
     app.devices.registry.getGasSensor('gas-detector')?.setValue(0);
-    app.devices.registry.setStatus('gas-valve', 'normal');
-    app.devices.registry.getValve('gas-valve')?.setOpen(true);
-    app.devices.registry.getFireAlarm('strobe-kitchen')?.deactivate();
+    app.devices.registry.getValve('gas-valve')?.setInterlock('leak', false);
+    if (this.mode !== 'away') app.devices.registry.getValve('gas-valve')?.setOpen(true);
+    app.devices.registry.getFireAlarm('strobe-kitchen')?.deactivate('gas');
+    if (app.home.fireActive) {
+      if (!silent) toast('燃气报警已复位，消防联动仍保持关阀');
+      return;
+    }
     if (!silent) { for (const id of ['w-kitchen-e', 'w-kitchen-n']) app.openings.require(id).setOpen(false); this.logBox.add(this.clock(), '燃气系统检修完成，复位', 'ok'); }
   }
 
@@ -519,6 +552,7 @@ export class SmartFeature {
   // ================= 空气质量联动 =================
   startHaze() {
     const app = this.app, env = app.envModel;
+    if (app.home.fireActive) { toast('正在疏散，请先结束火灾演示再模拟雾霾'); return; }
     env.haze = 1;
     app.setTime(app.clock.hour);
     for (const w of app.openings.list('window')) w.setOpen(true);
@@ -530,7 +564,7 @@ export class SmartFeature {
 
   hazeControl() {
     const app = this.app, env = app.envModel;
-    if (!this.hazeWatch) return;
+    if (!this.hazeWatch || app.home.fireActive) return;
     const worst = Math.max(...ROOMS.map((r) => env.rooms[r.id].pm));
     if (!this.hazeActed && worst > 60) {
       this.hazeActed = true;
@@ -630,6 +664,12 @@ export class SmartFeature {
 
   simulateFault() {
     const app = this.app;
+    // 面板只有一个维修工单入口。修复当前故障之前不允许覆盖它。
+    if (this.faultId) {
+      toast('已有设备故障，请先派单维修');
+      return;
+    }
+    if (app.home.fireActive) { toast('消防联动中，请先完成疏散演示'); return; }
     const registry = app.devices.registry;
     const candidates = ['heatpump', 'fresh-air', 'inverter', 'distribution', 'ac-master', 'elevator'];
     const id = candidates[Math.floor(Math.random() * candidates.length)];
@@ -643,20 +683,21 @@ export class SmartFeature {
       inverter: ['直流侧绝缘阻抗低（PV2 组串）', '发电功率下降 35%'],
       distribution: ['厨房回路漏电流 28mA（接近 30mA 保护值）', '建议检查厨房电器插座'],
       'ac-master': ['室外机通信故障（E6）', '空调停止运行'],
-      elevator: ['轿厢门锁回路异常，电梯停在 1 层', '已自动停梯，禁止使用，老人上下楼请走楼梯（有人陪同）'],
+      elevator: ['轿厢门锁回路异常，已在最近楼层停梯', '已自动停梯，禁止使用，老人上下楼请走楼梯（有人陪同）'],
     };
     const faults = faultTable[id];
     this.setTwin(true);
     registry.setStatus(id, 'fault');
     registry.mergeInfoData(id, { 故障: faults[0], 影响: faults[1] });
     info.maintain = '上次维保：2026-05-12；本次故障已自动生成维修工单 #' + (1000 + Math.floor(Math.random() * 9000));
-    this.faultOriginalControls ??= info.controls;
+    this.faultOriginalControls = info.controls;
     info.controls = [{ type: 'button', label: '派单维修（修复）', onClick: () => this.repair(id) }];
     this.faultId = id;
     this.logBox.add(this.clock(), `【故障】${info.name}：${faults[0]}`, 'err');
     this.logBox.add('', '　- 系统已自动定位故障设备并生成维修工单，其余构件透明化显示');
     toast('⚠ 设备故障：' + info.name, 'alarm', 3500);
     this.app.later(() => {
+      if (this.faultId !== id || !this.twin || app.home.fireActive) return;
       app.selection.selectDevice(id, false);
       const p = module.root.getWorldPosition(new THREE.Vector3());
       app.flyTo([p.x + 3.8, p.y + 4.2, p.z + 4.8], [p.x, p.y + 0.6, p.z], 0.8); // 镜头飞到故障设备近景
@@ -664,7 +705,7 @@ export class SmartFeature {
   }
 
   repair(id: string | null = this.faultId) {
-    if (!id) return;
+    if (!id || this.faultId !== id) return;
     const registry = this.app.devices.registry;
     const module = registry.getModule(id);
     if (!module) return;
@@ -732,7 +773,7 @@ export class SmartFeature {
   }
 
   drawGasChart() {
-    if (!this.gasChart || this.gasChart.offsetWidth === 0 || !this.gasHistory.length) return;
+    if (!this.gasHistory.length || !this.gasChart || this.gasChart.offsetWidth === 0) return;
     this.gasChart.getChart().setOption({
       ...chartBase,
       title: { text: '厨房燃气浓度（%LEL）', textStyle: { fontSize: 12 }, left: 0, top: 0 },
@@ -744,7 +785,6 @@ export class SmartFeature {
         markLine: { symbol: 'none', data: [{ yAxis: 10, label: { formatter: '预警 10', position: 'insideEndTop' } }, { yAxis: 20, label: { formatter: '报警 20', position: 'insideEndTop' } }], lineStyle: { color: '#d64541', type: 'dashed' } } }],
       animation: false,
     });
-    this.gasChart.getChart().resize();
   }
 
   renderDevList() {
@@ -776,6 +816,7 @@ export class SmartFeature {
 
   /** 一键复位：结束燃气、漏水、雾霾、故障和数字孪生演示，回到自动感应模式，清空记录 */
   reset() {
+    this.entryCloseAt = this.autoLockAt = null;
     this.stopGasLeak(true);
     if (this.leak) this.stopLeak();
     if (this.app.envModel.haze || this.hazeWatch) this.stopHaze();
@@ -796,6 +837,17 @@ export class SmartFeature {
 
   update(dt: number, _active: boolean) {
     this.time += dt;
+    // 消防期间推迟关门、上锁，解除后补做。再次回家时以最新的期限为准。
+    if (!this.app.home.fireActive) {
+      if (this.entryCloseAt !== null && this.time >= this.entryCloseAt) {
+        this.entryCloseAt = null;
+        this.app.openings.require('door-entry').setOpen(false);
+      }
+      if (this.autoLockAt !== null && this.time >= this.autoLockAt) {
+        this.autoLockAt = null;
+        this.app.devices.registry.getLock('smart-lock')?.setLocked(true);
+      }
+    }
     const actualTvOn = !!this.app.devices.registry.getPower('tv')?.isOn();
     if (actualTvOn !== this.tvOn) {
       this.tvOn = actualTvOn;
@@ -827,7 +879,7 @@ export class SmartFeature {
   }
 
   slowUpdate(_dt: number, active: boolean) {
-    if (this.mode === 'auto' || this.mode === 'home') this.presenceControl();
+    if (!this.app.home.fireActive && (this.mode === 'auto' || this.mode === 'home')) this.presenceControl();
     this.hazeControl();
     this.rainControl();
     this.windowGlow();

@@ -24,6 +24,8 @@ export interface SunState {
 }
 
 export interface ClockState {
+  /** 仅随播放推进的累计模拟小时数，调时、复位和跨日不会引起跳变。 */
+  readonly elapsedHours: number;
   readonly hour: number;
   readonly day: number;
   readonly weather: Weather;
@@ -129,6 +131,8 @@ export interface FeatureServices {
   log(level: LogLevel, text: string): void;
   /** 延时执行；应用销毁后不会再触发（功能页不直接用 setTimeout） */
   later(fn: () => void, ms: number): void;
+  /** 灭火后若仍为离家模式，恢复出门安排并接管居民路线。 */
+  resumeDepartureAfterFire(): boolean;
 
   readonly devices: DeviceServices;
   readonly openings: OpeningsService;
@@ -156,11 +160,11 @@ export type OverviewServices = Pick<FeatureServices,
 
 export type SafetyServices = Pick<FeatureServices,
   'scene' | 'makeLabel' | 'view' | 'manualCut' | 'viewFloor' | 'setCut' | 'flyTo' | 'clock' | 'setTime' | 'log' | 'later'
-  | 'devices' | 'openings' | 'people' | 'nav' | 'envModel' | 'selection' | 'outdoor'>;
+  | 'devices' | 'openings' | 'people' | 'nav' | 'envModel' | 'selection' | 'outdoor' | 'resumeDepartureAfterFire'>;
 
 export type ComfortServices = Pick<FeatureServices,
   'scene' | 'makeLabel' | 'viewFloor' | 'flyTo' | 'clock' | 'setTime' | 'setPlaying' | 'onTimeChanged'
-  | 'devices' | 'openings' | 'nav' | 'envModel' | 'heatmap' | 'house' | 'activeTab'>;
+  | 'devices' | 'openings' | 'nav' | 'envModel' | 'heatmap' | 'house' | 'home' | 'activeTab'>;
 
 export type GreenServices = Pick<FeatureServices,
   'scene' | 'makeLabel' | 'viewFloor' | 'flyTo' | 'clock' | 'setTime' | 'setWeather' | 'setPlaying' | 'onTimeChanged'
@@ -168,7 +172,7 @@ export type GreenServices = Pick<FeatureServices,
 
 export type SmartServices = Pick<FeatureServices,
   'scene' | 'viewFloor' | 'flyTo' | 'clock' | 'sunFactor' | 'setTime' | 'setWeather' | 'onTimeChanged' | 'log' | 'later'
-  | 'devices' | 'openings' | 'people' | 'envModel' | 'heatmap' | 'selection' | 'sceneLayers'>;
+  | 'devices' | 'openings' | 'people' | 'envModel' | 'heatmap' | 'selection' | 'sceneLayers' | 'home'>;
 
 export type LayersServices = Pick<FeatureServices,
   'scene' | 'makeLabel' | 'view' | 'viewFloor' | 'manualCut' | 'setCut' | 'onViewChange' | 'flyTo' | 'clock' | 'sun' | 'sunFactor'
