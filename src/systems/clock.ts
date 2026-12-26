@@ -6,6 +6,7 @@ import type { ClockState, SunState, Weather } from '../features/services.js';
 
 export class SimulationClock implements ClockState {
   hour = 10;
+  elapsedHours = 0;
   day = 172;
   weather: Weather = 'sunny';
   playing = false;
@@ -44,9 +45,9 @@ export class SimulationClock implements ClockState {
   /** 播放时按倍速推进模拟时间 */
   advance(dt: number): void {
     if (!this.playing) return;
-    let hour = this.hour + (dt * this.speed) / 3600;
-    if (hour >= 24) hour -= 24;
-    this.setTime(hour);
+    const delta = dt * this.speed / 3600;
+    this.elapsedHours += delta;
+    this.setTime((this.hour + delta) % 24);
   }
 
   onTimeChanged(listener: (hour: number) => void): void {

@@ -90,6 +90,7 @@ export function restoreInitialState(app: ResettableApp, state: InitialState): vo
       mod.root.userData.info = mod.info;
     }
     // 报警类设备先关掉
+    r.getElevator(id)?.reset();
     r.getSos(id)?.deactivate();
     r.getFireAlarm(id)?.deactivate();
     r.getCamera(id)?.setAlert(false);

@@ -178,7 +178,7 @@ export class Selection {
     const table = el('table', { class: 'kv' });
     p.append(table);
     this.dataTable = table;
-    this.refreshData();
+    this.controlsBox = null;
     if (info.controls?.length) {
       const c = el('div', { class: 'controls' });
       const notifyManual = () => {
@@ -192,6 +192,7 @@ export class Selection {
       p.append(c);
       this.controlsBox = c;
     }
+    this.refreshData();
     p.append(el('p', { class: 'info-tip' }, '提示：双击物体可将镜头对准它'));
     p.classList.add('show');
   }
@@ -202,6 +203,17 @@ export class Selection {
     const rows = Object.entries(info.data ?? {});
     const html = rows.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('');
     if (this.dataTable.innerHTML !== html) this.dataTable.innerHTML = html;
+    info.controls?.forEach((ctl, i) => {
+      const element = this.controlsBox?.children[i];
+      if (ctl.type === 'toggle') {
+        const input = element?.querySelector('input');
+        if (input) input.checked = !!ctl.get();
+      }
+      if (ctl.type === 'button' && ctl.isDisabled && element instanceof HTMLButtonElement) {
+        const disabled = ctl.isDisabled();
+        if (disabled !== element.disabled) element.disabled = disabled;
+      }
+    });
     // 状态徽章也可能变化
     const badge = this.panel.querySelector('.badge');
     if (badge && info.status) { badge.className = 'badge ' + info.status; badge.textContent = '● ' + STATUS_TEXT[info.status]; }
