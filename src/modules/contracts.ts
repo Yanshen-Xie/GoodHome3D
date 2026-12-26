@@ -104,11 +104,13 @@ export interface DisplayCapability {
 export interface LockCapability {
   isLocked(): boolean;
   setLocked(locked: boolean): void;
+  setFireRelease(active: boolean): void;
 }
 
 export interface ValveCapability {
   isOpen(): boolean;
   setOpen(open: boolean): void;
+  setInterlock(source: 'fire' | 'leak', active: boolean): void;
 }
 
 export interface SosCapability {
@@ -179,8 +181,9 @@ export interface ScalarSensorCapability {
 
 export interface FireAlarmCapability {
   isActive(): boolean;
-  activate(): void;
-  deactivate(): void;
+  activate(source?: string): void;
+  /** 仅在整屋复位时省略来源，清除全部请求。 */
+  deactivate(source?: string): void;
 }
 
 export interface FireExtinguisherCapability {
@@ -268,6 +271,8 @@ export interface OpeningHandle {
   readonly exterior: boolean;
   isOpen(): boolean;
   setOpen(open: boolean): void;
+  /** 疏散时保持指定的开闭状态，传入 null 解除并恢复原状态。 */
+  setFireOverride(open: boolean | null): void;
   /** Animated opening progress, 0 closed to 1 fully open. */
   getOpenRatio(): number;
   getFrame(): OpeningFrame;
@@ -287,6 +292,8 @@ export interface OpeningsService {
 
 export interface ElevatorCapability {
   call(floor: number, onArrive?: () => void): boolean;
+  setFireRecall(active: boolean): void;
+  reset(): void;
   getCurrentFloor(): number;
   isMoving(): boolean;
   getFloors?(): readonly { readonly index: number; readonly label: string }[];
@@ -365,6 +372,7 @@ export interface RangeInfoControl {
 export interface ButtonInfoControl {
   readonly type: 'button';
   readonly label: string;
+  isDisabled?(): boolean;
   onClick(): void;
 }
 
