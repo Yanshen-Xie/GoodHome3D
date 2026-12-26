@@ -1,5 +1,6 @@
 // 交互测试：用真实的鼠标点击 / 键盘操作检查 选择物体、信息卡片、设备控制、楼层切换、漫游上楼、数据大屏。
 import { launchBrowser } from './browser.mjs';
+import { checkScenarios } from './scenario_check.mjs';
 
 const url = process.argv[2] ?? 'http://127.0.0.1:5188/';
 const browser = await launchBrowser();
@@ -332,6 +333,11 @@ ok('安全面板触发 SOS 保留自动视角定位且取消正常', panelSosOk 
 
 await page.click('.reset-btn');
 await page.waitForTimeout(600);
+// 真实键鼠操作结束后，用同一应用实例验证跨页面动作及复位前后的状态。
+for (const test of await page.evaluate(checkScenarios)) {
+  ok(test.name, test.pass);
+  if (!test.pass) console.log('  ' + test.error);
+}
 ok('无页面错误', errors.length === 0);
 if (errors.length) console.log(errors);
 console.log(`结果：${pass} 项通过，${fail} 项失败`);

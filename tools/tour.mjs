@@ -1,5 +1,6 @@
 // 自动演示并截图：依次执行各功能，检查画面与报错，并记录帧率。
 // 用法: node tools/tour.mjs <url> <输出目录> [步骤名过滤]
+// 现场性能复测可设 TOUR_SCREENSHOTS=0，排除截图编码耗时，保留同样的验收门槛。
 import { launchBrowser } from './browser.mjs';
 import fs from 'node:fs';
 
@@ -47,8 +48,15 @@ const steps = [
 const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 const errors = [];
+const capture = process.env.TOUR_SCREENSHOTS !== '0';
+console.log('逐步截图', capture ? '开启' : '关闭');
 page.on('pageerror', (e) => { errors.push(e.message); console.log('[pageerror]', e.message); });
-page.on('console', (m) => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('willReadFrequently')) console.log('[console]', m.type(), m.text().slice(0, 200)); });
+page.on('console', (m) => {
+  if (m.type() === 'error') errors.push(m.text());
+  if ((m.type() === 'error' || m.type() === 'warning') && !m.text().includes('willReadFrequently')) {
+    console.log('[console]', m.type(), m.text().slice(0, 200));
+  }
+});
 await page.goto(url);
 await page.waitForFunction(() => window.app && !document.getElementById('loading'), null, { timeout: 90000 });
 await page.waitForTimeout(2000);
@@ -58,7 +66,7 @@ for (const [name, code, wait] of steps) {
   try { await page.evaluate(code); } catch (e) { console.log('[step error]', name, e.message); errors.push(name + ': ' + e.message); }
   await page.waitForTimeout(wait);
   const info = await page.evaluate(() => `fps ${app.fps.toFixed(0)} 卡顿帧累计 ${app.perf.longFrames}（最慢 ${app.perf.worstMs.toFixed(0)} ms） cam ${app.camera.position.toArray().map((v) => v.toFixed(1)).join(',')}`);
-  await page.screenshot({ path: `${out}/${name}.png` });
+  if (capture) await page.screenshot({ path: `${out}/${name}.png` });
   console.log(name, info);
 }
 const perf = await page.evaluate(() => app.perf);
@@ -66,4 +74,5 @@ const avg = perf.frames / perf.seconds;
 console.log(`整段演示：${perf.frames} 帧 / ${perf.seconds.toFixed(1)} 秒，平均 ${avg.toFixed(1)} FPS，卡顿帧（>100ms）${perf.longFrames} 个，最慢一帧 ${perf.worstMs.toFixed(0)} ms`);
 console.log('errors:', errors.length);
 await browser.close();
-if (errors.length || avg < 25) process.exitCode = 1;
+if (perf.longFrames > 9) console.error('卡顿帧超标，允许 0 至 9 帧');
+if (errors.length || !Number.isFinite(avg) || avg < 25 || perf.longFrames > 9) process.exitCode = 1;

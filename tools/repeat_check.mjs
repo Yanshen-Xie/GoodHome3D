@@ -37,6 +37,9 @@ const snap = () => page.evaluate(() => {
   const dev = {}, lights = {};
   for (const d of r.all()) {
     const s = {};
+    const lift = r.getElevator(d.id);
+    if (lift) s.elevator = [lift.getCarY(), lift.getDoorOpen(), lift.isMoving()];
+    if (d.module?.info.controls) s.controls = d.module.info.controls.map(c => [c.type, c.label]);
     const isLight = !!r.getLighting(d.id);
     const p = r.getPower(d.id); if (p) s.on = p.isOn();
     const c = r.getCurtain(d.id); if (c) s.curtain = +c.getOpenRatio().toFixed(2);
@@ -65,6 +68,10 @@ const snap = () => page.evaluate(() => {
   return {
     strict: {
       dev, open,
+      evacuation: [app.features.safety.evacDone, app.features.safety.evacTotal,
+        app.features.safety.evacStart, app.features.safety.evacTime],
+      storage: Math.round(app.features.green.state.soc),
+      waterReused: +app.features.green.rain.reused.toFixed(2),
       people: app.people.all.map((p) => ({ name: p.name, visible: p.object.visible, mode: p.mode,
         fallPose: p.actions.fall?.isScheduled() && p.actions.fall.getEffectiveWeight() > 0,
       })),
