@@ -251,6 +251,7 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
   let doorTarget = 0;
   let moving = false;
   let status: DeviceStatus = 'normal';
+  let fireRecall = false;
   let onArrive: (() => void) | undefined;
   let arrivalTimer: ReturnType<typeof setTimeout> | undefined;
   let doorCloseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -262,21 +263,46 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
     arrivalTimer = undefined;
     doorCloseTimer = undefined;
   };
-  const call = (floor: number, callback?: () => void): boolean => {
-    if (module.disposed || status === 'fault' || !floorByIndex.has(floor)) return false;
+  const travel = (floor: number, callback?: () => void) => {
     clearTimers();
     targetFloor = floor;
     onArrive = callback;
     doorTarget = 0;
     moving = true;
+  };
+  const call = (floor: number, callback?: () => void): boolean => {
+    if (module.disposed || fireRecall || status !== 'normal' || !floorByIndex.has(floor)) return false;
+    travel(floor, callback);
     return true;
   };
   const getCurrentFloor = () => config.floors.reduce((closest, floor) =>
     Math.abs(floor.y - currentY) < Math.abs(closest.y - currentY) ? floor : closest,
   config.floors[0]).index;
 
+  // 故障就近平层。复位必须同时撤销原行程、门控定时器及到站回调。
+  const park = (floor: number) => {
+    clearTimers();
+    onArrive = undefined;
+    moving = false;
+    targetFloor = floor;
+    currentY = floorByIndex.get(floor)!.y;
+    doorOpen = doorTarget = 0;
+    update(0);
+  };
+  const effectiveStatus = (): DeviceStatus => fireRecall && status === 'normal' ? 'warning' : status;
   const elevatorCapability: ElevatorCapability = {
     call,
+    setFireRecall(active) {
+      if (active === fireRecall || module.disposed) return;
+      fireRecall = active;
+      info.status = effectiveStatus();
+      if (active && status === 'normal') travel(initialFloor);
+    },
+    reset() {
+      fireRecall = false;
+      info.status = status = 'normal';
+      park(initialFloor);
+    },
     getCurrentFloor,
     isMoving: () => moving,
     getFloors: () => config.floors.map(({ index, label }) => ({ index, label })),
@@ -284,15 +310,18 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
     getDoorOpen: () => doorOpen,
   };
   const deviceStatus: DeviceStatusCapability = {
-    getStatus: () => status,
+    getStatus: effectiveStatus,
     setStatus(value) {
       status = value;
-      info.status = value;
+      info.status = effectiveStatus();
+      if (status !== 'normal') park(getCurrentFloor());
+      else if (fireRecall) travel(initialFloor);
     },
   };
   info.controls = config.floors.map((floor) => ({
     type: 'button',
     label: `呼叫到${floor.label}`,
+    isDisabled: () => effectiveStatus() !== 'normal',
     onClick: () => call(floor.index),
   }));
 
@@ -323,7 +352,7 @@ export function createHouseElevator(config: HouseElevatorConfig): SceneModule {
     doorRight.innerPivot.rotation.y = foldAngle * 2;
     root.position.y = currentY + floorOffset;
     const floor = floorByIndex.get(getCurrentFloor())!;
-    const motion = status === 'fault' ? '故障停梯' : moving
+    const motion = status === 'fault' ? '故障停梯' : fireRecall ? (moving ? '消防迫降' : '消防停用') : moving
       ? (floorByIndex.get(targetFloor)!.y > currentY ? '上行' : '下行')
       : '待机';
     module.mergeInfoData({ 所在楼层: floor.label, 运行状态: motion });
