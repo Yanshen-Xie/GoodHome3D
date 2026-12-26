@@ -13,6 +13,7 @@ export interface HouseOpening {
   readonly pivot?: THREE.Object3D;
   readonly glow?: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   isOpen: boolean;
+  fireOverride?: boolean | null;
   t: number;
   setOpen(open: boolean): void;
   update(dt: number): void;
@@ -23,6 +24,7 @@ const LOCAL_NORMAL = new THREE.Vector3(0, 0, 1);
 function handleFor(opening: HouseOpening): OpeningHandle {
   const { op, group, glow } = opening;
   const height = op.top - op.bottom;
+  let beforeFire: boolean | undefined;
   const handle: OpeningHandle = {
     id: op.id,
     kind: op.kind,
@@ -31,6 +33,13 @@ function handleFor(opening: HouseOpening): OpeningHandle {
     exterior: opening.exterior,
     isOpen: () => opening.isOpen,
     setOpen: (open) => opening.setOpen(open),
+    setFireOverride(open) {
+      if (open === null && beforeFire === undefined) return;
+      beforeFire ??= opening.isOpen;
+      opening.fireOverride = open;
+      opening.setOpen(open ?? beforeFire);
+      if (open === null) beforeFire = undefined;
+    },
     getOpenRatio: () => opening.t,
     getFrame: (): OpeningFrame => {
       group.updateWorldMatrix(true, false);
