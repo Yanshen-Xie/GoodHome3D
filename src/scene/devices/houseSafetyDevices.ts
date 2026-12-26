@@ -360,11 +360,27 @@ function createHouseValveModule(config: HouseValveConfig): SceneModule {
   }
   const initialOpen = config.initialOpen ?? true;
   let module: SceneModule;
-  const setOpen = (open: boolean) => {
+  const interlocks = new Set<string>();
+  let requestedOpen = initialOpen;
+  const applyValve = () => {
+    const open = requestedOpen && !interlocks.size;
     handle.rotation.z = open ? 0 : Math.PI / 2;
     module.mergeInfoData({ 阀门: open ? '开启' : (gas ? '已切断' : '已关闭') });
   };
-  const valve: ValveCapability = { isOpen: () => handle.rotation.z === 0, setOpen };
+  const setOpen = (open: boolean) => {
+    if (open && interlocks.size) return;
+    requestedOpen = open;
+    applyValve();
+  };
+  const valve: ValveCapability = {
+    isOpen: () => handle.rotation.z === 0, setOpen,
+    setInterlock(source, active) {
+      if (active) interlocks.add(source);
+      else if (!interlocks.delete(source)) return;
+      applyValve();
+      module.getCapability<DeviceStatusCapability>(MODULE_CAPABILITY.deviceStatus)?.setStatus(interlocks.size ? 'warning' : 'normal');
+    },
+  };
   const control: BooleanControlCapability = { getState: valve.isOpen, setState: setOpen };
   const power: PowerCapability = { isOn: valve.isOpen, setOn: setOpen };
   const statusHook = led ? (status: DeviceStatus) => led.material.emissive.setHex(STATUS_COLOR[status]) : undefined;
@@ -546,10 +562,22 @@ export function createHouseStrobe(config: HouseStrobeConfig, context?: HouseSafe
       applyIntensity(intensity);
     },
   };
+  const sources = new Set<string>();
   const alarm: FireAlarmCapability = {
     isActive: () => active,
-    activate() { active = true; module.mergeInfoData({ 状态: '报警中' }); },
-    deactivate() { active = false; applyIntensity(0); module.mergeInfoData({ 状态: '待机' }); },
+    activate(source = 'manual') {
+      sources.add(source);
+      active = true;
+      module.mergeInfoData({ 状态: '报警中' });
+    },
+    deactivate(source) {
+      if (source === undefined) sources.clear();
+      else sources.delete(source);
+      if (sources.size) return;
+      active = false;
+      applyIntensity(0);
+      module.mergeInfoData({ 状态: '待机' });
+    },
   };
   module = buildModule(config, root, '消防设施', [
     [DEVICE_CAPABILITY.indicator, indicator], [DEVICE_CAPABILITY.fireAlarm, alarm],
@@ -772,13 +800,27 @@ export function createHouseSmartLock(config: HouseSmartLockConfig, context: Hous
   root.add(box(0.07, 0.28, 0.04, 'blackPlastic'));
   const led = addLed(root, 0.01, [0, 0.22, 0.022]);
   let locked = config.initiallyLocked ?? true;
+  let beforeFire: boolean | undefined;
   let module: SceneModule;
   const setLocked = (value: boolean) => {
+    if (value && beforeFire !== undefined) return;
     locked = value;
     led.material.emissive.setHex(locked ? 0x3fa9f5 : STATUS_COLOR.normal);
     module.setInfoData('状态', locked ? '已上锁' : '已开锁');
   };
-  const lock: LockCapability = { isLocked: () => locked, setLocked };
+  const lock: LockCapability = {
+    isLocked: () => locked, setLocked,
+    setFireRelease(active) {
+      if (active) {
+        beforeFire ??= locked;
+        setLocked(false);
+      } else if (beforeFire !== undefined) {
+        const restore = beforeFire;
+        beforeFire = undefined;
+        setLocked(restore);
+      }
+    },
+  };
   const control: BooleanControlCapability = { getState: () => locked, setState: setLocked };
   const power: PowerCapability = { isOn: () => locked, setOn: setLocked };
   module = buildModule(config, root, '智慧 / 安防', [

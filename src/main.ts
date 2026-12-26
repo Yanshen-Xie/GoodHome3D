@@ -279,6 +279,7 @@ export async function startApp() {
     onTimeChanged: (listener: (hour: number) => void) => clock.onTimeChanged(listener),
     /** 演示级延时操作（恢复初始状态或销毁应用时自动取消，防止旧回调篡改复位后状态） */
     later: (fn: () => void, ms: number) => { if (!lifetime.isDisposed) demoTimers.later(fn, ms); },
+    resumeDepartureAfterFire: () => smart.resumeDepartureAfterFire(),
     dispose: () => {},
     log(level: LogLevel, text: string) {
       app.events.unshift({ time: clock.format(), level, text });
@@ -296,6 +297,7 @@ export async function startApp() {
       detailCull.restore();
       for (const t of tabs) t.feature.reset?.();
       restoreInitialState(app, initialState);
+      green.slowUpdate(0, false);
       layers.setHeatmap('none');
       rig.setMode('orbit');
       app.setCut(null);
@@ -630,7 +632,7 @@ function stepEnvironment(app: StepEnvApp, dt: number) {
     acSet: (id: string) => (acByRoom[id] ?? acByRoom.living)?.getSetpoint() ?? 26,
     curtainOpen: (id: string) => curtainByRoom[id],
     people: (id: string) => count[id] ?? 0,
-    cooking: people.list.some((p) => p.activity.includes('做饭')),
+    cooking: people.list.some((p) => p.preparingMeal),
     fresh: { on: ventilation?.isOn() ?? false, level: ventilation?.getLevel() ?? 0, rooms: ventRooms },
     shading: home.shadingOn,
     tvOn: home.tvOn,

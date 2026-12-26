@@ -1298,7 +1298,12 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
 
   const result: MutableHouseOpening = {
     group, op, isOpen: false, alongX, wallC: c, width: w, floor: wd.floor, exterior: ext,
-    t: 0, setOpen: () => {}, update: () => {},
+    t: 0, update: () => {},
+    // 设备卡直接使用门扇对象，漫游和功能页走同一个入口。
+    setOpen(open) {
+      result.isOpen = result.fireOverride ?? open;
+      result.target = result.isOpen ? 1 : 0;
+    },
   };
 
   if (op.kind === 'window' || op.kind === 'slide') {
@@ -1336,7 +1341,6 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
     result.t = result.target;
     result.isOpen = defaultOpen;
     moving.position.x = THREE.MathUtils.lerp(closedX, openX, result.t);
-    result.setOpen = (open: boolean) => { result.isOpen = open; result.target = open ? 1 : 0; };
     // 室内大理石窗台板：严格收在室内侧且顶面微高出洞口底边 5mm，与外窗台石材及窗框底挺彻底分离零共面
     if (op.bottom > 0) {
       const innerSign = ext ? -outSign : 1;
@@ -1400,7 +1404,6 @@ function buildOpening(wd: WallDef, op: WallOpening, alongX: boolean, c: number, 
     result.pivot = pivot;
     result.openAngle = openAngle;
     result.t = ext ? 0 : 1; result.target = result.t; result.isOpen = !ext;
-    result.setOpen = (open: boolean) => { result.isOpen = open; result.target = open ? 1 : 0; };
     result.update = (dt: number) => {
       const target = result.target ?? 0;
       result.t += Math.sign(target - result.t) * Math.min(Math.abs(target - result.t), dt * 1.2);

@@ -213,14 +213,15 @@ export class CharacterWalk {
     if (!this.lights.length) return '';
     return this.lights.some((l) => l.lighting.isOn()) ? '关闭房间灯' : '打开房间灯';
   }
-  get elevatorDisabled() { return !!this.elevatorRide || this.isElevatorFaulted(); }
+  get elevatorDisabled() { return !!this.elevatorRide || this.isElevatorUnavailable(); }
   get elevatorLabel() {
     if (this.elevatorRide) {
       if (this.elevatorRide.phase === 'calling') return '候梯中…';
       return this.elevatorRide.toFloor > this.elevatorRide.fromFloor ? '乘梯上行中…' : '乘梯下行中…';
     }
     if (!this.nearElevator || !this.elevator) return '';
-    if (this.isElevatorFaulted()) return '电梯停用（消防联动）';
+    if (this.isElevatorUnavailable()) return this.world.registry.getStatus('elevator') === 'fault'
+      ? '电梯停用（设备故障）' : '电梯停用（消防联动）';
     return this.player.floor === 0 ? '乘电梯上二层' : '乘电梯下一层';
   }
 
@@ -231,8 +232,8 @@ export class CharacterWalk {
     return (active ? '取消求助 · ' : '按下求助 · ') + name;
   }
 
-  private isElevatorFaulted() {
-    return this.world.registry.getStatus('elevator') === 'fault';
+  private isElevatorUnavailable() {
+    return this.world.registry.getStatus('elevator') !== 'normal';
   }
 
   private refreshRoom() {
@@ -296,7 +297,7 @@ export class CharacterWalk {
     for (const device of this.world.registry.byType('sos')) {
       if (device.floor !== this.player.floor) continue;
       // 仅匹配当前所在房间的求助按钮，避免隔墙误触相邻房间的按钮
-      if (device.room && this.room && device.room !== this.room.id) continue;
+      if (device.room && device.room !== this.room?.id) continue;
       const position = device.module.root.getWorldPosition(this.tmpVec);
       const distance = Math.hypot(this.player.x - position.x, this.player.z - position.z);
       if (distance < limit) {
@@ -363,7 +364,7 @@ export class CharacterWalk {
         this.world.registry.notifyManualControl(id);
       }
     } else if (code === 'KeyT') {
-      if (this.seat || !this.elevator || this.isElevatorFaulted() || !this.isNearElevator()) return;
+      if (this.seat || !this.elevator || this.isElevatorUnavailable() || !this.isNearElevator()) return;
       const fromFloor = this.player.floor;
       const toFloor = fromFloor === 0 ? 1 : 0;
       const alreadyHereOpen = !this.elevator.isMoving()
@@ -470,8 +471,8 @@ export class CharacterWalk {
     const ride = this.elevatorRide!;
     const p = this.player;
     const elevator = this.elevator!;
-    // 消防联动导致电梯故障时立即安全退回当前楼层厅口，防止被困井道
-    if (this.isElevatorFaulted()) {
+    // 消防迫降或设备故障时立即退回当前楼层厅口。
+    if (this.isElevatorUnavailable()) {
       const safeFloor = p.floor;
       this.ground = FLOORS[safeFloor].y;
       p.setPosition(ELEVATOR_CAR_X, ELEVATOR_LANDING_Z, safeFloor, this.ground);

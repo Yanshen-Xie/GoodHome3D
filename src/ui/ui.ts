@@ -263,7 +263,11 @@ export function stats(items: readonly { k: string; v: () => string | number; uni
     box.append(el('div', { class: 'stat' }, el('div', { class: 'k' }, it.k), v));
     return v;
   });
-  box.refresh = () => items.forEach((it, i) => { vals[i].innerHTML = `${it.v()}${it.unit ? `<small>${it.unit}</small>` : ''}`; });
+  const previous: string[] = [];
+  box.refresh = () => items.forEach((it, i) => {
+    const html = `${it.v()}${it.unit ? `<small>${it.unit}</small>` : ''}`;
+    if (previous[i] !== html) vals[i].innerHTML = previous[i] = html;
+  });
   box.refresh();
   return box;
 }

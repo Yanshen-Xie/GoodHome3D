@@ -41,15 +41,15 @@ const spot = (
   az: RoomAnchorZ,
   act: string,
   stay: number,
-  extra?: { sit?: boolean; yaw?: number },
+  extra?: Pick<ScheduleItem, 'sit' | 'yaw' | 'mealPrep'>,
 ): ScheduleItem => {
   const s = inRoom(roomId, ax, az);
   return { f: s.floor, x: s.x, z: s.z, act, stay, ...extra };
 };
 
 const MOM: readonly ScheduleItem[] = [
-  spot('kitchen', { fromE: 1.3 }, { fromS: 1.45 }, '在厨房备餐', 12),
-  spot('kitchen', { fromCX: 0 }, { fromN: 1.4 }, '在厨房准备食材', 6),
+  spot('kitchen', { fromE: 1.3 }, { fromS: 1.45 }, '在厨房备餐', 12, { mealPrep: true }),
+  spot('kitchen', { fromCX: 0 }, { fromN: 1.4 }, '在厨房准备食材', 6, { mealPrep: true }),
   { f: 0, x: LANDMARKS.diningChairs[0].x, z: LANDMARKS.diningChairs[0].z, act: '在餐厅吃饭', stay: 14, sit: true, yaw: LANDMARKS.diningChairs[0].yaw },
   spot('living', { fromW: 1.5 }, { fromCZ: -0.05 }, '在客厅看电视', 10),
   spot('utility', { fromW: 1.7 }, { fromS: 0.55 }, '在设备间洗衣服', 6),
@@ -87,6 +87,7 @@ interface ScheduleItem {
   readonly f: number; readonly x: number; readonly z: number;
   readonly act: string; readonly stay: number;
   readonly sit?: boolean; readonly yaw?: number;
+  readonly mealPrep?: boolean;
 }
 
 interface PersonOptions {
@@ -138,6 +139,10 @@ export type PersonMode = 'routine' | 'evacuate' | 'stop' | 'fallen' | 'player';
 export class Person {
   actions: Record<string, THREE.AnimationAction>;
   activity: string;
+  private mealPrep = false;
+  get preparingMeal() {
+    return this.mealPrep && this.mode === 'routine' && this.object.visible && this.room === 'kitchen';
+  }
   body: THREE.Object3D;
   current: THREE.AnimationAction | null;
   fallSettled: boolean;
@@ -252,7 +257,9 @@ export class Person {
   goTo(x: number, z: number, { floor = this.floor, run = false, avoidDanger = false, onArrive = null }: GoToOptions = {}) {
     const p = this.nav.findPath({ x: this.x, z: this.z, floor: this.floor }, { x, z, floor }, { avoidDanger });
     if (!p) return false;
-    this.path = p.slice(1);
+    this.mealPrep = false;
+    // 同一网格也要执行一次到达逻辑，避免在原地换活动时丢失回调。
+    this.path = p.length === 1 ? p : p.slice(1);
     this.running = run;
     this.onArrive = onArrive;
     this.pose = 'idle';
@@ -263,6 +270,7 @@ export class Person {
   fall() {
     clearTimeout(this.standTimer);
     this.pose = 'idle';
+    this.mealPrep = false;
     this.mode = 'fallen';
     this.path = [];
     this.activity = '跌倒！';
@@ -315,6 +323,8 @@ export class Person {
     this.body.rotation.x = 0; this.body.position.y = 0;
     this.path = []; this.onArrive = null; this.running = false; this.waitTimer = 0;
     this.mode = mode;
+    this.mealPrep = false;
+    this.idleStop = 0;
     this.pose = 'idle';
     this.activity = '待命';
     this.object.visible = visible;
@@ -323,6 +333,7 @@ export class Person {
     this.current = null;
     this.play('idle');
     this.mixer.update(0);
+    this.updateInfo();
   }
 
   /** 停止动画和待执行的起身计时，释放克隆材质与换色贴图，从场景移除 */
@@ -407,6 +418,7 @@ export class Person {
     let i;
     do i = Math.floor(Math.random() * this.schedule.length); while (i === this.lastIndex && this.schedule.length > 1);
     this.lastIndex = i;
+    this.mealPrep = false;
     const a = this.schedule[i];
     // 例："在阳台晒太阳" → "前往二楼阳台（晒太阳）"
     const m = a.act.match(/^在(.+?(房|厅|间|室|台|廊|卫生间))(.*)$/);
@@ -420,6 +432,7 @@ export class Person {
     }
     const ok = this.goTo(a.x, a.z, { floor: a.f, onArrive: () => {
       this.activity = a.act;
+      this.mealPrep = !!a.mealPrep;
       if (a.yaw !== undefined) this.object.rotation.y = a.yaw;
       this.pose = a.sit && this.actions.sit ? 'sit' : 'idle';
       this.play(this.pose);

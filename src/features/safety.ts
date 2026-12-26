@@ -1,5 +1,5 @@
 // 安全耐久：
-//  1. 火灾报警与疏散：厨房起火 → 烟感报警 → 声光报警、切断燃气、开门解锁、应急照明、电梯迫降 → 防火门关闭
+//  1. 火灾报警与疏散：厨房起火 → 切断燃气、电梯迫降 → 烟感及声光报警 → 开门解锁、应急照明 → 防火门关闭
 //     → A* 为每位居民（包括二楼的人）计算绕开火源的最短路线（二楼经楼梯下楼）→ 跑到室外，统计用时
 //  2. 一键呼叫：老人按下按钮 → 按钮变红、房间高亮、通知家属与物业 → 家属前往（可能要从二楼下来）
 //  3. 跌倒检测：毫米波雷达发现老人跌倒且长时间不动 → 报警 → 家属前往扶起
@@ -21,6 +21,7 @@ import type { NavPoint } from '../systems/nav.js';
 const KITCHEN = requireRoom('kitchen');
 const KITCHEN_DOOR = openingById('door-kitchen').opening;
 const KITCHEN_CENTER = roomCenter(KITCHEN);
+const ESCAPE_DOORS = ['door-entry', 'door-back', 'door-living'] as const;
 
 export class SafetyFeature {
   app: SafetyServices;
@@ -50,6 +51,7 @@ export class SafetyFeature {
   sos: { id: string; t: number; room: Room } | null = null;
   sosLabel: CSS2DObject | null = null;
   private sosHelper: Person | null = null;
+  private fallHelper: Person | null = null;
   steps: Set<number | string> = new Set();
   t = 0;
   time = 0;
@@ -100,6 +102,7 @@ export class SafetyFeature {
     this.roomGlow.userData.noPick = true;
     app.scene.add(this.roomGlow);
     this.sos = null;
+    for (const button of app.devices.registry.byType('sos')) this.syncSosControls(button.id);
     this.fall = null;
     this.intrusion = null;
     this.pins = new StatusPins(app.scene, app.devices, (d) => /消防|安全/.test(d.module.info?.category ?? ''));
@@ -113,7 +116,7 @@ export class SafetyFeature {
 
   now() {
     const h = this.app.clock.hour;
-    return `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}+${this.t.toFixed(1)}s`;
+    return `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}+${(this.fireActive ? this.t : this.fall?.t ?? this.sos?.t ?? this.intrusion?.t ?? 0).toFixed(1)}s`;
   }
 
   log(text: string, cls: LogLevel) {
@@ -121,7 +124,7 @@ export class SafetyFeature {
     this.app.log(cls === 'ok' ? 'ok' : cls === 'err' ? 'err' : 'warn', text);
   }
 
-  setFireAlarms(active: boolean, ids?: readonly string[]): void {
+  setFireAlarms(source: 'fire' | 'intrusion' | 'fall' | 'sos', active: boolean, ids?: readonly string[]): void {
     const registry = this.app.devices.registry;
     const devices = ids
       ? ids.flatMap((id) => {
@@ -131,8 +134,8 @@ export class SafetyFeature {
       : registry.byType('strobe');
     for (const device of devices) {
       const alarm = registry.getFireAlarm(device.id);
-      if (active) alarm?.activate();
-      else alarm?.deactivate();
+      if (active) alarm?.activate(source);
+      else alarm?.deactivate(source);
     }
   }
 
@@ -145,7 +148,10 @@ export class SafetyFeature {
   // 让离得最近的家属跑去某个位置（可能需要上下楼）
   sendHelper(target: { x: number; z: number }, floor: number, onArrive: (helper: Person) => void) {
     const app = this.app;
-    const helpers = [app.people.mom, app.people.girl].filter((p) => p.object.visible && p.mode !== 'fallen');
+    // 不抢占疏散、离家或其他救援任务。
+    if (this.fireActive) return null;
+    const helpers = [app.people.mom, app.people.girl].filter((p) =>
+      p.object.visible && p.mode === 'routine' && p !== this.sosHelper && p !== this.fallHelper);
     let best: { p: (typeof helpers)[number]; len: number } | null = null;
     for (const p of helpers) {
       const path = app.nav.findPath({ x: p.x, z: p.z, floor: p.floor }, { x: target.x, z: target.z, floor });
@@ -156,17 +162,31 @@ export class SafetyFeature {
     }
     if (!best) return null;
     const h = best.p;
+    if (!h.goTo(target.x, target.z, { floor, run: true, onArrive: () => onArrive(h) })) return null;
     h.mode = 'stop';
-    h.goTo(target.x, target.z, { floor, run: true, onArrive: () => onArrive(h) });
     return h;
+  }
+
+  private releaseHelper(p: Person | null) {
+    if (!p || p.mode !== 'stop') return;
+    p.path = [];
+    p.onArrive = null;
+    p.running = false;
+    p.mode = 'routine';
+    p.waitTimer = 1;
+    p.activity = '休息';
   }
 
   // ================= 火灾 =================
   startFire() {
     if (this.fireActive) return;
     const app = this.app;
-    this.resetFire(true);
+    // 疏散优先，不允许之前的到达回调把居民隐藏或改回日常作息。
+    if (this.fall) this.resolveFall();
+    this.sosHelper = null;
     this.fireActive = true;
+    app.devices.registry.getElevator('elevator')?.setFireRecall(true);
+    app.devices.registry.getValve('gas-valve')?.setInterlock('fire', true);
     this.t = 0;
     this.steps = new Set();
     this.evacDone = 0;
@@ -179,10 +199,19 @@ export class SafetyFeature {
     app.envModel.extra.kitchen = { temp: 65, pm: 600 };
     this.labels.push(app.makeLabel('🔥 起火点：厨房灶台', 'alarm', STOVE.x, 2.2, STOVE.z));
     this.log('厨房灶台油锅起火（模拟）', 'err');
+    this.log('联动：切断厨房燃气阀门', 'warn');
+    this.log(app.devices.registry.getStatus('elevator') === 'fault' ? '电梯故障停用，请走楼梯'
+      : '联动：电梯开始迫降至一层，暂停乘梯', 'warn');
     app.setCut(null);
     app.viewFloor(0);
     app.flyTo([KITCHEN_CENTER.x - 1.45, 5.4, KITCHEN_CENTER.z + 2.55], [KITCHEN_CENTER.x + 0.2, 1.1, KITCHEN_CENTER.z - 0.25], 0.8);
-    for (const p of this.athome()) if (p.mode !== 'fallen') p.mode = 'stop';
+    for (const p of this.athome()) {
+      p.path = [];
+      p.onArrive = null;
+      p.running = false;
+      if (p.mode !== 'fallen') p.mode = 'stop';
+      p.activity = '等待疏散';
+    }
   }
 
   /** 当前在家的居民（「离家」模式下外出的人不参与疏散和统计） */
@@ -193,16 +222,13 @@ export class SafetyFeature {
     once(1.5, () => {
       const smokeSensor = registry.getSmokeSensor('smoke-kitchen');
       if (smokeSensor) smokeSensor.setValue(smokeSensor.getAlarmThreshold());
-      this.setFireAlarms(true);
+      this.setFireAlarms('fire', true);
       this.log('厨房感烟探测器报警（烟雾浓度超限）', 'err');
       toast('⚠ 火灾报警：一层厨房', 'alarm', 4000);
     });
     once(2.2, () => {
-      registry.getValve('gas-valve')?.setOpen(false);
-      registry.setStatus('gas-valve', 'warning');
-      this.log('联动：切断厨房燃气阀门', 'warn');
-      registry.getLock('smart-lock')?.setLocked(false);
-      for (const id of ['door-entry', 'door-back', 'door-living']) app.openings.require(id).setOpen(true);
+      registry.getLock('smart-lock')?.setFireRelease(true);
+      for (const id of ESCAPE_DOORS) app.openings.require(id).setFireOverride(true);
       this.log('联动：门锁解锁，入户门、后门、客厅落地门打开', 'warn');
       for (const light of registry.byType('emergency')) registry.getIndicator(light.id)?.setIntensity(3);
       for (const sign of registry.byType('exitSign')) registry.getIndicator(sign.id)?.setIntensity(1.6);
@@ -211,15 +237,12 @@ export class SafetyFeature {
         light?.setBrightness(1); light?.setColorTemperature(5000); light?.setOn(true);
       }
       this.log('联动：点亮应急照明与疏散指示标志', 'warn');
-      registry.getElevator('elevator')?.call(0);
-      registry.setStatus('elevator', 'warning');
-      this.log('联动：电梯迫降至一层并停止使用（火灾时不得乘电梯）', 'warn');
       this.log('推送报警：家属手机、物业消防控制室；自动拨打 119（模拟）', 'warn');
     });
     once(3.0, () => this.planEvacuation());
     if (t > 3 && !this.steps.has('door') && !app.people.list.some((p) => p.room === 'kitchen')) {
       this.steps.add('door');
-      app.openings.require('door-kitchen').setOpen(false);
+      app.openings.require('door-kitchen').setFireOverride(false);
       this.log('防火门自动关闭，阻止烟气蔓延到餐厅和走廊', 'warn');
     }
   }
@@ -244,13 +267,13 @@ export class SafetyFeature {
     this.dangerRing.rotation.x = -Math.PI / 2; this.dangerRing.position.set(STOVE.x, 0.05, STOVE.z);
     app.scene.add(this.dangerRing);
     const evacStart = this.t;
-    this.evacStart = evacStart;
     app.setCut(null);
     app.viewFloor(0);
     app.flyTo([3.5, 13.5, 13.5], [0.8, 0.6, -0.4], 1.0);
     const colors = [0x2ecc71, 0x27c3e6, 0xb07cff];
     const present = this.athome();
     this.evacTotal = present.length;
+    this.evacStart = present.length ? evacStart : undefined;
     if (!present.length) this.log('家中无人，无需疏散；报警已推送给业主和物业', 'ok');
     present.forEach((p, i) => {
       if (p.mode === 'fallen') p.standUp();
@@ -268,7 +291,8 @@ export class SafetyFeature {
       p.mode = 'evacuate';
       p.activity = '紧急疏散中';
       // 直接使用上面算好的路线（它可能是穿过危险区的兜底路线），到达后统计用时
-      p.path = best.path.slice(1);
+      // 若居民刚好在出口所在的网格内，保留终点，让到达事件仍能结算。
+      p.path = best.path.length === 1 ? best.path.slice() : best.path.slice(1);
       p.running = true;
       p.onArrive = () => {
         p.activity = '已疏散至室外';
@@ -286,8 +310,12 @@ export class SafetyFeature {
 
   resetFire(silent = false) {
     const app = this.app, dev = app.devices;
-    const was = this.fireActive;
+    if (!this.fireActive) return;
     this.fireActive = false;
+    this.evacTotal = this.evacStart = undefined;
+    this.evacDone = this.t = 0;
+    this.evacTime = null;
+    this.steps.clear();
     this.flame.clear(); this.smoke.clear();
     this.fireLamp.intensity = 0;
     delete app.envModel.extra.kitchen;
@@ -299,19 +327,28 @@ export class SafetyFeature {
     this.labels = [];
     if (this.dangerRing) { app.scene.remove(this.dangerRing); disposeObjectResources(this.dangerRing); this.dangerRing = null; }
     dev.registry.getSmokeSensor('smoke-kitchen')?.setValue(0);
-    this.setFireAlarms(false);
-    dev.registry.setStatus('gas-valve', 'normal');
-    dev.registry.setStatus('elevator', 'normal');
-    dev.registry.getValve('gas-valve')?.setOpen(true);
-    dev.registry.getLock('smart-lock')?.setLocked(true);
-    for (const id of ['door-entry', 'door-back', 'door-living']) app.openings.require(id).setOpen(false);
-    app.openings.require('door-kitchen').setOpen(true);
+    this.setFireAlarms('fire', false);
+    dev.registry.getElevator('elevator')?.setFireRecall(false);
+    dev.registry.getValve('gas-valve')?.setInterlock('fire', false);
+    dev.registry.getLock('smart-lock')?.setFireRelease(false);
+    for (const id of ESCAPE_DOORS) app.openings.require(id).setFireOverride(null);
+    app.openings.require('door-kitchen').setFireOverride(null);
     for (const light of dev.registry.byType('emergency')) dev.registry.getIndicator(light.id)?.setIntensity(0);
     for (const sign of dev.registry.byType('exitSign')) dev.registry.getIndicator(sign.id)?.setIntensity(0.4);
     for (const l of dev.registry.byType('light')) dev.registry.setPower(l.id, false);
-    if (!silent && was) {
-      const homes = [LANDMARKS.peopleHomes.mom, LANDMARKS.peopleHomes.girl, LANDMARKS.peopleHomes.grandma];
-      app.people.list.forEach((p, i) => { if (!p.object.visible) return; p.mode = 'routine'; p.activity = '返回室内'; p.goTo(homes[i].x, homes[i].z, { floor: homes[i].floor, onArrive: () => { p.waitTimer = 2; } }); });
+    if (!silent) {
+      if (!app.resumeDepartureAfterFire()) {
+        const homes = [LANDMARKS.peopleHomes.mom, LANDMARKS.peopleHomes.girl, LANDMARKS.peopleHomes.grandma];
+        app.people.list.forEach((p, i) => {
+          if (!p.object.visible) return;
+          p.mode = 'routine';
+          p.activity = '返回室内';
+          p.path = [];
+          p.onArrive = null;
+          p.running = false;
+          p.goTo(homes[i].x, homes[i].z, { floor: homes[i].floor, onArrive: () => { p.waitTimer = 2; } });
+        });
+      }
       app.setCut(null);
       this.log('火情处置完毕，系统复位', 'ok');
     }
@@ -348,18 +385,17 @@ export class SafetyFeature {
     this.sos = { id, t: 0, room };
     sos.activate();
     this.syncSosControls(id);
-    this.setFireAlarms(true, ['strobe-elder']);
+    this.setFireAlarms('sos', true, ['strobe-elder']);
     registry.setStatus(id, 'fault');
     this.highlightRoom(room);
     const p = module.root.getWorldPosition(new THREE.Vector3());
     this.sosLabel = app.makeLabel(`🆘 一键呼叫：${room.name}`, 'alarm', p.x, 1.9, p.z);
-    this.logBox.clear();
-    this.t = 0;
+    if (!this.fireActive) this.logBox.clear();
     this.log(`${room.name}一键呼叫按钮被按下`, 'err');
     this.log('网关定位求助位置：' + module.info.name.replace(/.*（|）/g, ''), 'warn');
     this.log('已推送：家属手机 App、物业值班终端（弹窗 + 声音）', 'warn');
     toast(`🆘 ${room.name} 一键呼叫`, 'alarm', 4000);
-    if (options.focusCamera !== false) {
+    if (!this.fireActive && options.focusCamera !== false) {
       const cx = (room.x0 + room.x1) / 2, cz = (room.z0 + room.z1) / 2;
       app.setCut(null);
       app.viewFloor(0);
@@ -372,6 +408,7 @@ export class SafetyFeature {
       this.log(`${helper.name}已到达${room.name}，响应用时 ${this.sos.t.toFixed(1)} s`, 'ok');
     });
     this.sosHelper = h;
+    if (!h) this.log(this.fireActive ? '正在疏散，已转发求助，家属继续撤离' : '家属正在执行其他任务，求助已转发', 'warn');
     if (h) { h.activity = '前往' + room.name + '救助'; this.log(`${h.name}${h.floor ? '（在二楼，经楼梯下楼）' : ''}正在赶往${room.name}`, 'warn'); }
     app.selection.refresh();
   }
@@ -381,35 +418,15 @@ export class SafetyFeature {
     const app = this.app, { id } = this.sos;
     app.devices.registry.getSos(id)?.deactivate();
     app.devices.registry.setStatus(id, 'normal');
-    if (!this.fall?.detected) this.roomGlow.visible = false;
+    if (this.fall?.detected) this.highlightRoom(this.fall.room);
+    else this.roomGlow.visible = false;
     this.sosLabel?.parent?.remove(this.sosLabel);
     this.sosLabel = null;
-    if (!this.fireActive && !this.intrusion && !this.fall?.detected) {
-      this.setFireAlarms(false, ['strobe-elder']);
-    }
-    const prevHelper = this.sosHelper;
+    this.setFireAlarms('sos', false, ['strobe-elder']);
+    this.releaseHelper(this.sosHelper);
     this.sosHelper = null;
     this.sos = null;
     this.syncSosControls(id);
-    if (prevHelper && prevHelper.mode === 'stop') {
-      prevHelper.path = [];
-      prevHelper.onArrive = null;
-      prevHelper.running = false;
-      prevHelper.mode = 'routine';
-      prevHelper.waitTimer = 1;
-      prevHelper.activity = '休息';
-    }
-    if (!this.fireActive && !this.fall?.detected) {
-      for (const p of [app.people.mom, app.people.girl]) {
-        if (p.mode === 'stop') {
-          p.path = [];
-          p.onArrive = null;
-          p.running = false;
-          p.mode = 'routine';
-          p.waitTimer = 1;
-        }
-      }
-    }
     app.selection.refresh();
     if (!silent) {
       this.log('呼叫已取消 / 处理完毕', 'ok');
@@ -421,9 +438,12 @@ export class SafetyFeature {
   triggerFall() {
     const app = this.app, g = app.people.grandma;
     if (this.fall) return;
+    if (this.fireActive || !g.object.visible || g.mode === 'stop') {
+      toast('请在奶奶回家且未疏散时演示跌倒');
+      return;
+    }
     this.fallViewSnapshot = { view: app.view, manualCut: app.manualCut };
     this.logBox.clear();
-    this.t = 0;
     g.fall();
     const room = roomById(g.room) ?? roomById('hall1')!;
     this.fall = { t: 0, room, detected: false };
@@ -435,27 +455,33 @@ export class SafetyFeature {
     app.flyTo([g.x + 0.45, gy + 4.1, g.z + 1.45], [g.x, gy + 0.3, g.z], 0.8);
   }
 
+  private fallAlarm(room: Room) {
+    const id = 'strobe-' + room.id;
+    return this.app.devices.registry.getFireAlarm(id) ? id : 'strobe-hall' + (room.floor + 1);
+  }
+
   fallTimeline(dt: number) {
     const f = this.fall, app = this.app, g = app.people.grandma;
     if (!f) return;
-    f.t += dt; this.t = f.t;
+    f.t += dt;
     const sensorId = 'presence-' + f.room.id;
     if (app.devices.registry.get(sensorId)) app.devices.registry.setInfoData(sensorId, '检测结果', f.t < 3 ? '有人（姿态：倒地）' : '有人倒地，静止 ' + f.t.toFixed(0) + ' s');
     if (!f.detected && f.t > 3) {
       f.detected = true;
       if (app.devices.registry.get(sensorId)) app.devices.registry.setStatus(sensorId, 'fault');
-      this.setFireAlarms(true, ['strobe-' + f.room.id]);
+      this.setFireAlarms('fall', true, [this.fallAlarm(f.room)]);
       this.highlightRoom(f.room);
       this.fallLabel = app.makeLabel(`⚠ 跌倒报警：${f.room.name}`, 'alarm', g.x, 1.4, g.z);
       this.log('毫米波雷达检测到人体倒地且 3 秒无起身动作 → 判定跌倒', 'err');
-      this.log('已推送：家属手机（语音电话）、物业值班终端；老人房声光报警', 'warn');
+      this.log('已推送：家属手机（语音电话）、物业值班终端；就近声光报警', 'warn');
       toast(`⚠ 跌倒报警：${f.room.name}`, 'alarm', 4000);
-      const h = this.sendHelper({ x: g.x + 0.7, z: g.z + 0.3 }, 0, (helper) => {
-        if (!this.fall) return;
+      const h = this.sendHelper({ x: g.x + 0.7, z: g.z + 0.3 }, g.floor, (helper) => {
+        if (this.fall !== f) return;
         helper.activity = '扶起老人';
         this.log(`${helper.name}已赶到，响应用时 ${f.t.toFixed(1)} s，正在扶起老人`, 'ok');
-        this.app.later(() => this.resolveFall(), 2500);
+        this.app.later(() => { if (this.fall === f) this.resolveFall(); }, 2500);
       });
+      this.fallHelper = h;
       if (h) this.log(`${h.name}${h.floor ? '（在二楼，经楼梯下楼）' : ''}正在赶来`, 'warn');
     }
   }
@@ -466,10 +492,13 @@ export class SafetyFeature {
     app.people.grandma.standUp();
     const sensorId = 'presence-' + this.fall.room.id;
     if (app.devices.registry.get(sensorId)) app.devices.registry.setStatus(sensorId, 'normal');
-    this.roomGlow.visible = false;
+    if (this.sos) this.highlightRoom(this.sos.room);
+    else this.roomGlow.visible = false;
     this.fallLabel?.parent?.remove(this.fallLabel);
-    this.setFireAlarms(false, ['strobe-' + this.fall.room.id]);
-    for (const p of [app.people.mom, app.people.girl]) if (p.mode === 'stop') p.mode = 'routine';
+    this.fallLabel = null;
+    this.setFireAlarms('fall', false, [this.fallAlarm(this.fall.room)]);
+    this.releaseHelper(this.fallHelper);
+    this.fallHelper = null;
     this.log('老人已被扶起，报警解除', 'ok');
     this.fall = null;
     this.fallActive = false;
@@ -489,8 +518,7 @@ export class SafetyFeature {
   triggerIntrusion() {
     const app = this.app, dev = app.devices, it = app.people.intruder;
     if (this.intrusion) return;
-    this.logBox.clear();
-    this.t = 0;
+    if (!this.fireActive) this.logBox.clear();
     for (const camera of dev.registry.byType('camera')) dev.registry.getCamera(camera.id)?.setArmed(true);
     this.log('离家布防：摄像头、围栏红外对射、门窗磁已布防', 'warn');
     const F = YARD_FENCE;
@@ -516,7 +544,7 @@ export class SafetyFeature {
     const I = this.intrusion, app = this.app, dev = app.devices, it = app.people.intruder;
     if (!I) return;
     const F = YARD_FENCE;
-    I.t += dt; this.t = I.t;
+    I.t += dt;
     if (I.stage === 0 && it.x < F.x1 + 0.1) {
       I.stage = 1;
       this.log('围栏红外对射被遮断（东北角）→ 入侵预警', 'warn');
@@ -529,7 +557,7 @@ export class SafetyFeature {
       dev.registry.getCamera('camera-back')?.setAlert(true);
       this.log('后院 AI 摄像头识别到人形目标（非家庭成员）→ 入侵报警', 'err');
       dev.registry.setPower('floodlight', true);
-      this.setFireAlarms(true);
+      this.setFireAlarms('intrusion', true);
       this.log('联动：庭院投光灯全亮、声光报警器鸣响', 'warn');
       this.log('已推送：业主手机（附抓拍画面）、物业安保中心', 'warn');
       toast('⚠ 入侵报警：后院', 'alarm', 4000);
@@ -567,15 +595,14 @@ export class SafetyFeature {
     app.outdoor.setPerimeterAlert(false);
     dev.registry.setStatus('camera-back', 'normal');
     dev.registry.setPower('floodlight', false);
-    this.setFireAlarms(false);
+    this.setFireAlarms('intrusion', false);
     this.log(done ? '目标已离开监控范围，报警解除，录像已保存' : '入侵演示已结束', 'ok');
   }
 
   // ================= 安全巡检 =================
   inspect() {
     const app = this.app;
-    this.logBox.clear();
-    this.t = 0;
+    if (!this.fireActive) this.logBox.clear();
     const registry = app.devices.registry;
     const list = registry.all().filter((d) => d.module && /消防|安全/.test(d.module.info.category ?? ''));
     registry.setStatus('ext-kitchen', 'warning');
@@ -670,9 +697,11 @@ export class SafetyFeature {
       this.fall = null;
     }
     this.fallActive = false;
+    this.fallHelper = null;
+    this.fallLabel = null;
     this.fallViewSnapshot = null;
     this.resetIntrusion();
-    this.setFireAlarms(false);
+    this.setFireAlarms('fall', false);
     this.logBox.clear();
     this.t = 0;
     this.pins.visible = false; this.pinToggle.refresh();
@@ -696,7 +725,7 @@ export class SafetyFeature {
     if (this.intrusion) this.intrusionTimeline(dt);
     const blinkOn = Math.floor(this.time * 3) % 2 === 0;
     if (this.sos || this.fall?.detected) {
-      if (this.sos) { this.sos.t += dt; this.t = this.sos.t; this.app.devices.registry.getSos(this.sos.id)?.setIndicator(blinkOn ? 3 : 0.3); }
+      if (this.sos) { this.sos.t += dt; this.app.devices.registry.getSos(this.sos.id)?.setIndicator(blinkOn ? 3 : 0.3); }
       this.roomGlow.material.opacity = 0.18 + 0.15 * Math.abs(Math.sin(this.time * 4));
     }
   }
